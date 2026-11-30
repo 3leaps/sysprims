@@ -1887,7 +1887,9 @@ func isValidProcessHostScope(platform string, hs HostScopeDescriptor) bool {
 	if _, ok := identCloneBehaviors[hs.CloneBehavior]; !ok {
 		return false
 	}
-	if hs.Derivation.ID == HostDeclarationDerivationID || hs.Derivation.ID == ProcessDeclarationDerivationID {
+	if hs.Derivation.ID == HostDeclarationDerivationID ||
+		hs.Derivation.ID == ProcessDeclarationDerivationID ||
+		hs.Derivation.ID == ProcessIdentifierDerivationID {
 		return false
 	}
 	if hs.Derivation.ID == HostCompositeDerivationID {

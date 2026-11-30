@@ -852,4 +852,37 @@ func TestReviewRound2ExamplesAndStrictBinding(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("macOS composite -> process derivation failed: %v", err)
 	}
+
+	// Process-incarnation recipe cannot be promoted to host_scope (GR-22)
+	_, err = evidence.DeriveProcessIdentifier(evidence.ProcessIdentifierInput{
+		PlatformFamily: "linux",
+		Namespace:      "example.test/procs",
+		DerivationID:   evidence.ProcessIdentifierDerivationID,
+		HostScope: evidence.HostScopeDescriptor{
+			Namespace: "example.test/hosts",
+			Value:     "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			Derivation: evidence.ProfileRef{
+				ID:       evidence.ProcessIdentifierDerivationID,
+				Revision: evidence.ProcessIdentifierProfileRevision,
+			},
+			Stability:     "device",
+			CloneBehavior: "device-bound",
+		},
+		BootIDStatus:               "observed",
+		BootID:                     "550e8400-e29b-41d4-a716-446655440000",
+		PIDNumberingNamespaceState: "observed",
+		PIDNumberingNamespace:      "pidns:0:4:4026531836",
+		PID:                        "1234",
+		ObserverTimeNSStatus:       "observed",
+		ObserverTimeNSValue:        "timens:0:4:4026531834",
+		StartIdentityStatus:        "observed",
+		StartIdentityProfile: evidence.ProfileRef{
+			ID:       evidence.LinuxProcfsStatTimensScopedProfileID,
+			Revision: evidence.StartIdentityProfileRevision,
+		},
+		RawStartTicks: "987654321",
+	})
+	if code, ok := evidence.RefusalCode(err); !ok || code != evidence.RefusalUnestablishedHostScope {
+		t.Fatalf("process-as-host host_scope: got err=%v, want unestablished-host-scope", err)
+	}
 }

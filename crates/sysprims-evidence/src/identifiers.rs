@@ -2230,6 +2230,7 @@ fn is_valid_process_host_scope(platform: &str, hs: &HostScopeDescriptor) -> bool
     }
     if hs.derivation.id == HOST_DECLARATION_DERIVATION_ID
         || hs.derivation.id == PROCESS_DECLARATION_DERIVATION_ID
+        || hs.derivation.id == PROCESS_IDENTIFIER_DERIVATION_ID
     {
         return false;
     }

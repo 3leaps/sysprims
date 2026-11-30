@@ -1218,6 +1218,19 @@ fn review_round2_examples_and_strict_binding() {
         IdentifierRefusal::UnestablishedHostScope
     );
 
+    // (2b) Process-incarnation recipe cannot be promoted to host_scope (GR-22)
+    let mut proc_as_host = bad_proc_input.clone();
+    proc_as_host.host_scope.derivation = ProfileRef::new(
+        PROCESS_IDENTIFIER_DERIVATION_ID,
+        PROCESS_IDENTIFIER_PROFILE_REVISION,
+    );
+    proc_as_host.host_scope.stability = "device".to_string();
+    proc_as_host.host_scope.clone_behavior = "device-bound".to_string();
+    assert_eq!(
+        derive_process_identifier(&proc_as_host).unwrap_err(),
+        IdentifierRefusal::UnestablishedHostScope
+    );
+
     // (3) Same-subject, same-namespace two-payload host bundle (each with source + composite) admits cleanly
     use sysprims_evidence::validate_identifier_report_bundle_admission;
     let p1 = json!({
