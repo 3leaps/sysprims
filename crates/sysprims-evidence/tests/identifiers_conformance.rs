@@ -1160,4 +1160,122 @@ fn review_round2_examples_and_strict_binding() {
         .unwrap_err(),
         IdentifierRefusal::IdentifierBindingMismatch
     );
+
+    // Round 5 regressions:
+    // (1) Genuine macOS derive_host_composite (device/unknown) -> to_host_scope -> derive_process_identifier succeeds
+    let mut mac_srcs = BTreeMap::new();
+    mac_srcs.insert(
+        HostSource::IoPlatformUuid,
+        "550e8400-e29b-41d4-a716-446655440000".to_string(),
+    );
+    let mac_comp = derive_host_composite("example.test/hosts", "macos", &mac_srcs).unwrap();
+    let mac_scope = mac_comp.to_host_scope().unwrap();
+    assert_eq!(mac_scope.stability, "device");
+    assert_eq!(mac_scope.clone_behavior, "unknown");
+    let mac_proc_ok = derive_process_identifier(&ProcessIdentifierInput {
+        platform_family: "macos".to_string(),
+        namespace: "example.test/procs".to_string(),
+        derivation_id: PROCESS_IDENTIFIER_DERIVATION_ID.to_string(),
+        host_scope: mac_scope.clone(),
+        boot_id_status: "observed".to_string(),
+        boot_id: Some("4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d".to_string()),
+        pid_numbering_namespace_status: "unsupported".to_string(),
+        pid_numbering_namespace: None,
+        pid: "4242".to_string(),
+        observer_time_namespace_status: "unsupported".to_string(),
+        observer_time_namespace_value: None,
+        start_identity_status: "observed".to_string(),
+        start_identity_profile: ProfileRef::new(
+            "urn:3leaps:identity-evidence:start-identity:macos-kinfo-starttime:v0",
+            START_IDENTITY_PROFILE_REVISION,
+        ),
+        raw_start_ticks: Some("1732881600.123456".to_string()),
+    });
+    assert!(mac_proc_ok.is_ok());
+
+    // (2) Promoted Linux composite (device/device-bound) and non-sha256 recognized host_scope.value refused
+    let mut promoted_linux = bad_proc_input.clone();
+    promoted_linux.host_scope.derivation = ProfileRef::new(
+        "urn:3leaps:identity-evidence:host-composite:v0",
+        HOST_IDENTIFIER_PROFILE_REVISION,
+    );
+    promoted_linux.host_scope.stability = "device".to_string();
+    promoted_linux.host_scope.clone_behavior = "device-bound".to_string();
+    assert_eq!(
+        derive_process_identifier(&promoted_linux).unwrap_err(),
+        IdentifierRefusal::UnestablishedHostScope
+    );
+    let mut non_sha_scope = bad_proc_input.clone();
+    non_sha_scope.host_scope.derivation = ProfileRef::new(
+        HostSource::MachineId.derivation_id(),
+        HOST_IDENTIFIER_PROFILE_REVISION,
+    );
+    non_sha_scope.host_scope.stability = "installation".to_string();
+    non_sha_scope.host_scope.clone_behavior = "copyable".to_string();
+    non_sha_scope.host_scope.value = "550e8400-e29b-81d4-a716-446655440000".to_string();
+    assert_eq!(
+        derive_process_identifier(&non_sha_scope).unwrap_err(),
+        IdentifierRefusal::UnestablishedHostScope
+    );
+
+    // (3) Same-subject, same-namespace two-payload host bundle (each with source + composite) admits cleanly
+    use sysprims_evidence::validate_identifier_report_bundle_admission;
+    let p1 = json!({
+        "profile": {"id": HOST_IDENTIFIER_PROFILE_ID, "revision": HOST_IDENTIFIER_PROFILE_REVISION},
+        "observed_at": "2026-11-30T12:00:00Z",
+        "namespace": "example.test/hosts",
+        "platform_family": "linux",
+        "host_subject_kind": "os-installation",
+        "sources": [{"source": "machine-id", "tier": "base", "status": "observed", "identifier_ref": "id-src-1"}],
+        "composite": {"status": "observed", "identifier_ref": "id-comp-1", "sources": ["machine-id"]},
+        "continuity": {"boot_id": {"status": "observed", "value": "550e8400-e29b-41d4-a716-446655440000"}},
+        "collector": {"name": "sysprims", "version": "0.5.2"}
+    });
+    let p2 = json!({
+        "profile": {"id": HOST_IDENTIFIER_PROFILE_ID, "revision": HOST_IDENTIFIER_PROFILE_REVISION},
+        "observed_at": "2026-11-30T12:01:00Z",
+        "namespace": "example.test/hosts",
+        "platform_family": "linux",
+        "host_subject_kind": "os-installation",
+        "sources": [{"source": "machine-id", "tier": "base", "status": "observed", "identifier_ref": "id-src-2"}],
+        "composite": {"status": "observed", "identifier_ref": "id-comp-2", "sources": ["machine-id"]},
+        "continuity": {"boot_id": {"status": "observed", "value": "550e8400-e29b-41d4-a716-446655440000"}},
+        "collector": {"name": "sysprims", "version": "0.5.2"}
+    });
+    let hd1 = canonical_sha256_value(&p1).unwrap();
+    let hd2 = canonical_sha256_value(&p2).unwrap();
+    let sample_sha = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let bundle_report = build_observation_only_report_envelope(
+        "rep-host-bundle",
+        "2026-11-30T12:01:00Z",
+        &ReportProducer {
+            name: "sysprims".to_string(),
+            revision: sample_sha.to_string(),
+        },
+        vec![json!({"id": "host-1", "kind": "os-installation"})],
+        vec![
+            json!({"id": "id-src-1", "subject_ref": "host-1", "namespace": "example.test/hosts", "value": sample_sha, "derivation": {"id": HostSource::MachineId.derivation_id(), "revision": HOST_IDENTIFIER_PROFILE_REVISION}, "stability": "installation", "clone_behavior": "copyable"}),
+            json!({"id": "id-comp-1", "subject_ref": "host-1", "namespace": "example.test/hosts", "value": sample_sha, "derivation": {"id": "urn:3leaps:identity-evidence:host-composite:v0", "revision": HOST_IDENTIFIER_PROFILE_REVISION}, "stability": "installation", "clone_behavior": "copyable"}),
+            json!({"id": "id-src-2", "subject_ref": "host-1", "namespace": "example.test/hosts", "value": sample_sha, "derivation": {"id": HostSource::MachineId.derivation_id(), "revision": HOST_IDENTIFIER_PROFILE_REVISION}, "stability": "installation", "clone_behavior": "copyable"}),
+            json!({"id": "id-comp-2", "subject_ref": "host-1", "namespace": "example.test/hosts", "value": sample_sha, "derivation": {"id": "urn:3leaps:identity-evidence:host-composite:v0", "revision": HOST_IDENTIFIER_PROFILE_REVISION}, "stability": "installation", "clone_behavior": "copyable"}),
+        ],
+        vec![
+            json!({"id": "ev-1", "subject_ref": "host-1", "identifier_ref": "id-comp-1", "method": "os-observation", "source": "linux-host-observer", "collector": "sysprims", "collected_at": "2026-11-30T12:00:00Z", "format_profile": {"id": HOST_IDENTIFIER_PROFILE_ID, "revision": HOST_IDENTIFIER_PROFILE_REVISION}, "digest": hd1}),
+            json!({"id": "ev-2", "subject_ref": "host-1", "identifier_ref": "id-comp-2", "method": "os-observation", "source": "linux-host-observer", "collector": "sysprims", "collected_at": "2026-11-30T12:01:00Z", "format_profile": {"id": HOST_IDENTIFIER_PROFILE_ID, "revision": HOST_IDENTIFIER_PROFILE_REVISION}, "digest": hd2}),
+        ],
+    );
+    validate_identifier_report_bundle_admission(
+        &bundle_report,
+        &[
+            (&p1, HOST_IDENTIFIER_PROFILE_ID),
+            (&p2, HOST_IDENTIFIER_PROFILE_ID),
+        ],
+    )
+    .unwrap();
+    // Single-payload admission refuses unvalidated extra host identifiers (no unvalidated descriptor exemption)
+    assert_eq!(
+        validate_identifier_report_admission(&bundle_report, &p1, HOST_IDENTIFIER_PROFILE_ID)
+            .unwrap_err(),
+        IdentifierRefusal::IdentifierBindingMismatch
+    );
 }

@@ -2025,14 +2025,20 @@ fn is_valid_pid_string(s: &str) -> bool {
         .is_ok_and(|p| (1..=2_147_483_647).contains(&p))
 }
 
-/// Validate observation-only, report shape, pinned revision, payload schema,
-/// descriptor/digest/identifier binding, and semantic admission for one of the
-/// four identifier profiles.
-pub fn validate_identifier_report_admission(
+/// Validate observation-only, report shape, necessary conditions, pinned profile
+/// revisions, payload schemas, descriptor/digest/identifier bindings, and full
+/// identifier reconciliation for a bundle of supporting payloads in one report.
+///
+/// Only identifiers backed by validated payloads in `payloads` are admitted for
+/// their `(subject_ref, namespace)` scope; unvalidated descriptors in the report
+/// never exempt unbacked identifier claims.
+pub fn validate_identifier_report_bundle_admission(
     report: &Value,
-    payload: &Value,
-    expected_profile_id: &str,
+    payloads: &[(&Value, &str)],
 ) -> Result<(), IdentifierRefusal> {
+    if payloads.is_empty() {
+        return Err(IdentifierRefusal::MethodMismatch);
+    }
     let obj = report
         .as_object()
         .ok_or(IdentifierRefusal::ObservationOnlyViolation)?;
@@ -2044,25 +2050,9 @@ pub fn validate_identifier_report_admission(
         _ => return Err(IdentifierRefusal::ObservationOnlyViolation),
     }
 
-    let (expected_method, expected_revision) = match expected_profile_id {
-        HOST_IDENTIFIER_PROFILE_ID => ("os-observation", HOST_IDENTIFIER_PROFILE_REVISION),
-        PROCESS_IDENTIFIER_PROFILE_ID => ("os-observation", PROCESS_IDENTIFIER_PROFILE_REVISION),
-        HOST_DECLARATION_PROFILE_ID => ("declaration", HOST_DECLARATION_PROFILE_REVISION),
-        PROCESS_DECLARATION_PROFILE_ID => ("declaration", PROCESS_DECLARATION_PROFILE_REVISION),
-        _ => return Err(IdentifierRefusal::MethodMismatch),
-    };
-
     validate_report_shape(report).map_err(|_| IdentifierRefusal::InvalidPayload)?;
     necessary_conditions(report, None).map_err(|_| IdentifierRefusal::InvalidPayload)?;
 
-    // Select evidence descriptor by payload digest so reports carrying multiple
-    // distinct observations of the same profile admit cleanly without collision.
-    let payload_digest =
-        canonical_sha256_value(payload).map_err(|_| IdentifierRefusal::CanonicalizationFailed)?;
-    let expected_prof = serde_json::json!({
-        "id": expected_profile_id,
-        "revision": expected_revision,
-    });
     let evidence = obj
         .get("evidence")
         .and_then(Value::as_array)
@@ -2071,75 +2061,159 @@ pub fn validate_identifier_report_admission(
         return Err(IdentifierRefusal::MethodMismatch);
     }
 
-    let matched: Vec<&Map<String, Value>> = evidence
-        .iter()
-        .filter_map(Value::as_object)
-        .filter(|rec_obj| {
-            rec_obj.get("digest").and_then(Value::as_str) == Some(payload_digest.as_str())
-        })
-        .collect();
-    if matched.is_empty() {
-        let has_matching_profile = evidence.iter().filter_map(Value::as_object).any(|r| {
-            r.get("method").and_then(Value::as_str) == Some(expected_method)
-                && r.get("format_profile") == Some(&expected_prof)
+    let mut seen_ev_ids = std::collections::BTreeSet::new();
+    let mut host_validated: BTreeMap<(String, String), std::collections::BTreeSet<String>> =
+        BTreeMap::new();
+    let mut proc_validated: BTreeMap<(String, String), std::collections::BTreeSet<String>> =
+        BTreeMap::new();
+
+    for &(payload, expected_profile_id) in payloads {
+        let (expected_method, expected_revision) = match expected_profile_id {
+            HOST_IDENTIFIER_PROFILE_ID => ("os-observation", HOST_IDENTIFIER_PROFILE_REVISION),
+            PROCESS_IDENTIFIER_PROFILE_ID => {
+                ("os-observation", PROCESS_IDENTIFIER_PROFILE_REVISION)
+            }
+            HOST_DECLARATION_PROFILE_ID => ("declaration", HOST_DECLARATION_PROFILE_REVISION),
+            PROCESS_DECLARATION_PROFILE_ID => ("declaration", PROCESS_DECLARATION_PROFILE_REVISION),
+            _ => return Err(IdentifierRefusal::MethodMismatch),
+        };
+
+        let payload_digest = canonical_sha256_value(payload)
+            .map_err(|_| IdentifierRefusal::CanonicalizationFailed)?;
+        let expected_prof = serde_json::json!({
+            "id": expected_profile_id,
+            "revision": expected_revision,
         });
-        return Err(if has_matching_profile {
-            IdentifierRefusal::DigestMismatch
-        } else {
-            IdentifierRefusal::MethodMismatch
-        });
-    }
-    if matched.len() > 1 {
-        return Err(IdentifierRefusal::DigestMismatch);
-    }
-    let ev = matched[0];
-    if ev.get("method").and_then(Value::as_str) != Some(expected_method)
-        || ev.get("format_profile") != Some(&expected_prof)
-    {
-        return Err(IdentifierRefusal::MethodMismatch);
+
+        let matched: Vec<&Map<String, Value>> = evidence
+            .iter()
+            .filter_map(Value::as_object)
+            .filter(|rec_obj| {
+                rec_obj.get("digest").and_then(Value::as_str) == Some(payload_digest.as_str())
+            })
+            .collect();
+        if matched.is_empty() {
+            let has_matching_profile = evidence.iter().filter_map(Value::as_object).any(|r| {
+                r.get("method").and_then(Value::as_str) == Some(expected_method)
+                    && r.get("format_profile") == Some(&expected_prof)
+            });
+            return Err(if has_matching_profile {
+                IdentifierRefusal::DigestMismatch
+            } else {
+                IdentifierRefusal::MethodMismatch
+            });
+        }
+        if matched.len() > 1 {
+            return Err(IdentifierRefusal::DigestMismatch);
+        }
+        let ev = matched[0];
+        let ev_id = ev
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or(IdentifierRefusal::InvalidPayload)?;
+        if !seen_ev_ids.insert(ev_id) {
+            return Err(IdentifierRefusal::DigestMismatch);
+        }
+        if ev.get("method").and_then(Value::as_str) != Some(expected_method)
+            || ev.get("format_profile") != Some(&expected_prof)
+        {
+            return Err(IdentifierRefusal::MethodMismatch);
+        }
+
+        match expected_profile_id {
+            HOST_IDENTIFIER_PROFILE_ID => {
+                validate_host_identifier_payload(payload)?;
+                let (subj, ns, refs) = verify_host_identifier_bindings(report, ev, payload)?;
+                host_validated.entry((subj, ns)).or_default().extend(refs);
+            }
+            HOST_DECLARATION_PROFILE_ID => {
+                let props = validate_host_declaration_payload(payload)?;
+                let ns = payload["namespace"].as_str().unwrap_or("");
+                let (derived, _) = derive_host_declaration(ns, &props)?;
+                verify_declared_identifier_binding(
+                    report,
+                    ev,
+                    payload,
+                    &derived.value,
+                    &derived.derivation,
+                    true,
+                )?;
+            }
+            PROCESS_IDENTIFIER_PROFILE_ID => {
+                let expected_proc_ident = validate_process_identifier_payload(payload)?;
+                let (subj, ns, claimed) = verify_process_identifier_bindings(
+                    report,
+                    ev,
+                    payload,
+                    expected_proc_ident.as_ref(),
+                )?;
+                let entry = proc_validated.entry((subj, ns)).or_default();
+                if let Some(id) = claimed {
+                    entry.insert(id);
+                }
+            }
+            PROCESS_DECLARATION_PROFILE_ID => {
+                let props = validate_process_declaration_payload(payload)?;
+                let ns = payload["namespace"].as_str().unwrap_or("");
+                let (derived, _) = derive_process_declaration(ns, &props)?;
+                verify_declared_identifier_binding(
+                    report,
+                    ev,
+                    payload,
+                    &derived.value,
+                    &derived.derivation,
+                    false,
+                )?;
+            }
+            _ => return Err(IdentifierRefusal::MethodMismatch),
+        }
     }
 
-    // Validate payload against its closed schema, pinned revision, and semantics,
-    // then bind descriptor, subject, timestamp, and identifiers.
-    match expected_profile_id {
-        HOST_IDENTIFIER_PROFILE_ID => {
-            validate_host_identifier_payload(payload)?;
-            verify_host_identifier_bindings(report, ev, payload)?;
+    // Reconcile report.identifiers strictly against validated bundle payloads only.
+    if let Some(idents) = report.get("identifiers").and_then(Value::as_array) {
+        for item in idents {
+            let Some(m) = item.as_object() else {
+                continue;
+            };
+            let id = m.get("id").and_then(Value::as_str).unwrap_or("");
+            let subj = m.get("subject_ref").and_then(Value::as_str).unwrap_or("");
+            let ns = m.get("namespace").and_then(Value::as_str).unwrap_or("");
+            let deriv_id = m
+                .get("derivation")
+                .and_then(Value::as_object)
+                .and_then(|d| d.get("id"))
+                .and_then(Value::as_str)
+                .unwrap_or("");
+
+            if is_host_identifier_derivation(deriv_id) {
+                if let Some(allowed) = host_validated.get(&(subj.to_string(), ns.to_string())) {
+                    if !allowed.contains(id) {
+                        return Err(IdentifierRefusal::IdentifierBindingMismatch);
+                    }
+                }
+            }
+            if deriv_id == PROCESS_IDENTIFIER_DERIVATION_ID {
+                if let Some(allowed) = proc_validated.get(&(subj.to_string(), ns.to_string())) {
+                    if !allowed.contains(id) {
+                        return Err(IdentifierRefusal::IdentifierBindingMismatch);
+                    }
+                }
+            }
         }
-        HOST_DECLARATION_PROFILE_ID => {
-            let props = validate_host_declaration_payload(payload)?;
-            let ns = payload["namespace"].as_str().unwrap_or("");
-            let (derived, _) = derive_host_declaration(ns, &props)?;
-            verify_declared_identifier_binding(
-                report,
-                ev,
-                payload,
-                &derived.value,
-                &derived.derivation,
-                true,
-            )?;
-        }
-        PROCESS_IDENTIFIER_PROFILE_ID => {
-            let expected_proc_ident = validate_process_identifier_payload(payload)?;
-            verify_process_identifier_bindings(report, ev, payload, expected_proc_ident.as_ref())?;
-        }
-        PROCESS_DECLARATION_PROFILE_ID => {
-            let props = validate_process_declaration_payload(payload)?;
-            let ns = payload["namespace"].as_str().unwrap_or("");
-            let (derived, _) = derive_process_declaration(ns, &props)?;
-            verify_declared_identifier_binding(
-                report,
-                ev,
-                payload,
-                &derived.value,
-                &derived.derivation,
-                false,
-            )?;
-        }
-        _ => return Err(IdentifierRefusal::MethodMismatch),
     }
 
     Ok(())
+}
+
+/// Validate observation-only, report shape, pinned revision, payload schema,
+/// descriptor/digest/identifier binding, and semantic admission for a single
+/// payload in one of the four identifier profiles.
+pub fn validate_identifier_report_admission(
+    report: &Value,
+    payload: &Value,
+    expected_profile_id: &str,
+) -> Result<(), IdentifierRefusal> {
+    validate_identifier_report_bundle_admission(report, &[(payload, expected_profile_id)])
 }
 
 fn is_valid_process_host_scope(platform: &str, hs: &HostScopeDescriptor) -> bool {
@@ -2160,11 +2234,17 @@ fn is_valid_process_host_scope(platform: &str, hs: &HostScopeDescriptor) -> bool
         return false;
     }
     if hs.derivation.id == HOST_COMPOSITE_DERIVATION_ID {
-        return matches!(platform, "linux" | "macos")
-            && matches!(
+        if !is_sha256_digest(&hs.value) {
+            return false;
+        }
+        return match platform {
+            "linux" => hs.stability == "installation" && hs.clone_behavior == "copyable",
+            "macos" => matches!(
                 (hs.stability.as_str(), hs.clone_behavior.as_str()),
-                ("installation", "copyable") | ("device", "device-bound")
-            );
+                ("device", "unknown") | ("installation", "copyable")
+            ),
+            _ => false,
+        };
     }
     for src in [
         HostSource::MachineId,
@@ -2175,10 +2255,12 @@ fn is_valid_process_host_scope(platform: &str, hs: &HostScopeDescriptor) -> bool
         HostSource::MachineGuid,
     ] {
         if hs.derivation.id == src.derivation_id() {
-            if matches!(
-                src,
-                HostSource::ContainerId | HostSource::SmbiosUuid | HostSource::MachineGuid
-            ) || !source_allowed_on_platform(platform, src)
+            if !is_sha256_digest(&hs.value)
+                || matches!(
+                    src,
+                    HostSource::ContainerId | HostSource::SmbiosUuid | HostSource::MachineGuid
+                )
+                || !source_allowed_on_platform(platform, src)
             {
                 return false;
             }
@@ -2186,26 +2268,6 @@ fn is_valid_process_host_scope(platform: &str, hs: &HostScopeDescriptor) -> bool
         }
     }
     true
-}
-
-fn other_evidence_identifier_refs<'a>(
-    report: &'a Value,
-    current_ev: &Map<String, Value>,
-) -> std::collections::BTreeSet<&'a str> {
-    let cur_id = current_ev.get("id").and_then(Value::as_str);
-    let mut refs = std::collections::BTreeSet::new();
-    if let Some(arr) = report.get("evidence").and_then(Value::as_array) {
-        for item in arr {
-            if let Some(m) = item.as_object() {
-                if m.get("id").and_then(Value::as_str) != cur_id {
-                    if let Some(ir) = m.get("identifier_ref").and_then(Value::as_str) {
-                        refs.insert(ir);
-                    }
-                }
-            }
-        }
-    }
-    refs
 }
 
 fn source_allowed_on_platform(platform: &str, src: HostSource) -> bool {
@@ -2306,7 +2368,7 @@ fn verify_host_identifier_bindings(
     report: &Value,
     ev: &Map<String, Value>,
     payload: &Value,
-) -> Result<(), IdentifierRefusal> {
+) -> Result<(String, String, std::collections::BTreeSet<String>), IdentifierRefusal> {
     if ev.get("collected_at") != payload.get("observed_at") {
         return Err(IdentifierRefusal::IdentifierBindingMismatch);
     }
@@ -2418,30 +2480,12 @@ fn verify_host_identifier_bindings(
         }
     }
 
-    // Reconcile report.identifiers for (ev_subj, payload.namespace): no unbacked
-    // host-source or host-composite identifier may be claimed for this subject
-    // and namespace (skipping identifiers explicitly referenced by other evidence).
-    let other_refs = other_evidence_identifier_refs(report, ev);
-    if let Some(idents) = report.get("identifiers").and_then(Value::as_array) {
-        for item in idents {
-            if let Some(m) = item.as_object() {
-                let id = m.get("id").and_then(Value::as_str).unwrap_or("");
-                if m.get("subject_ref").and_then(Value::as_str) == Some(ev_subj)
-                    && m.get("namespace") == ns
-                    && !other_refs.contains(id)
-                    && m.get("derivation")
-                        .and_then(Value::as_object)
-                        .and_then(|d| d.get("id"))
-                        .and_then(Value::as_str)
-                        .is_some_and(is_host_identifier_derivation)
-                    && !validated_refs.contains(id)
-                {
-                    return Err(IdentifierRefusal::IdentifierBindingMismatch);
-                }
-            }
-        }
-    }
-    Ok(())
+    let ns_str = ns.and_then(Value::as_str).unwrap_or("").to_string();
+    Ok((
+        ev_subj.to_string(),
+        ns_str,
+        validated_refs.into_iter().map(str::to_string).collect(),
+    ))
 }
 
 fn verify_process_identifier_bindings(
@@ -2449,7 +2493,7 @@ fn verify_process_identifier_bindings(
     ev: &Map<String, Value>,
     payload: &Value,
     expected_proc_ident: Option<&ObservedProcessIdentifier>,
-) -> Result<(), IdentifierRefusal> {
+) -> Result<(String, String, Option<String>), IdentifierRefusal> {
     if ev.get("collected_at") != payload.get("observed_at") {
         return Err(IdentifierRefusal::IdentifierBindingMismatch);
     }
@@ -2502,8 +2546,11 @@ fn verify_process_identifier_bindings(
         }
     }
 
-    let other_refs = other_evidence_identifier_refs(report, ev);
-    let proc_ns = payload.get("namespace");
+    let proc_ns = payload
+        .get("namespace")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
     let claimed_ref = if let (Some(iref), Some(expected)) = (
         payload.get("identifier_ref").and_then(Value::as_str),
         expected_proc_ident,
@@ -2528,7 +2575,7 @@ fn verify_process_identifier_bindings(
         {
             return Err(IdentifierRefusal::IdentifierBindingMismatch);
         }
-        Some(iref)
+        Some(iref.to_string())
     } else {
         // Probe-only path: refuse if descriptor claims a process identifier.
         if ev.get("identifier_ref").is_some() {
@@ -2537,28 +2584,7 @@ fn verify_process_identifier_bindings(
         None
     };
 
-    // Reconcile all process-incarnation identifiers for (proc_subj, payload.namespace):
-    // every such identifier (not claimed by another evidence descriptor) must match claimed_ref.
-    if let Some(idents) = report.get("identifiers").and_then(Value::as_array) {
-        for item in idents {
-            if let Some(m) = item.as_object() {
-                let id = m.get("id").and_then(Value::as_str).unwrap_or("");
-                if m.get("subject_ref").and_then(Value::as_str) == Some(proc_subj)
-                    && m.get("namespace") == proc_ns
-                    && !other_refs.contains(id)
-                    && m.get("derivation")
-                        .and_then(Value::as_object)
-                        .and_then(|d| d.get("id"))
-                        .and_then(Value::as_str)
-                        == Some(PROCESS_IDENTIFIER_DERIVATION_ID)
-                    && claimed_ref != Some(id)
-                {
-                    return Err(IdentifierRefusal::IdentifierBindingMismatch);
-                }
-            }
-        }
-    }
-    Ok(())
+    Ok((proc_subj.to_string(), proc_ns, claimed_ref))
 }
 
 /// Producer metadata for an observation-only `identity-evidence/v0` report

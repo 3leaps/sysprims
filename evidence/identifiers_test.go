@@ -821,4 +821,35 @@ func TestReviewRound2ExamplesAndStrictBinding(t *testing.T) {
 	if err := evidence.ValidateHostIdentifierPayload(winObs); err == nil {
 		t.Fatal("expected Windows observed machine-guid to be refused")
 	}
+
+	// Genuine macOS DeriveHostComposite (device/unknown) -> ToHostScope -> DeriveProcessIdentifier succeeds
+	macComp, err := evidence.DeriveHostComposite("example.test/hosts", "macos", map[evidence.HostSource]string{
+		evidence.HostSourceIOPlatformUUID: "550e8400-e29b-41d4-a716-446655440000",
+	})
+	if err != nil {
+		t.Fatalf("macOS DeriveHostComposite: %v", err)
+	}
+	macScope, err := macComp.ToHostScope()
+	if err != nil {
+		t.Fatalf("macOS ToHostScope: %v", err)
+	}
+	if _, err := evidence.DeriveProcessIdentifier(evidence.ProcessIdentifierInput{
+		PlatformFamily:             "macos",
+		Namespace:                  "example.test/procs",
+		DerivationID:               evidence.ProcessIdentifierDerivationID,
+		HostScope:                  macScope,
+		BootIDStatus:               "observed",
+		BootID:                     "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+		PIDNumberingNamespaceState: "unsupported",
+		PID:                        "4242",
+		ObserverTimeNSStatus:       "unsupported",
+		StartIdentityStatus:        "observed",
+		StartIdentityProfile: evidence.ProfileRef{
+			ID:       evidence.MacOSKinfoStartTimeProfileID,
+			Revision: evidence.StartIdentityProfileRevision,
+		},
+		RawStartTicks: "1732881600.123456",
+	}); err != nil {
+		t.Fatalf("macOS composite -> process derivation failed: %v", err)
+	}
 }
