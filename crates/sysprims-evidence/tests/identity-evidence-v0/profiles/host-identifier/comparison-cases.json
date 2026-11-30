@@ -1,0 +1,458 @@
+{
+  "profile_id": "urn:3leaps:identity-evidence:host-identifier:v0",
+  "cases": [
+    {
+      "id": "match-same-boot",
+      "baseline": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "candidate": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "policy": {
+        "allowed_clone_behaviors": [
+          "copyable",
+          "regenerated",
+          "device-bound",
+          "unknown"
+        ],
+        "require_established_stability": true
+      },
+      "expected_outcome": "match",
+      "expected_code": "host-match"
+    },
+    {
+      "id": "match-rebooted",
+      "baseline": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "candidate": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "9f111111-2222-4333-8444-555555555555",
+        "status": "observed"
+      },
+      "policy": {
+        "allowed_clone_behaviors": [
+          "copyable",
+          "regenerated",
+          "device-bound",
+          "unknown"
+        ],
+        "require_established_stability": true
+      },
+      "expected_outcome": "match",
+      "expected_code": "host-match-rebooted"
+    },
+    {
+      "id": "mismatch-different-value",
+      "baseline": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "candidate": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:32cc7c850afadd37f1974581bb79587c3b707738d9306976627b7d168f7417cd",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "policy": {
+        "allowed_clone_behaviors": [
+          "copyable",
+          "regenerated",
+          "device-bound",
+          "unknown"
+        ],
+        "require_established_stability": true
+      },
+      "expected_outcome": "mismatch",
+      "expected_code": "host-identifier-mismatch"
+    },
+    {
+      "id": "insufficient-missing-policy",
+      "baseline": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "candidate": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "policy": {
+        "require_established_stability": true
+      },
+      "expected_outcome": "insufficient",
+      "expected_code": "missing-policy"
+    },
+    {
+      "id": "insufficient-declaration-not-comparable",
+      "baseline": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "candidate": {
+        "method": "declaration",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "unknown",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "policy": {
+        "allowed_clone_behaviors": [
+          "copyable",
+          "regenerated",
+          "device-bound",
+          "unknown"
+        ],
+        "require_established_stability": true
+      },
+      "expected_outcome": "insufficient",
+      "expected_code": "declaration-not-comparable"
+    },
+    {
+      "id": "insufficient-namespace-mismatch",
+      "baseline": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "candidate": {
+        "method": "os-observation",
+        "namespace": "other.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "policy": {
+        "allowed_clone_behaviors": [
+          "copyable",
+          "regenerated",
+          "device-bound",
+          "unknown"
+        ],
+        "require_established_stability": true
+      },
+      "expected_outcome": "insufficient",
+      "expected_code": "namespace-mismatch"
+    },
+    {
+      "id": "insufficient-composite-basis-differs",
+      "baseline": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "candidate": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "io-platform-uuid"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "policy": {
+        "allowed_clone_behaviors": [
+          "copyable",
+          "regenerated",
+          "device-bound",
+          "unknown"
+        ],
+        "require_established_stability": true
+      },
+      "expected_outcome": "insufficient",
+      "expected_code": "composite-basis-differs"
+    },
+    {
+      "id": "insufficient-derivation-revision-mismatch",
+      "baseline": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "candidate": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "policy": {
+        "allowed_clone_behaviors": [
+          "copyable",
+          "regenerated",
+          "device-bound",
+          "unknown"
+        ],
+        "require_established_stability": true
+      },
+      "expected_outcome": "insufficient",
+      "expected_code": "derivation-revision-mismatch"
+    },
+    {
+      "id": "insufficient-source-unavailable",
+      "baseline": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "candidate": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": null,
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "inaccessible"
+      },
+      "policy": {
+        "allowed_clone_behaviors": [
+          "copyable",
+          "regenerated",
+          "device-bound",
+          "unknown"
+        ],
+        "require_established_stability": true
+      },
+      "expected_outcome": "insufficient",
+      "expected_code": "source-unavailable"
+    },
+    {
+      "id": "insufficient-unestablished-stability",
+      "baseline": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "process",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "candidate": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "process",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "policy": {
+        "allowed_clone_behaviors": [
+          "copyable",
+          "regenerated",
+          "device-bound",
+          "unknown"
+        ],
+        "require_established_stability": true
+      },
+      "expected_outcome": "insufficient",
+      "expected_code": "unestablished-stability"
+    },
+    {
+      "id": "insufficient-disallowed-clone-behavior",
+      "baseline": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "candidate": {
+        "method": "os-observation",
+        "namespace": "example.test/hosts",
+        "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+        "derivation_revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "sources": [
+          "machine-id"
+        ],
+        "stability": "installation",
+        "clone_behavior": "copyable",
+        "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+        "status": "observed"
+      },
+      "policy": {
+        "allowed_clone_behaviors": [
+          "device-bound"
+        ],
+        "require_established_stability": true
+      },
+      "expected_outcome": "insufficient",
+      "expected_code": "disallowed-clone-behavior"
+    }
+  ]
+}

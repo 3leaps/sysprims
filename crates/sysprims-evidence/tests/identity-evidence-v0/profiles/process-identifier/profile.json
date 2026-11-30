@@ -1,0 +1,50 @@
+{
+  "id": "urn:3leaps:identity-evidence:process-identifier:v0",
+  "status": "draft",
+  "evidence_method": "os-observation",
+  "specification": {
+    "path": "README.md",
+    "revision": "sha256:5eb580be9d25f03f1b2fa30da5f728ec2f3a14f608830cd9263ce86ee9e66077"
+  },
+  "evidence_schema": {
+    "id": "https://schemas.3leaps.dev/identity-evidence/v0/profiles/process-identifier/evidence.schema.json",
+    "revision": "sha256:a19a0b528e67441cc1b8e4a52d0f0223bd50f2d244a188d870b048265f1e2081"
+  },
+  "domain": "3leaps.identity-evidence.process-identifier.v0",
+  "derivation": {
+    "id": "urn:3leaps:identity-evidence:process-incarnation:v0",
+    "revision": "sha256:5eb580be9d25f03f1b2fa30da5f728ec2f3a14f608830cd9263ce86ee9e66077"
+  },
+  "host_scope_framed_fields": [
+    "namespace",
+    "value",
+    "derivation.id",
+    "stability",
+    "clone_behavior"
+  ],
+  "identifier_lifecycle": {
+    "stability": "process",
+    "clone_behavior": "unknown"
+  },
+  "reused_start_identity_profiles": {
+    "linux": {
+      "id": "urn:3leaps:identity-evidence:start-identity:linux-procfs-stat-timens-scoped:v0",
+      "revision": "sha256:8a4347fcec0ad51874f28c6c1dfc6ca0888e9ccf2e25f239ba46b9be9d3749cb",
+      "not_present_clock_domain": "host-boottime"
+    },
+    "macos": {
+      "id": "urn:3leaps:identity-evidence:start-identity:macos-kinfo-starttime:v0",
+      "revision": "sha256:8a4347fcec0ad51874f28c6c1dfc6ca0888e9ccf2e25f239ba46b9be9d3749cb"
+    },
+    "windows": {
+      "id": "urn:3leaps:identity-evidence:start-identity:windows-filetime:v0",
+      "revision": "sha256:8a4347fcec0ad51874f28c6c1dfc6ca0888e9ccf2e25f239ba46b9be9d3749cb",
+      "status": "reserved"
+    }
+  },
+  "limits": {
+    "namespace_max_scalars": 512,
+    "report_bytes": 262144,
+    "json_nesting_depth": 16
+  }
+}

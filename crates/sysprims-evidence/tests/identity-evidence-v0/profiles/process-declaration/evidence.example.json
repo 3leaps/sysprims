@@ -1,0 +1,28 @@
+{
+  "profile": {
+    "id": "urn:3leaps:identity-evidence:process-declaration:v0",
+    "revision": "sha256:a1fc2f0ac8f4135ab3314f5e76c5478c7d996ac38803febfe264d72e7742745a"
+  },
+  "declared_at": "2026-11-29T12:00:00Z",
+  "namespace": "example.test/processes",
+  "identifier_ref": "id-proc-declared",
+  "derivation": {
+    "id": "urn:3leaps:identity-evidence:process-declaration-token:v0",
+    "revision": "sha256:a1fc2f0ac8f4135ab3314f5e76c5478c7d996ac38803febfe264d72e7742745a"
+  },
+  "declared_properties": {
+    "workload_name": "batch-worker",
+    "incarnation_ref": "launch-20261129-001",
+    "host_identifier_ref": "id-host-declared",
+    "started_at": "2026-11-29T12:00:00Z",
+    "labels": {
+      "pool": "nightly"
+    }
+  },
+  "collector": {
+    "name": "example-launcher",
+    "version": "0.1.0",
+    "role": "operator-side"
+  },
+  "subject_note": "process named by launcher declaration; not observed"
+}

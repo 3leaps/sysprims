@@ -1,8 +1,10 @@
 # Identity evidence v0 — proposed
 
 This draft family contains a strict report schema, synthetic examples and logical
-controls. Read the [contract](../../../docs/standards/identity-evidence-contract.md)
-and [classifier standard](../../../docs/standards/identity-assurance-classification.md).
+controls. Read the [contract](../../../docs/standards/identity-evidence-contract.md),
+the [classifier standard](../../../docs/standards/identity-assurance-classification.md),
+and the non-normative reader tour
+[Using Identity Evidence Reports](../../../docs/guides/using-identity-evidence-reports.md).
 
 The canonical classifier definitions live in
 `config/classifiers/dimensions/{identity-binding,key-custody,execution-isolation,platform-evidence}.dimension.json`.
@@ -82,6 +84,26 @@ The [local process/session profile](profiles/local-process-session/README.md) an
 with explicit synthetic verifier inputs and thirty-one context/report fit cases. The profile's exact
 specification and payload schema are pinned by digest. A two-producer import
 collision fixture lives under `fixtures/`. Human/account subjects remain deferred.
+
+The [host identifier profile](profiles/host-identifier/README.md) (`os-observation`)
+and [host declaration profile](profiles/host-declaration/README.md) (`declaration`)
+define separate payload schemas, `derivation.id` domains, placeholder deny-lists,
+fixed unprivileged base-tier composites, optional RFC 9562 UUIDv8 display
+projection, deterministic host comparison cases, and contract-authored positive
+and negative-control vectors (including collection and observation-only
+refuse-gates).
+
+The [process identifier profile](profiles/process-identifier/README.md)
+(`os-observation`) and
+[process declaration profile](profiles/process-declaration/README.md)
+(`declaration`) define scoped process incarnation identifiers, reusing
+`native-process-observation`'s clock-domain-scoped `start_identity` projection
+with revision-independent host-scope framing on the observed path alongside
+contract-authored positive and negative-control vectors (including
+time-namespace divergence, host-revision invariance, and method-confusion
+checks). Run `python3 scripts/test-identity-identifier-controls.py`
+(included in `make check`) to verify all four profiles, pinned digests, and
+contract-authored vectors.
 
 These profiles are contract-fit and provider-shape drafts; algorithms, accepted
 roots, native adapters, authenticated exchange, budget/replay enforcement and full

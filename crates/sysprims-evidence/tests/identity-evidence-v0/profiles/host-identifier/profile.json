@@ -1,0 +1,165 @@
+{
+  "id": "urn:3leaps:identity-evidence:host-identifier:v0",
+  "status": "draft",
+  "evidence_method": "os-observation",
+  "specification": {
+    "path": "README.md",
+    "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+  },
+  "evidence_schema": {
+    "id": "https://schemas.3leaps.dev/identity-evidence/v0/profiles/host-identifier/evidence.schema.json",
+    "revision": "sha256:cd12001ccc66afd538110e2247042282666f9050a02c60d4015a6fd3277880ba"
+  },
+  "status_mapping": {
+    "observed": "available",
+    "not-present": "not-present",
+    "inaccessible": "inaccessible",
+    "unsupported": "unsupported",
+    "not-probed": "not-probed",
+    "error": "error",
+    "unknown": "unknown"
+  },
+  "domains": {
+    "source": "3leaps.identity-evidence.host-identifier.source.v0",
+    "composite": "3leaps.identity-evidence.host-identifier.composite.v0"
+  },
+  "sources": {
+    "machine-id": {
+      "platforms": [
+        "linux"
+      ],
+      "tier": "base",
+      "derivation": {
+        "id": "urn:3leaps:identity-evidence:host-source:machine-id:v0",
+        "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+      },
+      "stability": "installation",
+      "clone_behavior": "copyable",
+      "canonical_value_pattern": "^[0-9a-f]{32}$",
+      "max_bytes": 33
+    },
+    "dmi-product-uuid": {
+      "platforms": [
+        "linux"
+      ],
+      "tier": "elevated",
+      "derivation": {
+        "id": "urn:3leaps:identity-evidence:host-source:dmi-product-uuid:v0",
+        "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+      },
+      "stability": "device",
+      "clone_behavior": "unknown",
+      "canonical_value_pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "max_bytes": 64
+    },
+    "io-platform-uuid": {
+      "platforms": [
+        "macos"
+      ],
+      "tier": "base",
+      "derivation": {
+        "id": "urn:3leaps:identity-evidence:host-source:io-platform-uuid:v0",
+        "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+      },
+      "stability": "device",
+      "clone_behavior": "unknown",
+      "canonical_value_pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "max_bytes": 64
+    },
+    "container-id": {
+      "platforms": [
+        "linux"
+      ],
+      "tier": "weak",
+      "derivation": {
+        "id": "urn:3leaps:identity-evidence:host-source:container-id:v0",
+        "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+      },
+      "stability": "process",
+      "clone_behavior": "unknown",
+      "canonical_value_pattern": "^[0-9a-f]{64}$",
+      "max_bytes": 128
+    },
+    "smbios-uuid": {
+      "platforms": [
+        "windows"
+      ],
+      "tier": "reserved",
+      "derivation": {
+        "id": "urn:3leaps:identity-evidence:host-source:smbios-uuid:v0",
+        "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+      },
+      "stability": "device",
+      "clone_behavior": "unknown",
+      "canonical_value_pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "max_bytes": 64
+    },
+    "machine-guid": {
+      "platforms": [
+        "windows"
+      ],
+      "tier": "reserved",
+      "derivation": {
+        "id": "urn:3leaps:identity-evidence:host-source:machine-guid:v0",
+        "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+      },
+      "stability": "installation",
+      "clone_behavior": "copyable",
+      "canonical_value_pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+      "max_bytes": 64
+    }
+  },
+  "composite": {
+    "derivation": {
+      "id": "urn:3leaps:identity-evidence:host-composite:v0",
+      "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+    },
+    "base_tier_by_platform": {
+      "linux": [
+        "machine-id"
+      ],
+      "macos": [
+        "io-platform-uuid"
+      ]
+    },
+    "rule": "never-degraded"
+  },
+  "deny_list": {
+    "reason_codes": [
+      "empty",
+      "oversize",
+      "symlink-or-non-regular",
+      "malformed",
+      "all-zero",
+      "all-ones",
+      "uninitialized",
+      "known-placeholder"
+    ],
+    "placeholders": [
+      "not settable",
+      "not specified",
+      "to be filled by o.e.m.",
+      "default string",
+      "system uuid",
+      "03000200-0400-0500-0006-000700080009"
+    ]
+  },
+  "continuity": {
+    "boot_id": {
+      "excluded_from_stable_host_digest": true,
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    }
+  },
+  "uuid_v8_projection": {
+    "optional_display_only": true,
+    "source_bytes": "digest[0..16]",
+    "version_mask": "byte[6] = (byte[6] & 0x0f) | 0x80",
+    "variant_mask": "byte[8] = (byte[8] & 0x3f) | 0x80",
+    "surviving_digest_bits": 122
+  },
+  "limits": {
+    "namespace_max_scalars": 512,
+    "report_bytes": 262144,
+    "json_nesting_depth": 16
+  }
+}

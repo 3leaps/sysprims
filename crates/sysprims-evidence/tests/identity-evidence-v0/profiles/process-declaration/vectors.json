@@ -1,0 +1,95 @@
+{
+  "profile_id": "urn:3leaps:identity-evidence:process-declaration:v0",
+  "derivation_vectors": [
+    {
+      "id": "process-declaration-incarnation-1",
+      "namespace": "example.test/processes",
+      "derivation_id": "urn:3leaps:identity-evidence:process-declaration-token:v0",
+      "declared_properties": {
+        "workload_name": "batch-worker",
+        "incarnation_ref": "launch-20261129-001",
+        "host_identifier_ref": "id-host-declared",
+        "started_at": "2026-11-29T12:00:00Z",
+        "labels": {
+          "pool": "nightly"
+        }
+      },
+      "expected_ok": true,
+      "expected_value": "sha256:77fe992128da3022decda7de955dc75f426ccacc881ec5b16927af46650cba25",
+      "expected_stability": "unknown",
+      "expected_clone_behavior": "copyable"
+    },
+    {
+      "id": "process-declaration-incarnation-2-changed-input",
+      "namespace": "example.test/processes",
+      "derivation_id": "urn:3leaps:identity-evidence:process-declaration-token:v0",
+      "declared_properties": {
+        "workload_name": "batch-worker",
+        "incarnation_ref": "launch-20261129-002",
+        "host_identifier_ref": "id-host-declared",
+        "started_at": "2026-11-29T12:05:00Z",
+        "labels": {
+          "pool": "nightly"
+        }
+      },
+      "expected_ok": true,
+      "expected_value": "sha256:35cbcfeb6cbd148d4263386fded7af9aab56fe8011b8fb9ef1a142adedc35c87",
+      "expected_stability": "unknown",
+      "expected_clone_behavior": "copyable"
+    },
+    {
+      "id": "process-declaration-rfc8785-utf16-key-order",
+      "namespace": "example.test/processes",
+      "derivation_id": "urn:3leaps:identity-evidence:process-declaration-token:v0",
+      "declared_properties": {
+        "workload_name": "batch-worker",
+        "incarnation_ref": "launch-utf16-001",
+        "labels": {
+          "": "pua-bmp",
+          "𐀀": "linear-b-astral"
+        }
+      },
+      "expected_ok": true,
+      "expected_jcs": "{\"incarnation_ref\":\"launch-utf16-001\",\"labels\":{\"𐀀\":\"linear-b-astral\",\"\":\"pua-bmp\"},\"workload_name\":\"batch-worker\"}",
+      "expected_value": "sha256:5d606cfee99754547b0a2645e2e0e6f0e580953a5c0f86c391b7677f0d0a127f",
+      "expected_stability": "unknown",
+      "expected_clone_behavior": "copyable"
+    },
+    {
+      "id": "process-declaration-reject-untrimmed-value",
+      "namespace": "example.test/processes",
+      "derivation_id": "urn:3leaps:identity-evidence:process-declaration-token:v0",
+      "declared_properties": {
+        "workload_name": "batch-worker ",
+        "incarnation_ref": "launch-001"
+      },
+      "expected_ok": false,
+      "expected_reason": "invalid-declared-property"
+    },
+    {
+      "id": "process-declaration-reject-untrimmed-label-key",
+      "namespace": "example.test/processes",
+      "derivation_id": "urn:3leaps:identity-evidence:process-declaration-token:v0",
+      "declared_properties": {
+        "workload_name": "batch-worker",
+        "incarnation_ref": "launch-001",
+        "labels": {
+          " pool": "nightly"
+        }
+      },
+      "expected_ok": false,
+      "expected_reason": "invalid-declared-property"
+    },
+    {
+      "id": "process-declaration-reject-nul-byte",
+      "namespace": "example.test/processes",
+      "derivation_id": "urn:3leaps:identity-evidence:process-declaration-token:v0",
+      "declared_properties": {
+        "workload_name": "batch-worker",
+        "incarnation_ref": "launch\u0000001"
+      },
+      "expected_ok": false,
+      "expected_reason": "invalid-declared-property"
+    }
+  ]
+}

@@ -36,6 +36,7 @@ This directory contains architectural, design, and security decision records for
 | [ADR-0017](ADR-0017-recurrence-go-module-and-release-tags.md)      | Recurrence Go Module and Release Tag Set                 | Accepted   |
 | [ADR-0018](ADR-0018-native-process-evidence-and-root-go-module.md) | Native Process Evidence Surfaces and Root Pure-Go Module | Accepted   |
 | [ADR-0019](ADR-0019-retire-cgo-bindings-and-c-abi.md)              | Retire the cgo Go Bindings and the C-ABI                 | Accepted   |
+| [ADR-0020](ADR-0020-host-and-process-identifier-evidence.md)       | Host and Process Identifier Evidence Placement and Boundaries | Accepted   |
 
 ### Design Decision Records (DDR)
 
