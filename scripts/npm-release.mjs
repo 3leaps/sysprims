@@ -401,7 +401,7 @@ export function publishResumably(
 		sleepFn = defaultSleep,
 		nowFn = Date.now,
 		pollAttempts = Number.parseInt(
-			process.env.SYSPRIMS_NPM_POLL_ATTEMPTS ?? "36",
+			process.env.SYSPRIMS_NPM_POLL_ATTEMPTS ?? "60",
 			10,
 		),
 		pollSleepMs = Number.parseInt(
@@ -409,7 +409,7 @@ export function publishResumably(
 			10,
 		),
 		pollDeadlineMs = Number.parseInt(
-			process.env.SYSPRIMS_NPM_POLL_DEADLINE_MS ?? "180000",
+			process.env.SYSPRIMS_NPM_POLL_DEADLINE_MS ?? "300000",
 			10,
 		),
 	} = {},
@@ -448,32 +448,34 @@ export function publishResumably(
 					"public",
 					"--provenance",
 				]);
+			const rerunHint =
+				" (npm registry propagation may still be pending; re-run registry-publish.yml once visible — already-published packages are verified and skipped)";
 			const deadline = nowFn() + pollDeadlineMs;
 			verifyDeadline = deadline;
 			for (let attempt = 1; attempt <= pollAttempts; attempt += 1) {
 				const remainingBeforeQuery = deadline - nowFn();
 				if (remainingBeforeQuery <= 0)
 					fail(
-						`npm package remained absent past ${pollDeadlineMs}ms deadline: ${entry.name}@${entry.version}`,
+						`npm package remained absent past ${pollDeadlineMs}ms deadline: ${entry.name}@${entry.version}${rerunHint}`,
 					);
 				state = queryState(entry, registryDirectory, {
 					timeoutMs: remainingBeforeQuery,
 				});
 				if (nowFn() > deadline)
 					fail(
-						`npm package verification exceeded ${pollDeadlineMs}ms deadline: ${entry.name}@${entry.version}`,
+						`npm package verification exceeded ${pollDeadlineMs}ms deadline: ${entry.name}@${entry.version}${rerunHint}`,
 					);
 				if (state.state === "present") break;
 				if (nowFn() >= deadline)
 					fail(
-						`npm package remained absent past ${pollDeadlineMs}ms deadline: ${entry.name}@${entry.version}`,
+						`npm package remained absent past ${pollDeadlineMs}ms deadline: ${entry.name}@${entry.version}${rerunHint}`,
 					);
 				if (attempt < pollAttempts)
 					sleepFn(Math.min(pollSleepMs, Math.max(0, deadline - nowFn())));
 			}
 			if (state.state !== "present")
 				fail(
-					`npm package remained absent after publish (${pollAttempts} poll attempts): ${entry.name}@${entry.version}`,
+					`npm package remained absent after publish (${pollAttempts} poll attempts): ${entry.name}@${entry.version}${rerunHint}`,
 				);
 		}
 		const verifyOptions =

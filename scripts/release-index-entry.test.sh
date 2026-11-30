@@ -166,7 +166,7 @@ handler = rie._SafeRedirectHandler(allow_http=True)
 req = urllib.request.Request("https://index.crates.io/ab/cd/abcdef")
 try:
     handler.redirect_request(req, None, 302, "Found", {}, "http://127.0.0.1/ab/cd/abcdef")
-except urllib.error.URLError as err:
+except rie.IndexFetchError as err:
     assert "HTTPS-to-HTTP" in str(err), err
 else:
     raise SystemExit("expected HTTPS-to-HTTP redirect refusal")
@@ -208,4 +208,60 @@ done
 
 # No server: an error, not absent.
 expect_exit2 --allow-http "http://127.0.0.1:9/" abcdef 1.0.0
+
+# --distinguish-transient separates transport errors (rc=4) from malformed rows
+# and redirect/TLS security refusals (rc=2) and yanks (rc=3).
+rc=0
+python3 -I "$root/scripts/release-index-entry.py" --allow-http --distinguish-transient "http://127.0.0.1:9/" abcdef 1.0.0 >/dev/null 2>&1 || rc=$?
+[[ "$rc" == 4 ]] || {
+	echo "error: --distinguish-transient unreachable exited $rc, expected 4" >&2
+	exit 1
+}
+expect_exit2 --allow-http --distinguish-transient "$base" redirfile 1.0.0
+printf '{"name":"abcdef","vers":"1.0.0","cksum":123}\n' >"$scratch/ab/cd/abcdef"
+expect_exit2 --allow-http --distinguish-transient "$base" abcdef 1.0.0
+printf '{"name":"abcdef","vers":"1.0.0","cksum":null,"yanked":true}\n' >"$scratch/ab/cd/abcdef"
+rc=0
+python3 -I "$root/scripts/release-index-entry.py" --allow-http --distinguish-transient "$base" abcdef 1.0.0 >/dev/null 2>&1 || rc=$?
+[[ "$rc" == 3 ]] || {
+	echo "error: yanked row with null cksum exited $rc, expected 3" >&2
+	exit 1
+}
+PYTHONDONTWRITEBYTECODE=1 python3 - "$root/scripts/release-index-entry.py" <<'PY'
+import importlib.util, ssl, sys, urllib.error, urllib.request
+spec = importlib.util.spec_from_file_location("rie", sys.argv[1])
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+# TLS errors and malformed HTTP responses (BadStatusLine) must return rc=2;
+# RemoteDisconnected remains transient (rc=4).
+import http.client
+orig_fetch = mod._fetch_index_lines
+orig_argv = sys.argv
+try:
+    sys.argv = ["release-index-entry.py", "--distinguish-transient", "https://index.crates.io/", "abcdef", "1.0.0"]
+    for exc, want in [
+        (urllib.error.URLError(ssl.SSLCertVerificationError(1, "cert verify failed")), 2),
+        (ssl.SSLError("tls handshake failed"), 2),
+        (http.client.BadStatusLine("garbage"), 2),
+        (http.client.RemoteDisconnected("peer closed"), 4),
+    ]:
+        def _raise(*args, _e=exc, **kwargs):
+            raise _e
+        mod._fetch_index_lines = _raise
+        got = mod.main()
+        assert got == want, f"{exc!r}: got {got}, expected {want}"
+finally:
+    mod._fetch_index_lines = orig_fetch
+    sys.argv = orig_argv
+# Redirect policy refusals must raise IndexFetchError (not URLError).
+handler = mod._SafeRedirectHandler(allow_http=False)
+req = urllib.request.Request("https://index.crates.io/ab/cd/abcdef")
+for bad in ("http://index.crates.io/x", "https://user:pass@index.crates.io/x", "file:///etc/passwd"):
+    try:
+        handler.redirect_request(req, None, 302, "Found", {}, bad)
+    except mod.IndexFetchError:
+        pass
+    else:
+        raise AssertionError(f"expected IndexFetchError for redirect {bad}")
+PY
 echo '[ok] sparse-index reader: listed, absent, yanked, User-Agent, scheme/size/deadline/truncation and malformed rows'

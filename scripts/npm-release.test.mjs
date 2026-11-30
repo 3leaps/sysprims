@@ -303,8 +303,33 @@ test("npm publish fails when post-publish polling exceeds overall deadline", () 
 					return { state: "absent" };
 				},
 			}),
-		/remained absent past 150ms deadline/,
+		/remained absent past 150ms deadline.*re-run registry-publish\.yml once visible/,
 	);
+});
+
+test("npm publish defaults to 300s visibility deadline and emits resumable hint", () => {
+	const { stage, manifest } = fixture();
+	let clock = 0;
+	const seenTimeouts = [];
+	assert.throws(
+		() =>
+			publishResumably(stage, manifest, {
+				pollSleepMs: 0,
+				nowFn() {
+					return clock;
+				},
+				sleepFn() {},
+				publishPackage() {},
+				queryState(_entry, _registryDir, options) {
+					seenTimeouts.push(options?.timeoutMs);
+					if (seenTimeouts.length >= 2) clock += 300001;
+					return { state: "absent" };
+				},
+			}),
+		/exceeded 300000ms deadline.*already-published packages are verified and skipped/,
+	);
+	assert.equal(seenTimeouts[0], 300000);
+	assert.equal(seenTimeouts[1], 300000);
 });
 
 test("npm publish rejects late present query that overruns post-publish deadline", () => {
@@ -375,7 +400,7 @@ process.exit(44);
 	}
 });
 
-test("npm default pollAttempts allows up to 36 attempts (180s CDN propagation)", () => {
+test("npm default pollAttempts allows up to 60 attempts (300s CDN propagation)", () => {
 	const { stage, manifest } = fixture();
 	let queries = 0;
 	let clock = 0;
@@ -390,8 +415,8 @@ test("npm default pollAttempts allows up to 36 attempts (180s CDN propagation)",
 				return { state: "present", sha256: entry.sha256, sri: entry.sri };
 			}
 			queries += 1;
-			// Initial pre-publish check (1) + 20 post-publish poll attempts (> legacy 12 limit)
-			if (queries <= 15) return { state: "absent" };
+			// Initial pre-publish check (1) + 44 post-publish poll attempts (> legacy 36 limit)
+			if (queries <= 45) return { state: "absent" };
 			return { state: "present", sha256: entry.sha256, sri: entry.sri };
 		},
 	});
