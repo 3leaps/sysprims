@@ -28,6 +28,13 @@ use sysprims_evidence::{
 use thiserror::Error;
 use time::OffsetDateTime;
 
+pub mod host;
+pub use host::{
+    collect_host_identifier, collect_linux_host_from_root, default_host_producer_revision,
+    parse_ioreg_io_platform_uuid, CollectedHostEvidence, HostCollectionError,
+    HostCollectionOptions, HOST_COLLECTOR_NAME, HOST_COLLECTOR_VERSION, MAX_IOREG_STDOUT_BYTES,
+};
+
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]

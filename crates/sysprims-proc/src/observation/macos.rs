@@ -227,6 +227,10 @@ fn last_errno() -> i32 {
         .unwrap_or(libc::EIO)
 }
 
+pub(super) fn read_boot_session_uuid_lenient() -> Result<String, String> {
+    read_boot_session_uuid().map_err(|e| e.code)
+}
+
 fn read_boot_session_uuid() -> Result<String, CollectorRefusal> {
     let name = b"kern.bootsessionuuid\0";
     let mut buf = [0u8; 64];
