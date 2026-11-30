@@ -1,0 +1,330 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.3leaps.dev/identity-evidence/v0/profiles/host-identifier/evidence.schema.json",
+  "title": "Host identifier observation evidence (draft)",
+  "description": "Shape validation only. Observation-only host identifier evidence payload; never carries raw machine IDs or hardware serials, and is not a secret, authentication, or proof of recency.",
+  "type": "object",
+  "properties": {
+    "profile": {
+      "$ref": "#/$defs/profile-ref"
+    },
+    "observed_at": {
+      "$ref": "#/$defs/utc-instant"
+    },
+    "namespace": {
+      "$ref": "#/$defs/namespace"
+    },
+    "platform_family": {
+      "type": "string",
+      "enum": [
+        "linux",
+        "macos",
+        "windows"
+      ]
+    },
+    "host_subject_kind": {
+      "type": "string",
+      "enum": [
+        "physical-device",
+        "os-installation",
+        "virtual-machine",
+        "container"
+      ]
+    },
+    "sources": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "$ref": "#/$defs/source-probe"
+      }
+    },
+    "composite": {
+      "$ref": "#/$defs/composite-outcome"
+    },
+    "continuity": {
+      "$ref": "#/$defs/continuity"
+    },
+    "collector": {
+      "$ref": "#/$defs/collector"
+    }
+  },
+  "required": [
+    "profile",
+    "observed_at",
+    "namespace",
+    "platform_family",
+    "host_subject_kind",
+    "sources",
+    "composite",
+    "continuity",
+    "collector"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "local-id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{0,63}$"
+    },
+    "sha256-digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "utc-instant": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    },
+    "namespace": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "profile-ref": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "revision": {
+          "$ref": "#/$defs/sha256-digest"
+        }
+      },
+      "required": [
+        "id",
+        "revision"
+      ],
+      "additionalProperties": false
+    },
+    "fact-status": {
+      "type": "string",
+      "enum": [
+        "observed",
+        "not-present",
+        "inaccessible",
+        "unsupported",
+        "not-probed",
+        "error",
+        "unknown"
+      ]
+    },
+    "source-name": {
+      "type": "string",
+      "enum": [
+        "machine-id",
+        "dmi-product-uuid",
+        "io-platform-uuid",
+        "container-id",
+        "smbios-uuid",
+        "machine-guid"
+      ]
+    },
+    "source-tier": {
+      "type": "string",
+      "enum": [
+        "base",
+        "elevated",
+        "weak",
+        "reserved"
+      ]
+    },
+    "source-probe": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/source-name"
+        },
+        "tier": {
+          "$ref": "#/$defs/source-tier"
+        },
+        "status": {
+          "$ref": "#/$defs/fact-status"
+        },
+        "identifier_ref": {
+          "$ref": "#/$defs/local-id"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      },
+      "required": [
+        "source",
+        "tier",
+        "status"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "status": {
+            "const": "observed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "identifier_ref"
+        ],
+        "not": {
+          "required": [
+            "reason"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "reason"
+        ],
+        "not": {
+          "required": [
+            "identifier_ref"
+          ]
+        }
+      }
+    },
+    "composite-outcome": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/fact-status"
+        },
+        "identifier_ref": {
+          "$ref": "#/$defs/local-id"
+        },
+        "sources": {
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 8,
+          "items": {
+            "$ref": "#/$defs/source-name"
+          }
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      },
+      "required": [
+        "status",
+        "sources"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "status": {
+            "const": "observed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "identifier_ref"
+        ],
+        "properties": {
+          "sources": {
+            "minItems": 1
+          }
+        },
+        "not": {
+          "required": [
+            "reason"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "reason"
+        ],
+        "not": {
+          "required": [
+            "identifier_ref"
+          ]
+        }
+      }
+    },
+    "boot-id-fact": {
+      "type": "object",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/fact-status"
+        },
+        "value": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      },
+      "required": [
+        "status"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "status": {
+            "const": "observed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "value"
+        ],
+        "not": {
+          "required": [
+            "reason"
+          ]
+        }
+      },
+      "else": {
+        "required": [
+          "reason"
+        ],
+        "not": {
+          "required": [
+            "value"
+          ]
+        }
+      }
+    },
+    "continuity": {
+      "type": "object",
+      "properties": {
+        "boot_id": {
+          "$ref": "#/$defs/boot-id-fact"
+        }
+      },
+      "required": [
+        "boot_id"
+      ],
+      "additionalProperties": false
+    },
+    "collector": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "profile": {
+    "id": "urn:3leaps:identity-evidence:process-identifier:v0",
+    "revision": "sha256:5eb580be9d25f03f1b2fa30da5f728ec2f3a14f608830cd9263ce86ee9e66077"
+  },
+  "observed_at": "2026-11-29T12:00:00Z",
+  "namespace": "example.test/processes",
+  "identifier_ref": "id-proc-1",
+  "host_scope": {
+    "namespace": "example.test/hosts",
+    "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+    "derivation": {
+      "id": "urn:3leaps:identity-evidence:host-composite:v0",
+      "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+    },
+    "stability": "installation",
+    "clone_behavior": "copyable"
+  },
+  "observer": {
+    "platform_family": "linux",
+    "architecture": "x86_64",
+    "time_namespace": {
+      "status": "observed",
+      "value": "timens:0:4:4026531834"
+    }
+  },
+  "process": {
+    "subject_ref": "subj-proc-1",
+    "boot_id": {
+      "status": "observed",
+      "value": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d"
+    },
+    "pid_numbering_namespace": {
+      "status": "observed",
+      "value": "pidns:0:4:4026531836"
+    },
+    "pid": "4242",
+    "start_identity": {
+      "status": "observed",
+      "profile": {
+        "id": "urn:3leaps:identity-evidence:start-identity:linux-procfs-stat-timens-scoped:v0",
+        "revision": "sha256:8a4347fcec0ad51874f28c6c1dfc6ca0888e9ccf2e25f239ba46b9be9d3749cb"
+      },
+      "value": "timens:0:4:4026531834;ticks=987654321"
+    }
+  },
+  "collector": {
+    "name": "example-proc-collector",
+    "version": "0.1.0"
+  }
+}

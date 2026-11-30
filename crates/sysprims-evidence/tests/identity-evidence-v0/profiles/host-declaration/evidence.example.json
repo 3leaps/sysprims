@@ -1,0 +1,29 @@
+{
+  "profile": {
+    "id": "urn:3leaps:identity-evidence:host-declaration:v0",
+    "revision": "sha256:260aabe29bf5bb7cd7a51d7bcb99b42c04dfe0a7bd4cb9d3983645545a7dcba0"
+  },
+  "declared_at": "2026-11-29T12:00:00Z",
+  "namespace": "example.test/hosts",
+  "identifier_ref": "id-host-declared",
+  "derivation": {
+    "id": "urn:3leaps:identity-evidence:host-declaration-token:v0",
+    "revision": "sha256:260aabe29bf5bb7cd7a51d7bcb99b42c04dfe0a7bd4cb9d3983645545a7dcba0"
+  },
+  "declared_properties": {
+    "platform": "managed-db",
+    "host_name": "analytics-primary.example.internal",
+    "account_or_project": "acct-1042",
+    "region": "us-east-1",
+    "labels": {
+      "env": "staging",
+      "tier": "analytics"
+    }
+  },
+  "collector": {
+    "name": "example-operator-cli",
+    "version": "0.1.0",
+    "role": "operator-side"
+  },
+  "subject_note": "host named by operator declaration; not observed"
+}

@@ -1,0 +1,292 @@
+{
+  "profile_id": "urn:3leaps:identity-evidence:host-identifier:v0",
+  "derivation_vectors": [
+    {
+      "id": "linux-machine-id-basic",
+      "namespace": "example.test/hosts",
+      "derivation_id": "urn:3leaps:identity-evidence:host-source:machine-id:v0",
+      "source": "machine-id",
+      "canonical_value": "0123456789abcdef0123456789abcdef",
+      "expected_value": "sha256:960869370d1117ee8f85cb82ad6ea0f14d777eab443da4929f1c30a7a9e6c27e"
+    },
+    {
+      "id": "namespace-unlinkability",
+      "namespace": "other.test/hosts",
+      "derivation_id": "urn:3leaps:identity-evidence:host-source:machine-id:v0",
+      "source": "machine-id",
+      "canonical_value": "0123456789abcdef0123456789abcdef",
+      "expected_value": "sha256:92f387ff4a4b44418fc01bc2579005094d7fb4c9fc36ac00a7010ae66808c17a"
+    },
+    {
+      "id": "namespace-non-ascii",
+      "namespace": "example.test/hôte-日本語",
+      "derivation_id": "urn:3leaps:identity-evidence:host-source:machine-id:v0",
+      "source": "machine-id",
+      "canonical_value": "0123456789abcdef0123456789abcdef",
+      "expected_value": "sha256:5e308cb6c179d2ebbee3845b97a8324512820322fc17fdff62f403f35cf012b8"
+    },
+    {
+      "id": "namespace-max-length-512",
+      "namespace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "derivation_id": "urn:3leaps:identity-evidence:host-source:machine-id:v0",
+      "source": "machine-id",
+      "canonical_value": "0123456789abcdef0123456789abcdef",
+      "expected_value": "sha256:7f77947dccdcd9c5f2cc9b1eaeb03b6038c188f6c5283b3a96a1600ded296c28"
+    },
+    {
+      "id": "linux-dmi-product-uuid-basic",
+      "namespace": "example.test/hosts",
+      "derivation_id": "urn:3leaps:identity-evidence:host-source:dmi-product-uuid:v0",
+      "source": "dmi-product-uuid",
+      "canonical_value": "550e8400-e29b-41d4-a716-446655440000",
+      "expected_value": "sha256:ad980cf41f93c5702f2c945ae4e538070a219eee37738b05d0935ed252f72b24"
+    },
+    {
+      "id": "macos-io-platform-uuid-source-separation",
+      "namespace": "example.test/hosts",
+      "derivation_id": "urn:3leaps:identity-evidence:host-source:io-platform-uuid:v0",
+      "source": "io-platform-uuid",
+      "canonical_value": "550e8400-e29b-41d4-a716-446655440000",
+      "expected_value": "sha256:5af5fd3c2abbdb8101a2ed650914826e2f52ecdd5d7d91bc852e47b255ca3573"
+    },
+    {
+      "id": "framing-adjacent-ab-c",
+      "namespace": "example.test/ab",
+      "derivation_id": "c",
+      "source": "machine-id",
+      "canonical_value": "0123456789abcdef0123456789abcdef",
+      "expected_value": "sha256:b11cb512545f4d7885916ee6e267e7c827102a0529f055d2c90b1e47ff8381b4"
+    },
+    {
+      "id": "framing-adjacent-a-bc",
+      "namespace": "example.test/a",
+      "derivation_id": "bc",
+      "source": "machine-id",
+      "canonical_value": "0123456789abcdef0123456789abcdef",
+      "expected_value": "sha256:99199634538adc3b3349ce8a94a9808386af8a88be79bdcbc0b455b261c8d96b"
+    }
+  ],
+  "composite_vectors": [
+    {
+      "id": "linux-base-composite",
+      "namespace": "example.test/hosts",
+      "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+      "platform_family": "linux",
+      "observed_sources": {
+        "machine-id": "0123456789abcdef0123456789abcdef"
+      },
+      "expected_emitted": true,
+      "expected_value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+      "expected_stability": "installation",
+      "expected_clone_behavior": "copyable"
+    },
+    {
+      "id": "linux-privilege-invariance-with-elevated-dmi",
+      "namespace": "example.test/hosts",
+      "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+      "platform_family": "linux",
+      "observed_sources": {
+        "machine-id": "0123456789abcdef0123456789abcdef",
+        "dmi-product-uuid": "550e8400-e29b-41d4-a716-446655440000"
+      },
+      "expected_emitted": true,
+      "expected_value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+      "expected_stability": "installation",
+      "expected_clone_behavior": "copyable"
+    },
+    {
+      "id": "macos-base-composite",
+      "namespace": "example.test/hosts",
+      "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+      "platform_family": "macos",
+      "observed_sources": {
+        "io-platform-uuid": "550e8400-e29b-41d4-a716-446655440000"
+      },
+      "expected_emitted": true,
+      "expected_value": "sha256:6a9f51a05292b32eb1c50209793e72fd68e035d013d95e406dc45acd6f774178",
+      "expected_stability": "device",
+      "expected_clone_behavior": "unknown"
+    },
+    {
+      "id": "linux-composite-never-degraded-without-machine-id",
+      "namespace": "example.test/hosts",
+      "derivation_id": "urn:3leaps:identity-evidence:host-composite:v0",
+      "platform_family": "linux",
+      "observed_sources": {
+        "dmi-product-uuid": "550e8400-e29b-41d4-a716-446655440000"
+      },
+      "expected_emitted": false,
+      "expected_reason": "base-tier-source-unavailable"
+    }
+  ],
+  "uuid_v8_vectors": [
+    {
+      "id": "uuid-v8-from-linux-composite",
+      "sha256_value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+      "expected_uuid_v8": "51de5b59-90a6-88ed-8a0a-041ef6598281"
+    },
+    {
+      "id": "uuid-v8-from-macos-composite",
+      "sha256_value": "sha256:6a9f51a05292b32eb1c50209793e72fd68e035d013d95e406dc45acd6f774178",
+      "expected_uuid_v8": "6a9f51a0-5292-832e-b1c5-0209793e72fd"
+    }
+  ],
+  "source_validation_vectors": [
+    {
+      "id": "valid-machine-id-with-lf",
+      "source": "machine-id",
+      "raw": "0123456789abcdef0123456789abcdef\n",
+      "file_kind": "regular",
+      "expected_ok": true,
+      "expected_canonical": "0123456789abcdef0123456789abcdef"
+    },
+    {
+      "id": "valid-macos-uppercase-normalized",
+      "source": "io-platform-uuid",
+      "raw": "550E8400-E29B-41D4-A716-446655440000\n",
+      "file_kind": "regular",
+      "expected_ok": true,
+      "expected_canonical": "550e8400-e29b-41d4-a716-446655440000"
+    },
+    {
+      "id": "reject-empty",
+      "source": "machine-id",
+      "raw": "   \n",
+      "file_kind": "regular",
+      "expected_ok": false,
+      "expected_reason": "empty"
+    },
+    {
+      "id": "reject-oversize",
+      "source": "machine-id",
+      "raw": "0123456789abcdef0123456789abcdef00\n",
+      "file_kind": "regular",
+      "expected_ok": false,
+      "expected_reason": "oversize"
+    },
+    {
+      "id": "reject-double-trailing-lf-uuid",
+      "source": "dmi-product-uuid",
+      "raw": "550e8400-e29b-41d4-a716-446655440000\n\n",
+      "file_kind": "regular",
+      "expected_ok": false,
+      "expected_reason": "malformed"
+    },
+    {
+      "id": "reject-symlink",
+      "source": "machine-id",
+      "raw": "0123456789abcdef0123456789abcdef",
+      "file_kind": "symlink",
+      "expected_ok": false,
+      "expected_reason": "symlink-or-non-regular"
+    },
+    {
+      "id": "reject-directory",
+      "source": "machine-id",
+      "raw": "0123456789abcdef0123456789abcdef",
+      "file_kind": "directory",
+      "expected_ok": false,
+      "expected_reason": "symlink-or-non-regular"
+    },
+    {
+      "id": "reject-malformed-non-hex",
+      "source": "machine-id",
+      "raw": "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+      "file_kind": "regular",
+      "expected_ok": false,
+      "expected_reason": "malformed"
+    },
+    {
+      "id": "reject-malformed-uppercase-machine-id",
+      "source": "machine-id",
+      "raw": "0123456789ABCDEF0123456789ABCDEF",
+      "file_kind": "regular",
+      "expected_ok": false,
+      "expected_reason": "malformed"
+    },
+    {
+      "id": "reject-malformed-embedded-nul",
+      "source": "machine-id",
+      "raw": "0123456789abcdef\u0000123456789abcdef",
+      "file_kind": "regular",
+      "expected_ok": false,
+      "expected_reason": "malformed"
+    },
+    {
+      "id": "reject-all-zero-machine-id",
+      "source": "machine-id",
+      "raw": "00000000000000000000000000000000",
+      "file_kind": "regular",
+      "expected_ok": false,
+      "expected_reason": "all-zero"
+    },
+    {
+      "id": "reject-all-ones-machine-id",
+      "source": "machine-id",
+      "raw": "ffffffffffffffffffffffffffffffff",
+      "file_kind": "regular",
+      "expected_ok": false,
+      "expected_reason": "all-ones"
+    },
+    {
+      "id": "reject-uninitialized",
+      "source": "machine-id",
+      "raw": "uninitialized\n",
+      "file_kind": "regular",
+      "expected_ok": false,
+      "expected_reason": "uninitialized"
+    },
+    {
+      "id": "reject-all-zero-dmi-uuid",
+      "source": "dmi-product-uuid",
+      "raw": "00000000-0000-0000-0000-000000000000",
+      "file_kind": "regular",
+      "expected_ok": false,
+      "expected_reason": "all-zero"
+    },
+    {
+      "id": "reject-all-ones-dmi-uuid",
+      "source": "dmi-product-uuid",
+      "raw": "ffffffff-ffff-ffff-ffff-ffffffffffff",
+      "file_kind": "regular",
+      "expected_ok": false,
+      "expected_reason": "all-ones"
+    },
+    {
+      "id": "reject-oem-placeholder-text",
+      "source": "dmi-product-uuid",
+      "raw": "Not Settable",
+      "file_kind": "regular",
+      "expected_ok": false,
+      "expected_reason": "known-placeholder"
+    },
+    {
+      "id": "reject-oem-placeholder-uuid",
+      "source": "dmi-product-uuid",
+      "raw": "03000200-0400-0500-0006-000700080009",
+      "file_kind": "regular",
+      "expected_ok": false,
+      "expected_reason": "known-placeholder"
+    }
+  ],
+  "namespace_validation_vectors": [
+    {
+      "id": "reject-empty-namespace",
+      "namespace": "",
+      "expected_ok": false,
+      "expected_reason": "invalid-namespace"
+    },
+    {
+      "id": "reject-nul-namespace",
+      "namespace": "a\u0000b",
+      "expected_ok": false,
+      "expected_reason": "invalid-namespace"
+    },
+    {
+      "id": "reject-513-scalar-namespace",
+      "namespace": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "expected_ok": false,
+      "expected_reason": "invalid-namespace"
+    }
+  ]
+}

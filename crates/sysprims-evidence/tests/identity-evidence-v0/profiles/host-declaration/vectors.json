@@ -1,0 +1,97 @@
+{
+  "profile_id": "urn:3leaps:identity-evidence:host-declaration:v0",
+  "derivation_vectors": [
+    {
+      "id": "host-declaration-basic",
+      "namespace": "example.test/hosts",
+      "derivation_id": "urn:3leaps:identity-evidence:host-declaration-token:v0",
+      "declared_properties": {
+        "platform": "managed-db",
+        "host_name": "analytics-primary.example.internal",
+        "account_or_project": "acct-1042",
+        "region": "us-east-1",
+        "labels": {
+          "env": "staging",
+          "tier": "analytics"
+        }
+      },
+      "expected_ok": true,
+      "expected_value": "sha256:3d3b04decb868ac1cfcfe48e1daf286908eea12e996b712a0f22dd7a637fbb5d",
+      "expected_stability": "unknown",
+      "expected_clone_behavior": "copyable"
+    },
+    {
+      "id": "host-declaration-namespace-unlinkability",
+      "namespace": "other.test/hosts",
+      "derivation_id": "urn:3leaps:identity-evidence:host-declaration-token:v0",
+      "declared_properties": {
+        "platform": "managed-db",
+        "host_name": "analytics-primary.example.internal",
+        "account_or_project": "acct-1042",
+        "region": "us-east-1",
+        "labels": {
+          "env": "staging",
+          "tier": "analytics"
+        }
+      },
+      "expected_ok": true,
+      "expected_value": "sha256:9a2a9d9b424c1dee42add9e7ec33b29c012334d3971fc38d4f996ab2ed0e4671",
+      "expected_stability": "unknown",
+      "expected_clone_behavior": "copyable"
+    },
+    {
+      "id": "host-declaration-rfc8785-utf16-key-order",
+      "namespace": "example.test/hosts",
+      "derivation_id": "urn:3leaps:identity-evidence:host-declaration-token:v0",
+      "declared_properties": {
+        "platform": "managed-db",
+        "host_name": "utf16-order.example.internal",
+        "labels": {
+          "": "pua-bmp",
+          "𐀀": "linear-b-astral"
+        }
+      },
+      "expected_ok": true,
+      "expected_jcs": "{\"host_name\":\"utf16-order.example.internal\",\"labels\":{\"𐀀\":\"linear-b-astral\",\"\":\"pua-bmp\"},\"platform\":\"managed-db\"}",
+      "expected_value": "sha256:619f916628ced4901891052e7cc368a7c77c67caec49d49fbd9417a598ad4c09",
+      "expected_stability": "unknown",
+      "expected_clone_behavior": "copyable"
+    },
+    {
+      "id": "host-declaration-reject-untrimmed-value",
+      "namespace": "example.test/hosts",
+      "derivation_id": "urn:3leaps:identity-evidence:host-declaration-token:v0",
+      "declared_properties": {
+        "platform": " managed-db",
+        "host_name": "analytics-primary.example.internal"
+      },
+      "expected_ok": false,
+      "expected_reason": "invalid-declared-property"
+    },
+    {
+      "id": "host-declaration-reject-untrimmed-label-key",
+      "namespace": "example.test/hosts",
+      "derivation_id": "urn:3leaps:identity-evidence:host-declaration-token:v0",
+      "declared_properties": {
+        "platform": "managed-db",
+        "host_name": "analytics-primary.example.internal",
+        "labels": {
+          "env ": "staging"
+        }
+      },
+      "expected_ok": false,
+      "expected_reason": "invalid-declared-property"
+    },
+    {
+      "id": "host-declaration-reject-nul-byte",
+      "namespace": "example.test/hosts",
+      "derivation_id": "urn:3leaps:identity-evidence:host-declaration-token:v0",
+      "declared_properties": {
+        "platform": "managed-db",
+        "host_name": "bad\u0000host"
+      },
+      "expected_ok": false,
+      "expected_reason": "invalid-declared-property"
+    }
+  ]
+}

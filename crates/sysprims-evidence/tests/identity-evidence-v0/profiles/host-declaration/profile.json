@@ -1,0 +1,28 @@
+{
+  "id": "urn:3leaps:identity-evidence:host-declaration:v0",
+  "status": "draft",
+  "evidence_method": "declaration",
+  "specification": {
+    "path": "README.md",
+    "revision": "sha256:260aabe29bf5bb7cd7a51d7bcb99b42c04dfe0a7bd4cb9d3983645545a7dcba0"
+  },
+  "evidence_schema": {
+    "id": "https://schemas.3leaps.dev/identity-evidence/v0/profiles/host-declaration/evidence.schema.json",
+    "revision": "sha256:0016cd0fe8e63e9ba0a616fae0b40fe1e221c784abfef66d8ef3c7bb366c28a0"
+  },
+  "domain": "3leaps.identity-evidence.host-declaration.v0",
+  "derivation": {
+    "id": "urn:3leaps:identity-evidence:host-declaration-token:v0",
+    "revision": "sha256:260aabe29bf5bb7cd7a51d7bcb99b42c04dfe0a7bd4cb9d3983645545a7dcba0"
+  },
+  "identifier_lifecycle": {
+    "stability": "unknown",
+    "clone_behavior": "copyable"
+  },
+  "limits": {
+    "namespace_max_scalars": 512,
+    "max_labels": 32,
+    "report_bytes": 262144,
+    "json_nesting_depth": 16
+  }
+}

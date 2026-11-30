@@ -1,0 +1,185 @@
+{
+  "profile_id": "urn:3leaps:identity-evidence:process-identifier:v0",
+  "derivation_vectors": [
+    {
+      "id": "linux-timens-a",
+      "platform_family": "linux",
+      "namespace": "example.test/processes",
+      "derivation_id": "urn:3leaps:identity-evidence:process-incarnation:v0",
+      "host_scope": {
+        "namespace": "example.test/hosts",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "derivation": {
+          "id": "urn:3leaps:identity-evidence:host-composite:v0",
+          "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+        },
+        "stability": "installation",
+        "clone_behavior": "copyable"
+      },
+      "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+      "pid_numbering_namespace": "pidns:0:4:4026531836",
+      "pid": "4242",
+      "observer_time_namespace_status": "observed",
+      "observer_time_namespace_value": "timens:0:4:4026531834",
+      "raw_start_ticks": "987654321",
+      "start_identity_profile_id": "urn:3leaps:identity-evidence:start-identity:linux-procfs-stat-timens-scoped:v0",
+      "expected_projected_start_identity": "timens:0:4:4026531834;ticks=987654321",
+      "expected_ok": true,
+      "expected_value": "sha256:515883064379cc3c2b4553909bd799d7ff404fa49afec5a3c6a33e96063d91bc"
+    },
+    {
+      "id": "linux-host-revision-only-invariance",
+      "platform_family": "linux",
+      "namespace": "example.test/processes",
+      "derivation_id": "urn:3leaps:identity-evidence:process-incarnation:v0",
+      "host_scope": {
+        "namespace": "example.test/hosts",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "derivation": {
+          "id": "urn:3leaps:identity-evidence:host-composite:v0",
+          "revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+        },
+        "stability": "installation",
+        "clone_behavior": "copyable"
+      },
+      "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+      "pid_numbering_namespace": "pidns:0:4:4026531836",
+      "pid": "4242",
+      "observer_time_namespace_status": "observed",
+      "observer_time_namespace_value": "timens:0:4:4026531834",
+      "raw_start_ticks": "987654321",
+      "start_identity_profile_id": "urn:3leaps:identity-evidence:start-identity:linux-procfs-stat-timens-scoped:v0",
+      "expected_projected_start_identity": "timens:0:4:4026531834;ticks=987654321",
+      "expected_ok": true,
+      "expected_value": "sha256:515883064379cc3c2b4553909bd799d7ff404fa49afec5a3c6a33e96063d91bc"
+    },
+    {
+      "id": "linux-timens-b-divergence",
+      "platform_family": "linux",
+      "namespace": "example.test/processes",
+      "derivation_id": "urn:3leaps:identity-evidence:process-incarnation:v0",
+      "host_scope": {
+        "namespace": "example.test/hosts",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "derivation": {
+          "id": "urn:3leaps:identity-evidence:host-composite:v0",
+          "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+        },
+        "stability": "installation",
+        "clone_behavior": "copyable"
+      },
+      "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+      "pid_numbering_namespace": "pidns:0:4:4026531836",
+      "pid": "4242",
+      "observer_time_namespace_status": "observed",
+      "observer_time_namespace_value": "timens:0:4:4026539999",
+      "raw_start_ticks": "987654321",
+      "start_identity_profile_id": "urn:3leaps:identity-evidence:start-identity:linux-procfs-stat-timens-scoped:v0",
+      "expected_projected_start_identity": "timens:0:4:4026539999;ticks=987654321",
+      "expected_ok": true,
+      "expected_value": "sha256:4dce927d7dc4cb7ffae470ddbbf6a5c9d03809e9a0abc53a0069efb33769128d"
+    },
+    {
+      "id": "linux-timens-not-present-host-boottime",
+      "platform_family": "linux",
+      "namespace": "example.test/processes",
+      "derivation_id": "urn:3leaps:identity-evidence:process-incarnation:v0",
+      "host_scope": {
+        "namespace": "example.test/hosts",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "derivation": {
+          "id": "urn:3leaps:identity-evidence:host-composite:v0",
+          "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+        },
+        "stability": "installation",
+        "clone_behavior": "copyable"
+      },
+      "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+      "pid_numbering_namespace": "pidns:0:4:4026531836",
+      "pid": "4242",
+      "observer_time_namespace_status": "not-present",
+      "observer_time_namespace_value": null,
+      "raw_start_ticks": "987654321",
+      "start_identity_profile_id": "urn:3leaps:identity-evidence:start-identity:linux-procfs-stat-timens-scoped:v0",
+      "expected_projected_start_identity": "host-boottime;ticks=987654321",
+      "expected_ok": true,
+      "expected_value": "sha256:73f728fb530041a391347774c594cdd5f60c2dfe804217224c21752257c9d25c"
+    },
+    {
+      "id": "linux-timens-inaccessible-refused",
+      "platform_family": "linux",
+      "namespace": "example.test/processes",
+      "derivation_id": "urn:3leaps:identity-evidence:process-incarnation:v0",
+      "host_scope": {
+        "namespace": "example.test/hosts",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "derivation": {
+          "id": "urn:3leaps:identity-evidence:host-composite:v0",
+          "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+        },
+        "stability": "installation",
+        "clone_behavior": "copyable"
+      },
+      "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+      "pid_numbering_namespace": "pidns:0:4:4026531836",
+      "pid": "4242",
+      "observer_time_namespace_status": "inaccessible",
+      "observer_time_namespace_value": null,
+      "raw_start_ticks": "987654321",
+      "start_identity_profile_id": "urn:3leaps:identity-evidence:start-identity:linux-procfs-stat-timens-scoped:v0",
+      "expected_ok": false,
+      "expected_reason": "unprojected-time-namespace"
+    },
+    {
+      "id": "macos-kinfo-starttime",
+      "platform_family": "macos",
+      "namespace": "example.test/processes",
+      "derivation_id": "urn:3leaps:identity-evidence:process-incarnation:v0",
+      "host_scope": {
+        "namespace": "example.test/hosts",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "derivation": {
+          "id": "urn:3leaps:identity-evidence:host-composite:v0",
+          "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+        },
+        "stability": "installation",
+        "clone_behavior": "copyable"
+      },
+      "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+      "pid_numbering_namespace": "",
+      "pid": "4242",
+      "observer_time_namespace_status": "unsupported",
+      "observer_time_namespace_value": null,
+      "raw_start_ticks": "1732881600.123456",
+      "start_identity_profile_id": "urn:3leaps:identity-evidence:start-identity:macos-kinfo-starttime:v0",
+      "expected_projected_start_identity": "1732881600.123456",
+      "expected_ok": true,
+      "expected_value": "sha256:444c7b1254857f7703f109c486d02c580e55a7e5837dfcb576ec5fa4f35210d1"
+    },
+    {
+      "id": "windows-reserved-unsupported",
+      "platform_family": "windows",
+      "namespace": "example.test/processes",
+      "derivation_id": "urn:3leaps:identity-evidence:process-incarnation:v0",
+      "host_scope": {
+        "namespace": "example.test/hosts",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "derivation": {
+          "id": "urn:3leaps:identity-evidence:host-composite:v0",
+          "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+        },
+        "stability": "installation",
+        "clone_behavior": "copyable"
+      },
+      "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+      "pid_numbering_namespace": "",
+      "pid": "4242",
+      "observer_time_namespace_status": "unsupported",
+      "observer_time_namespace_value": null,
+      "raw_start_ticks": "133770000000000000",
+      "start_identity_profile_id": "urn:3leaps:identity-evidence:start-identity:windows-filetime:v0",
+      "expected_ok": false,
+      "expected_reason": "windows-collector-not-qualified"
+    }
+  ]
+}

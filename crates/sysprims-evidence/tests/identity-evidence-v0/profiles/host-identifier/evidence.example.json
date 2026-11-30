@@ -1,0 +1,41 @@
+{
+  "profile": {
+    "id": "urn:3leaps:identity-evidence:host-identifier:v0",
+    "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+  },
+  "observed_at": "2026-11-29T12:00:00Z",
+  "namespace": "example.test/hosts",
+  "platform_family": "linux",
+  "host_subject_kind": "os-installation",
+  "sources": [
+    {
+      "source": "machine-id",
+      "tier": "base",
+      "status": "observed",
+      "identifier_ref": "id-host-machine-id"
+    },
+    {
+      "source": "dmi-product-uuid",
+      "tier": "elevated",
+      "status": "inaccessible",
+      "reason": "permission-denied"
+    }
+  ],
+  "composite": {
+    "status": "observed",
+    "identifier_ref": "id-host-composite",
+    "sources": [
+      "machine-id"
+    ]
+  },
+  "continuity": {
+    "boot_id": {
+      "status": "observed",
+      "value": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d"
+    }
+  },
+  "collector": {
+    "name": "example-host-collector",
+    "version": "0.1.0"
+  }
+}
