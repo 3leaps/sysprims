@@ -159,7 +159,7 @@ func probeMacOSIOPlatformUUID() hostProbeOutcome {
 		return hostProbeOutcome{status: "error", reason: "malformed"}
 	}
 
-	rawUUID, err := ParseIORegIOPlatformUUID(string(rawBytes))
+	rawUUID, err := parseIORegIOPlatformUUID(string(rawBytes))
 	if err != nil {
 		return hostProbeOutcome{status: "error", reason: err.Error()}
 	}

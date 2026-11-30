@@ -161,9 +161,9 @@ func CollectLinuxHostFromRoot(root string, opts HostCollectionOptions, observedA
 	)
 }
 
-// ParseIORegIOPlatformUUID strictly extracts "IOPlatformUUID" = "<UUID>" from
+// parseIORegIOPlatformUUID strictly extracts "IOPlatformUUID" = "<UUID>" from
 // /usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice output.
-func ParseIORegIOPlatformUUID(stdout string) (string, error) {
+func parseIORegIOPlatformUUID(stdout string) (string, error) {
 	var found string
 	haveFound := false
 	for _, line := range strings.Split(stdout, "\n") {

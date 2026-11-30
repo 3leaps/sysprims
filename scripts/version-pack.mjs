@@ -260,7 +260,11 @@ function ownedPathsForRoot(root) {
   if (hasLegacyGo) {
     return [...baseOwnedPaths, ...legacyGoOwnedPaths];
   }
-  return [...baseOwnedPaths, "go.mod"];
+  const paths = [...baseOwnedPaths, "go.mod"];
+  if (existsSync(join(root, "procobserve"))) {
+    paths.push("procobserve/host.go");
+  }
+  return paths;
 }
 
 function preflight(root) {
@@ -669,6 +673,21 @@ function checkGo(root, expected, plan, errors) {
     if (/^\s*replace\b/m.test(rootGoMod)) {
       errors.push("root go.mod must not contain replace directives");
     }
+    if (existsSync(join(root, "procobserve"))) {
+      const hostGoPath = join(root, "procobserve/host.go");
+      if (!existsSync(hostGoPath)) {
+        errors.push("procobserve/host.go is missing");
+      } else {
+        const hostGo = readFileSync(hostGoPath, "utf8");
+        extractUniqueRequiredVersion(
+          hostGo,
+          new RegExp(`\\bHostCollectorVersion\\s*=\\s*"(${semverSource})"`, "g"),
+          "Go procobserve HostCollectorVersion",
+          expected,
+          errors,
+        );
+      }
+    }
     return;
   }
   const goVersion = plannedVersion(plan.surfaces.go, expected);
@@ -1049,6 +1068,20 @@ function replaceExactlyOnce(text, pattern, replacement, label) {
   return text.replace(pattern, replacement);
 }
 
+function updateGoHostCollectorVersion(root, version) {
+  if (existsSync(join(root, "bindings/go/sysprims"))) return;
+  if (!existsSync(join(root, "procobserve"))) return;
+  const hostGoPath = join(root, "procobserve/host.go");
+  let hostGo = readFileSync(hostGoPath, "utf8");
+  hostGo = replaceExactlyOnce(
+    hostGo,
+    new RegExp(`(\\bHostCollectorVersion\\s*=\\s*")${semverSource}(")`, "g"),
+    (_match, prefix, suffix) => `${prefix}${version}${suffix}`,
+    "Go procobserve HostCollectorVersion",
+  );
+  writeTextAtomic(hostGoPath, hostGo);
+}
+
 function updateGoReadme(root, version) {
   if (!existsSync(join(root, "bindings/go/sysprims/README.md"))) return;
   const { plan } = readReleasePlan(root, version);
@@ -1150,6 +1183,7 @@ export function synchronize(
     afterCargoSetVersion?.();
     updateJsonSurfaces(root, version);
     updateGoReadme(root, version);
+    updateGoHostCollectorVersion(root, version);
     updatePythonSurfaces(root, version);
     check(root, true);
   });

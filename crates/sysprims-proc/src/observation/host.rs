@@ -304,7 +304,8 @@ fn collect_windows_unsupported(
 
 /// Strictly parse `"IOPlatformUUID" = "<UUID>"` from `/usr/sbin/ioreg -rd1 -c IOPlatformExpertDevice`
 /// stdout. Rejects missing keys, duplicate/ambiguous matches, or malformed lines.
-pub fn parse_ioreg_io_platform_uuid(stdout: &str) -> Result<String, &'static str> {
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn parse_ioreg_io_platform_uuid(stdout: &str) -> Result<String, &'static str> {
     let mut found: Option<String> = None;
     for line in stdout.lines() {
         let trimmed = line.trim();

@@ -1188,3 +1188,30 @@ test("FFI surface is required before 0.5.0 and rejected from 0.5.0 onward", () =
   assert.equal(res.status, 0, `${res.stderr}${res.stdout}`);
   assert.equal(version(retiredAbsent, "check").status, 0);
 });
+
+test("root Go procobserve HostCollectorVersion is owned, synced, and drift-checked", () => {
+  const root = createFixture();
+  rmSync(join(root, "bindings/go"), { recursive: true, force: true });
+  writeFileSync(join(root, "go.mod"), "module github.com/3leaps/sysprims\n\ngo 1.24\n");
+  mkdirSync(join(root, "procobserve"), { recursive: true });
+  writeFileSync(
+    join(root, "procobserve/host.go"),
+    'package procobserve\n\nconst (\n\tHostCollectorName    = "sysprims-procobserve"\n\tHostCollectorVersion = "0.2.1"\n)\n',
+  );
+  writePlan(root, "0.5.2", { go: "publish", python: "publish" });
+
+  const owned = version(root, "owned-paths");
+  assert.equal(owned.status, 0, owned.stderr);
+  assert.ok(owned.stdout.split(/\r?\n/).includes("procobserve/host.go"));
+
+  const setRes = version(root, "set", "0.5.2");
+  assert.equal(setRes.status, 0, `${setRes.stderr}${setRes.stdout}`);
+  assert.match(readFileSync(join(root, "procobserve/host.go"), "utf8"), /HostCollectorVersion = "0\.5\.2"/);
+  assert.equal(version(root, "check").status, 0);
+
+  writeFileSync(
+    join(root, "procobserve/host.go"),
+    readFileSync(join(root, "procobserve/host.go"), "utf8").replace('HostCollectorVersion = "0.5.2"', 'HostCollectorVersion = "0.5.1"'),
+  );
+  assert.match(version(root, "check").stderr, /Go procobserve HostCollectorVersion is 0\.5\.1, expected 0\.5\.2/);
+});
