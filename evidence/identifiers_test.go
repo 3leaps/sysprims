@@ -686,3 +686,81 @@ func TestReviewRegressionsGR02ThroughGR07(t *testing.T) {
 		t.Fatalf("U+0130 placeholder: got err=%v, want malformed", err)
 	}
 }
+
+func TestReviewRound2ExamplesAndStrictBinding(t *testing.T) {
+	// All 4 vendored Crucible v0.2.15 evidence.example.json payloads pass validation.
+	var hostEx, hostDeclEx, procEx, procDeclEx map[string]any
+	readProfileJSON(t, "host-identifier/evidence.example.json", &hostEx)
+	if err := evidence.ValidateHostIdentifierPayload(hostEx); err != nil {
+		t.Fatalf("host-identifier example failed: %v", err)
+	}
+	readProfileJSON(t, "host-declaration/evidence.example.json", &hostDeclEx)
+	if _, err := evidence.ValidateHostDeclarationPayload(hostDeclEx); err != nil {
+		t.Fatalf("host-declaration example failed: %v", err)
+	}
+	readProfileJSON(t, "process-identifier/evidence.example.json", &procEx)
+	derivedProc, err := evidence.ValidateProcessIdentifierPayload(procEx)
+	if err != nil || derivedProc == nil {
+		t.Fatalf("process-identifier example failed: %v", err)
+	}
+	if !strings.Contains(derivedProc.ProjectedStartIdentity, ";ticks=") {
+		t.Fatalf("expected ;ticks= projection, got %s", derivedProc.ProjectedStartIdentity)
+	}
+	readProfileJSON(t, "process-declaration/evidence.example.json", &procDeclEx)
+	if _, err := evidence.ValidateProcessDeclarationPayload(procDeclEx); err != nil {
+		t.Fatalf("process-declaration example failed: %v", err)
+	}
+
+	// Reject duplicate keys (top-level & labels) and lone UTF-16 surrogates in Go declaration parser.
+	for _, bad := range []string{
+		`{"platform":"linux","host_name":"a","host_name":"b"}`,
+		`{"platform":"linux","host_name":"a","labels":{"k":"1","k":"2"}}`,
+		`{"platform":"linux","host_name":"bad\ud800"}`,
+	} {
+		if _, err := evidence.ParseHostDeclarationProperties([]byte(bad)); err == nil {
+			t.Fatalf("expected ParseHostDeclarationProperties to reject %s", bad)
+		}
+	}
+	for _, bad := range []string{
+		`{"workload_name":"w","workload_name":"w2","incarnation_ref":"i"}`,
+		`{"workload_name":"w","incarnation_ref":"i","labels":{"k":"1","k":"2"}}`,
+		`{"workload_name":"w\ud800","incarnation_ref":"i"}`,
+	} {
+		if _, err := evidence.ParseProcessDeclarationProperties([]byte(bad)); err == nil {
+			t.Fatalf("expected ParseProcessDeclarationProperties to reject %s", bad)
+		}
+	}
+
+	// Reject host-declaration derivation relabeled as established HostScope.
+	_, err = evidence.DeriveProcessIdentifier(evidence.ProcessIdentifierInput{
+		PlatformFamily: "linux",
+		Namespace:      "example.test/procs",
+		DerivationID:   evidence.ProcessIdentifierDerivationID,
+		HostScope: evidence.HostScopeDescriptor{
+			Namespace: "example.test/hosts",
+			Value:     "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			Derivation: evidence.ProfileRef{
+				ID:       evidence.HostDeclarationDerivationID,
+				Revision: evidence.HostDeclarationProfileRevision,
+			},
+			Stability:     "device",
+			CloneBehavior: "device-bound",
+		},
+		BootIDStatus:               "observed",
+		BootID:                     "550e8400-e29b-41d4-a716-446655440000",
+		PIDNumberingNamespaceState: "observed",
+		PIDNumberingNamespace:      "pidns:0:4:4026531836",
+		PID:                        "1234",
+		ObserverTimeNSStatus:       "observed",
+		ObserverTimeNSValue:        "timens:0:4:4026531834",
+		StartIdentityStatus:        "observed",
+		StartIdentityProfile: evidence.ProfileRef{
+			ID:       evidence.LinuxProcfsStatTimensScopedProfileID,
+			Revision: evidence.StartIdentityProfileRevision,
+		},
+		RawStartTicks: "987654321",
+	})
+	if code, ok := evidence.RefusalCode(err); !ok || code != evidence.RefusalUnestablishedHostScope {
+		t.Fatalf("declaration host_scope: got err=%v, want unestablished-host-scope", err)
+	}
+}

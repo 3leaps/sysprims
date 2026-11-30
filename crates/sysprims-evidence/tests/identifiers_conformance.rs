@@ -705,3 +705,195 @@ fn review_regressions_gr02_through_gr07() {
         SourceValidationRefusal::Malformed
     );
 }
+
+#[test]
+fn review_round2_examples_and_strict_binding() {
+    use sysprims_evidence::{
+        validate_host_declaration_payload, validate_host_identifier_payload,
+        validate_process_declaration_payload, validate_process_identifier_payload,
+        HOST_IDENTIFIER_PROFILE_REVISION, PROCESS_IDENTIFIER_DERIVATION_ID,
+        PROCESS_IDENTIFIER_PROFILE_REVISION,
+    };
+
+    // All 4 vendored Crucible v0.2.15 evidence.example.json payloads pass validation.
+    let host_ex = read_json("host-identifier/evidence.example.json");
+    validate_host_identifier_payload(&host_ex).unwrap();
+
+    let host_decl_ex = read_json("host-declaration/evidence.example.json");
+    validate_host_declaration_payload(&host_decl_ex).unwrap();
+
+    let proc_ex = read_json("process-identifier/evidence.example.json");
+    let derived_proc = validate_process_identifier_payload(&proc_ex)
+        .unwrap()
+        .expect("linux process example carries identifier_ref");
+    assert!(derived_proc.projected_start_identity.contains(";ticks="));
+
+    let proc_decl_ex = read_json("process-declaration/evidence.example.json");
+    validate_process_declaration_payload(&proc_decl_ex).unwrap();
+
+    // Linux process payload with host-boottime;ticks=<u64> when time_namespace is not-present
+    let mut proc_boottime = proc_ex.clone();
+    proc_boottime["observer"]["time_namespace"] = json!({
+        "status": "not-present",
+        "reason": "kernel-without-time-ns"
+    });
+    proc_boottime["process"]["start_identity"]["value"] = json!("host-boottime;ticks=987654321");
+    let derived_bt = validate_process_identifier_payload(&proc_boottime)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        derived_bt.projected_start_identity,
+        "host-boottime;ticks=987654321"
+    );
+
+    // Reject colon syntax and bare digits in Linux process payload
+    let mut proc_colon = proc_ex.clone();
+    proc_colon["process"]["start_identity"]["value"] = json!("timens:0:4:4026531834:987654321");
+    assert_eq!(
+        validate_process_identifier_payload(&proc_colon).unwrap_err(),
+        IdentifierRefusal::ClockDomainMismatch
+    );
+    let mut proc_bare = proc_ex.clone();
+    proc_bare["process"]["start_identity"]["value"] = json!("987654321");
+    assert_eq!(
+        validate_process_identifier_payload(&proc_bare).unwrap_err(),
+        IdentifierRefusal::UnprojectedTimeNamespace
+    );
+
+    // Reject duplicate keys (top-level and labels) and lone UTF-16 surrogates in declaration bytes
+    for bad in [
+        br#"{"platform":"linux","host_name":"a","host_name":"b"}"#.as_slice(),
+        br#"{"platform":"linux","host_name":"a","labels":{"k":"1","k":"2"}}"#.as_slice(),
+        br#"{"platform":"linux","host_name":"bad\ud800"}"#.as_slice(),
+    ] {
+        assert_eq!(
+            parse_host_declaration_properties(bad).unwrap_err(),
+            IdentifierRefusal::InvalidDeclaredProperty
+        );
+    }
+    for bad in [
+        br#"{"workload_name":"w","workload_name":"w2","incarnation_ref":"i"}"#.as_slice(),
+        br#"{"workload_name":"w","incarnation_ref":"i","labels":{"k":"1","k":"2"}}"#.as_slice(),
+        br#"{"workload_name":"w\ud800","incarnation_ref":"i"}"#.as_slice(),
+    ] {
+        assert_eq!(
+            parse_process_declaration_properties(bad).unwrap_err(),
+            IdentifierRefusal::InvalidDeclaredProperty
+        );
+    }
+
+    // Reject host-declaration derivation relabeled as established HostScope in derive_process_identifier
+    let bad_proc_input = ProcessIdentifierInput {
+        platform_family: "linux".to_string(),
+        namespace: "example.test/procs".to_string(),
+        derivation_id: PROCESS_IDENTIFIER_DERIVATION_ID.to_string(),
+        host_scope: HostScopeDescriptor {
+            namespace: "example.test/hosts".to_string(),
+            value: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                .to_string(),
+            derivation: ProfileRef::new(
+                HOST_DECLARATION_DERIVATION_ID,
+                HOST_DECLARATION_PROFILE_REVISION,
+            ),
+            stability: "device".to_string(),
+            clone_behavior: "device-bound".to_string(),
+        },
+        boot_id_status: "observed".to_string(),
+        boot_id: Some("550e8400-e29b-41d4-a716-446655440000".to_string()),
+        pid_numbering_namespace_status: "observed".to_string(),
+        pid_numbering_namespace: Some("pidns:0:4:4026531836".to_string()),
+        pid: "1234".to_string(),
+        observer_time_namespace_status: "observed".to_string(),
+        observer_time_namespace_value: Some("timens:0:4:4026531834".to_string()),
+        start_identity_status: "observed".to_string(),
+        start_identity_profile: ProfileRef::new(
+            "urn:3leaps:identity-evidence:start-identity:linux-procfs-stat-timens-scoped:v0",
+            START_IDENTITY_PROFILE_REVISION,
+        ),
+        raw_start_ticks: Some("987654321".to_string()),
+    };
+    assert_eq!(
+        derive_process_identifier(&bad_proc_input).unwrap_err(),
+        IdentifierRefusal::UnestablishedHostScope
+    );
+
+    // Reject mismatched source tier and wrong composite basis in host-identifier payload
+    let mut bad_tier = host_ex.clone();
+    bad_tier["sources"][0]["tier"] = json!("elevated");
+    assert_eq!(
+        validate_host_identifier_payload(&bad_tier).unwrap_err(),
+        IdentifierRefusal::InvalidPayload
+    );
+    let mut bad_basis = host_ex.clone();
+    bad_basis["composite"]["sources"] = json!(["dmi-product-uuid"]);
+    assert_eq!(
+        validate_host_identifier_payload(&bad_basis).unwrap_err(),
+        IdentifierRefusal::InvalidPayload
+    );
+
+    // Probe-only process payload cannot claim an identifier via evidence.identifier_ref
+    let mut probe_only = proc_ex.clone();
+    probe_only.as_object_mut().unwrap().remove("identifier_ref");
+    let probe_digest = canonical_sha256_value(&probe_only).unwrap();
+    let proc_subj = probe_only["process"]["subject_ref"].as_str().unwrap();
+    let probe_report = build_observation_only_report_envelope(
+        "rep-probe",
+        probe_only["observed_at"].as_str().unwrap(),
+        &ReportProducer {
+            name: "sysprims".to_string(),
+            revision: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                .to_string(),
+        },
+        vec![
+            json!({"id": "host-1", "kind": "os-installation"}),
+            json!({"id": proc_subj, "kind": "process"}),
+        ],
+        vec![
+            json!({
+                "id": "id-host-1",
+                "subject_ref": "host-1",
+                "namespace": probe_only["host_scope"]["namespace"],
+                "value": probe_only["host_scope"]["value"],
+                "derivation": probe_only["host_scope"]["derivation"],
+                "stability": probe_only["host_scope"]["stability"],
+                "clone_behavior": probe_only["host_scope"]["clone_behavior"],
+            }),
+            json!({
+                "id": "id-smuggled",
+                "subject_ref": proc_subj,
+                "namespace": probe_only["namespace"],
+                "value": derived_proc.value,
+                "derivation": {
+                    "id": PROCESS_IDENTIFIER_DERIVATION_ID,
+                    "revision": PROCESS_IDENTIFIER_PROFILE_REVISION,
+                },
+                "stability": "process",
+                "clone_behavior": "unknown",
+            }),
+        ],
+        vec![json!({
+            "id": "ev-proc",
+            "subject_ref": proc_subj,
+            "identifier_ref": "id-smuggled",
+            "method": "os-observation",
+            "source": "linux-proc-observer",
+            "collector": "sysprims",
+            "collected_at": probe_only["observed_at"],
+            "format_profile": {
+                "id": PROCESS_IDENTIFIER_PROFILE_ID,
+                "revision": PROCESS_IDENTIFIER_PROFILE_REVISION,
+            },
+            "digest": probe_digest,
+        })],
+    );
+    assert_eq!(
+        validate_identifier_report_admission(
+            &probe_report,
+            &probe_only,
+            PROCESS_IDENTIFIER_PROFILE_ID
+        )
+        .unwrap_err(),
+        IdentifierRefusal::IdentifierBindingMismatch
+    );
+    let _ = HOST_IDENTIFIER_PROFILE_REVISION;
+}
