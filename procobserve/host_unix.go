@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 )
@@ -49,6 +50,9 @@ func readOpenRegularFD(fd int, name string, maxBytes int) fileReadOutcome {
 }
 
 func readBoundedRegularFileStrictAncestors(root string, dirs []string, filename string, maxBytes int) fileReadOutcome {
+	if strings.IndexByte(root, 0) >= 0 {
+		return fileReadOutcome{kind: "error", err: "invalid-path"}
+	}
 	curFD, err := unix.Open(root, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return mapUnixOpenErr(err)
@@ -87,6 +91,9 @@ func readBoundedRegularFileStrictAncestors(root string, dirs []string, filename 
 func readBoundedRegularFileConfinedDir(root, relDir, filename string, maxBytes int) fileReadOutcome {
 	const maxSymlinkHops = 8
 
+	if strings.IndexByte(root, 0) >= 0 {
+		return fileReadOutcome{kind: "error", err: "invalid-path"}
+	}
 	rootFD, err := unix.Open(root, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return mapUnixOpenErr(err)
@@ -131,10 +138,13 @@ func readBoundedRegularFileConfinedDir(root, relDir, filename string, maxBytes i
 				}
 				buf := make([]byte, 4096)
 				n, rErr := unix.Readlinkat(curFD, comp, buf)
-				if rErr != nil || n <= 0 || n >= len(buf) {
+				if rErr != nil || n <= 0 || n >= len(buf) || !utf8.Valid(buf[:n]) {
 					return fileReadOutcome{kind: "symlink-or-non-regular"}
 				}
 				target := string(buf[:n])
+				if strings.IndexByte(target, 0) >= 0 {
+					return fileReadOutcome{kind: "symlink-or-non-regular"}
+				}
 				if strings.HasPrefix(target, "/") {
 					for i := 1; i < len(stack); i++ {
 						_ = unix.Close(stack[i])

@@ -128,6 +128,12 @@ Darwin | Linux)
 			diff -u "${work}/host-dmi-report-rust.json" "${work}/host-dmi-report-go.json" >&2
 			exit 1
 		fi
+		if [ -r /sys/class/dmi/id/product_uuid ]; then
+			if ! grep -q '"source":"dmi-product-uuid"' "${work}/host-dmi-report-rust.json"; then
+				echo "error: /sys/class/dmi/id/product_uuid is readable but --probe-dmi report did not observe dmi-product-uuid" >&2
+				exit 1
+			fi
+		fi
 	fi
 	echo "[ok] live OS host-identifier report and payload canonical JSON identical between Rust and pure Go"
 	;;

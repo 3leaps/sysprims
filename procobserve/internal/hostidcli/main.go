@@ -24,6 +24,10 @@ func main() {
 	probeDMI := flag.Bool("probe-dmi", false, "opt-in elevated Linux DMI product_uuid probe")
 	observedAt := flag.String("observed-at", "", "explicit UTC observation timestamp (YYYY-MM-DDTHH:MM:SSZ)")
 	flag.Parse()
+	if flag.NArg() != 0 {
+		fmt.Fprintf(os.Stderr, "error: unexpected positional argument: %s\n", flag.Arg(0))
+		os.Exit(1)
+	}
 
 	explicitFlags := map[string]bool{}
 	flag.Visit(func(f *flag.Flag) {

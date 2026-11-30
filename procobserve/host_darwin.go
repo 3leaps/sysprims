@@ -10,7 +10,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"os/exec"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -44,29 +43,44 @@ func probeMacOSIOPlatformUUID() hostProbeOutcome {
 	defer cancel()
 
 	// Strict minimal environment: LC_ALL=C ONLY (no inherited PATH, DYLD_*, or LD_PRELOAD).
+	// Use os.StartProcess with explicitly owned pipes so manual Wait4 reaping is
+	// compatible with GODEBUG=execwait=1/2 (no os/exec.Cmd Wait finalizer).
 	// Own process group so timeout/oversize cleanup terminates any descendant holding stdout.
-	cmd := exec.Command("/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice")
-	cmd.Env = []string{"LC_ALL=C"}
-	cmd.Stdin = nil
-	cmd.Stderr = nil
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-
-	stdout, err := cmd.StdoutPipe()
+	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		return hostProbeOutcome{status: "error", reason: "ioreg-stdout-unavailable"}
 	}
-	if err := cmd.Start(); err != nil {
+	devNull, err := os.OpenFile(os.DevNull, os.O_RDWR, 0)
+	if err != nil {
+		_ = stdoutR.Close()
+		_ = stdoutW.Close()
+		return hostProbeOutcome{status: "error", reason: "ioreg-spawn-failed"}
+	}
+	proc, err := os.StartProcess(
+		"/usr/sbin/ioreg",
+		[]string{"/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice"},
+		&os.ProcAttr{
+			Env:   []string{"LC_ALL=C"},
+			Files: []*os.File{devNull, stdoutW, devNull},
+			Sys:   &syscall.SysProcAttr{Setpgid: true},
+		},
+	)
+	_ = stdoutW.Close()
+	_ = devNull.Close()
+	if err != nil {
+		_ = stdoutR.Close()
 		switch {
-		case errors.Is(err, os.ErrNotExist), errors.Is(err, exec.ErrNotFound):
+		case errors.Is(err, os.ErrNotExist), errors.Is(err, syscall.ENOENT):
 			return hostProbeOutcome{status: "not-present", reason: "ioreg-not-found"}
-		case errors.Is(err, os.ErrPermission):
+		case errors.Is(err, os.ErrPermission), errors.Is(err, syscall.EACCES), errors.Is(err, syscall.EPERM):
 			return hostProbeOutcome{status: "inaccessible", reason: "ioreg-permission-denied"}
 		default:
 			return hostProbeOutcome{status: "error", reason: "ioreg-spawn-failed"}
 		}
 	}
+	stdout := stdoutR
 
-	pid := cmd.Process.Pid
+	pid := proc.Pid
 	// Serialized cleanup: child is never reaped concurrently, so pid/pgid cannot
 	// be reused before syscall.Kill(-pid, SIGKILL) completes.
 	killGroupAndReap := func() {
@@ -82,7 +96,7 @@ func probeMacOSIOPlatformUUID() hostProbeOutcome {
 			}
 			break
 		}
-		_ = cmd.Process.Release()
+		_ = proc.Release()
 	}
 
 	type readRes struct {
@@ -127,7 +141,7 @@ func probeMacOSIOPlatformUUID() hostProbeOutcome {
 			return hostProbeOutcome{status: "error", reason: "ioreg-wait-failed"}
 		}
 		if wpid == pid {
-			_ = cmd.Process.Release()
+			_ = proc.Release()
 			break
 		}
 		if time.Now().After(deadline) {
