@@ -17,10 +17,30 @@ use thiserror::Error;
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 
+pub mod identifiers;
 pub mod observation;
 pub mod report;
 pub mod session;
 pub mod wire;
+
+pub use identifiers::{
+    build_observation_only_report_envelope, compare_host_identifiers, derive_host_composite,
+    derive_host_declaration, derive_host_source_token, derive_observed_host_source,
+    derive_process_declaration, derive_process_identifier, is_established_stability, to_uuid_v8,
+    validate_host_source_value, validate_identifier_report_admission, validate_namespace,
+    DeclaredHostIdentifier, DeclaredProcessIdentifier, HostCompareCode, HostCompareOutcome,
+    HostComparePolicy, HostCompareSide, HostCompareVerdict, HostDeclarationProperties,
+    HostScopeDescriptor, HostSource, IdentifierRefusal, ObservedHostIdentifier,
+    ObservedProcessIdentifier, ProcessDeclarationProperties, ProcessIdentifierInput,
+    ReportProducer, SourceFileKind, SourceValidationRefusal, HOST_COMPOSITE_DERIVATION_ID,
+    HOST_DECLARATION_DERIVATION_ID, HOST_DECLARATION_PROFILE_ID, HOST_DECLARATION_PROFILE_REVISION,
+    HOST_IDENTIFIER_PROFILE_ID, HOST_IDENTIFIER_PROFILE_REVISION, HOST_IDENTIFIER_SCHEMA_REVISION,
+    MACOS_KINFO_STARTTIME_PROFILE_ID, MAX_DECLARATION_LABELS, MAX_NAMESPACE_SCALARS,
+    PROCESS_DECLARATION_DERIVATION_ID, PROCESS_DECLARATION_PROFILE_ID,
+    PROCESS_DECLARATION_PROFILE_REVISION, PROCESS_IDENTIFIER_DERIVATION_ID,
+    PROCESS_IDENTIFIER_PROFILE_ID, PROCESS_IDENTIFIER_PROFILE_REVISION,
+    START_IDENTITY_PROFILE_REVISION, WINDOWS_FILETIME_PROFILE_ID,
+};
 
 pub use observation::{
     admit_live_observation, bind_native_observation_report, compare_native_observations,
@@ -43,8 +63,8 @@ pub use session::{
     LOCAL_PROCESS_SESSION_PROFILE_REVISION,
 };
 pub use wire::{
-    admit_report_bytes, admit_report_reader, canonical_sha256_value, AdmittedWire, WireRefusal,
-    MAX_CANONICAL_BYTES, MAX_JSON_DEPTH, MAX_REPORT_BYTES,
+    admit_report_bytes, admit_report_reader, canonical_sha256_value, to_canonical_json_bytes,
+    AdmittedWire, WireRefusal, MAX_CANONICAL_BYTES, MAX_JSON_DEPTH, MAX_REPORT_BYTES,
 };
 
 /// `sha256:` digest of the `canonical-json/v0` corpus `MANIFEST.json` pinned by `canonprims-json`.

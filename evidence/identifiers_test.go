@@ -1,0 +1,411 @@
+// SPDX-License-Identifier: MIT OR Apache-2.0
+
+package evidence_test
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/3leaps/sysprims/evidence"
+)
+
+func readProfileJSON(t *testing.T, rel string, out any) {
+	t.Helper()
+	p := filepath.Join(corpusRoot(t), "profiles", filepath.FromSlash(rel))
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatalf("read %s: %v", rel, err)
+	}
+	if err := json.Unmarshal(raw, out); err != nil {
+		t.Fatalf("unmarshal %s: %v", rel, err)
+	}
+}
+
+func TestHostIdentifierVectors(t *testing.T) {
+	var doc struct {
+		DerivationVectors []struct {
+			ID             string `json:"id"`
+			Namespace      string `json:"namespace"`
+			DerivationID   string `json:"derivation_id"`
+			Source         string `json:"source"`
+			CanonicalValue string `json:"canonical_value"`
+			ExpectedValue  string `json:"expected_value"`
+		} `json:"derivation_vectors"`
+		CompositeVectors []struct {
+			ID                    string            `json:"id"`
+			Namespace             string            `json:"namespace"`
+			PlatformFamily        string            `json:"platform_family"`
+			ObservedSources       map[string]string `json:"observed_sources"`
+			ExpectedEmitted       bool              `json:"expected_emitted"`
+			ExpectedValue         string            `json:"expected_value"`
+			ExpectedStability     string            `json:"expected_stability"`
+			ExpectedCloneBehavior string            `json:"expected_clone_behavior"`
+			ExpectedReason        string            `json:"expected_reason"`
+		} `json:"composite_vectors"`
+		UUIDv8Vectors []struct {
+			ID           string `json:"id"`
+			SHA256Value  string `json:"sha256_value"`
+			ExpectedUUID string `json:"expected_uuid_v8"`
+		} `json:"uuid_v8_vectors"`
+		SourceValidationVectors []struct {
+			ID                string `json:"id"`
+			Source            string `json:"source"`
+			Raw               string `json:"raw"`
+			FileKind          string `json:"file_kind"`
+			ExpectedOK        bool   `json:"expected_ok"`
+			ExpectedCanonical string `json:"expected_canonical"`
+			ExpectedReason    string `json:"expected_reason"`
+		} `json:"source_validation_vectors"`
+		NamespaceValidationVectors []struct {
+			ID             string `json:"id"`
+			Namespace      string `json:"namespace"`
+			ExpectedOK     bool   `json:"expected_ok"`
+			ExpectedReason string `json:"expected_reason"`
+		} `json:"namespace_validation_vectors"`
+	}
+	readProfileJSON(t, "host-identifier/vectors.json", &doc)
+
+	for _, v := range doc.DerivationVectors {
+		got, err := evidence.DeriveHostSourceToken(v.Namespace, v.DerivationID, v.Source, v.CanonicalValue)
+		if err != nil {
+			t.Fatalf("derivation %s failed: %v", v.ID, err)
+		}
+		if got != v.ExpectedValue {
+			t.Fatalf("derivation %s: got %s, want %s", v.ID, got, v.ExpectedValue)
+		}
+	}
+
+	for _, v := range doc.CompositeVectors {
+		obs := make(map[evidence.HostSource]string, len(v.ObservedSources))
+		for k, val := range v.ObservedSources {
+			src, ok := evidence.ParseHostSource(k)
+			if !ok {
+				t.Fatalf("unknown source %q", k)
+			}
+			obs[src] = val
+		}
+		ident, err := evidence.DeriveHostComposite(v.Namespace, v.PlatformFamily, obs)
+		if v.ExpectedEmitted {
+			if err != nil {
+				t.Fatalf("composite %s failed: %v", v.ID, err)
+			}
+			if ident.Value != v.ExpectedValue || ident.Stability != v.ExpectedStability || ident.CloneBehavior != v.ExpectedCloneBehavior {
+				t.Fatalf("composite %s mismatch: got %+v", v.ID, ident)
+			}
+			scope, err := ident.ToHostScope()
+			if err != nil || scope.Value != ident.Value {
+				t.Fatalf("composite %s ToHostScope failed: %v", v.ID, err)
+			}
+		} else {
+			code, ok := evidence.RefusalCode(err)
+			if !ok || code != v.ExpectedReason {
+				t.Fatalf("composite %s: got err=%v, want %s", v.ID, err, v.ExpectedReason)
+			}
+		}
+	}
+
+	for _, v := range doc.UUIDv8Vectors {
+		got, err := evidence.ToUUIDv8(v.SHA256Value)
+		if err != nil {
+			t.Fatalf("uuid_v8 %s failed: %v", v.ID, err)
+		}
+		if got != v.ExpectedUUID {
+			t.Fatalf("uuid_v8 %s: got %s, want %s", v.ID, got, v.ExpectedUUID)
+		}
+	}
+	for _, bad := range []string{"", "not-a-digest", "sha256:51DE5B5990A6C8ED0A0A041EF6598281EC21EA2D4E5D3C8AAB56C6E681E106D2", "51de5b59-90a6-88ed-8a0a-041ef6598281"} {
+		_, err := evidence.ToUUIDv8(bad)
+		code, ok := evidence.RefusalCode(err)
+		if !ok || code != evidence.RefusalInvalidSHA256Value {
+			t.Fatalf("ToUUIDv8(%q): got %v, want %s", bad, err, evidence.RefusalInvalidSHA256Value)
+		}
+	}
+
+	for _, v := range doc.SourceValidationVectors {
+		src, ok := evidence.ParseHostSource(v.Source)
+		if !ok {
+			t.Fatalf("unknown source %q", v.Source)
+		}
+		got, err := evidence.ValidateHostSourceValue(src, v.Raw, evidence.SourceFileKind(v.FileKind))
+		if v.ExpectedOK {
+			if err != nil || got != v.ExpectedCanonical {
+				t.Fatalf("source %s: got (%q, %v), want %q", v.ID, got, err, v.ExpectedCanonical)
+			}
+		} else {
+			code, ok := evidence.RefusalCode(err)
+			if !ok || code != v.ExpectedReason {
+				t.Fatalf("source %s: got err=%v, want %s", v.ID, err, v.ExpectedReason)
+			}
+			if trimmed := strings.TrimSpace(v.Raw); trimmed != "" && trimmed != "uninitialized" && strings.Contains(err.Error(), trimmed) {
+				t.Fatalf("source %s leaked raw value in error %q", v.ID, err.Error())
+			}
+		}
+	}
+
+	for _, v := range doc.NamespaceValidationVectors {
+		err := evidence.ValidateNamespace(v.Namespace)
+		code, ok := evidence.RefusalCode(err)
+		if !ok || code != v.ExpectedReason {
+			t.Fatalf("namespace %s: got err=%v, want %s", v.ID, err, v.ExpectedReason)
+		}
+	}
+}
+
+func TestHostDeclarationVectors(t *testing.T) {
+	var doc struct {
+		DerivationVectors []struct {
+			ID                    string                             `json:"id"`
+			Namespace             string                             `json:"namespace"`
+			DeclaredProperties    evidence.HostDeclarationProperties `json:"declared_properties"`
+			ExpectedOK            bool                               `json:"expected_ok"`
+			ExpectedJCS           string                             `json:"expected_jcs"`
+			ExpectedValue         string                             `json:"expected_value"`
+			ExpectedStability     string                             `json:"expected_stability"`
+			ExpectedCloneBehavior string                             `json:"expected_clone_behavior"`
+			ExpectedReason        string                             `json:"expected_reason"`
+		} `json:"derivation_vectors"`
+	}
+	readProfileJSON(t, "host-declaration/vectors.json", &doc)
+
+	for _, v := range doc.DerivationVectors {
+		ident, jcs, err := evidence.DeriveHostDeclaration(v.Namespace, v.DeclaredProperties)
+		if v.ExpectedOK {
+			if err != nil {
+				t.Fatalf("host-decl %s failed: %v", v.ID, err)
+			}
+			if v.ExpectedJCS != "" && string(jcs) != v.ExpectedJCS {
+				t.Fatalf("host-decl %s jcs: got %s, want %s", v.ID, string(jcs), v.ExpectedJCS)
+			}
+			if ident.Value != v.ExpectedValue || ident.Stability != v.ExpectedStability || ident.CloneBehavior != v.ExpectedCloneBehavior {
+				t.Fatalf("host-decl %s mismatch: %+v", v.ID, ident)
+			}
+		} else {
+			code, ok := evidence.RefusalCode(err)
+			if !ok || code != v.ExpectedReason {
+				t.Fatalf("host-decl %s: got err=%v, want %s", v.ID, err, v.ExpectedReason)
+			}
+		}
+	}
+}
+
+func TestProcessIdentifierVectors(t *testing.T) {
+	var doc struct {
+		DerivationVectors []struct {
+			ID                             string                       `json:"id"`
+			PlatformFamily                 string                       `json:"platform_family"`
+			Namespace                      string                       `json:"namespace"`
+			DerivationID                   string                       `json:"derivation_id"`
+			HostScope                      evidence.HostScopeDescriptor `json:"host_scope"`
+			BootID                         string                       `json:"boot_id"`
+			PIDNumberingNamespace          string                       `json:"pid_numbering_namespace"`
+			PID                            string                       `json:"pid"`
+			ObserverTimeNSStatus           string                       `json:"observer_time_namespace_status"`
+			ObserverTimeNSValue            *string                      `json:"observer_time_namespace_value"`
+			RawStartTicks                  string                       `json:"raw_start_ticks"`
+			StartIdentityProfileID         string                       `json:"start_identity_profile_id"`
+			ExpectedProjectedStartIdentity string                       `json:"expected_projected_start_identity"`
+			ExpectedOK                     bool                         `json:"expected_ok"`
+			ExpectedValue                  string                       `json:"expected_value"`
+			ExpectedReason                 string                       `json:"expected_reason"`
+		} `json:"derivation_vectors"`
+	}
+	readProfileJSON(t, "process-identifier/vectors.json", &doc)
+
+	for _, v := range doc.DerivationVectors {
+		pidNSState := "observed"
+		if v.PlatformFamily == "macos" || v.PlatformFamily == "windows" {
+			pidNSState = "unsupported"
+		}
+		var obsTimeVal string
+		if v.ObserverTimeNSValue != nil {
+			obsTimeVal = *v.ObserverTimeNSValue
+		}
+		ident, err := evidence.DeriveProcessIdentifier(evidence.ProcessIdentifierInput{
+			PlatformFamily:             v.PlatformFamily,
+			Namespace:                  v.Namespace,
+			DerivationID:               v.DerivationID,
+			HostScope:                  v.HostScope,
+			BootIDStatus:               "observed",
+			BootID:                     v.BootID,
+			PIDNumberingNamespaceState: pidNSState,
+			PIDNumberingNamespace:      v.PIDNumberingNamespace,
+			PID:                        v.PID,
+			ObserverTimeNSStatus:       v.ObserverTimeNSStatus,
+			ObserverTimeNSValue:        obsTimeVal,
+			StartIdentityStatus:        "observed",
+			StartIdentityProfile: evidence.ProfileRef{
+				ID:       v.StartIdentityProfileID,
+				Revision: evidence.StartIdentityProfileRevision,
+			},
+			RawStartTicks: v.RawStartTicks,
+		})
+		if v.ExpectedOK {
+			if err != nil {
+				t.Fatalf("proc-id %s failed: %v", v.ID, err)
+			}
+			if ident.ProjectedStartIdentity != v.ExpectedProjectedStartIdentity {
+				t.Fatalf("proc-id %s projected: got %s, want %s", v.ID, ident.ProjectedStartIdentity, v.ExpectedProjectedStartIdentity)
+			}
+			if ident.Value != v.ExpectedValue {
+				t.Fatalf("proc-id %s value: got %s, want %s", v.ID, ident.Value, v.ExpectedValue)
+			}
+		} else {
+			code, ok := evidence.RefusalCode(err)
+			if !ok || code != v.ExpectedReason {
+				t.Fatalf("proc-id %s: got err=%v, want %s", v.ID, err, v.ExpectedReason)
+			}
+		}
+	}
+}
+
+func TestProcessDeclarationVectors(t *testing.T) {
+	var doc struct {
+		DerivationVectors []struct {
+			ID                    string                                `json:"id"`
+			Namespace             string                                `json:"namespace"`
+			DeclaredProperties    evidence.ProcessDeclarationProperties `json:"declared_properties"`
+			ExpectedOK            bool                                  `json:"expected_ok"`
+			ExpectedJCS           string                                `json:"expected_jcs"`
+			ExpectedValue         string                                `json:"expected_value"`
+			ExpectedStability     string                                `json:"expected_stability"`
+			ExpectedCloneBehavior string                                `json:"expected_clone_behavior"`
+			ExpectedReason        string                                `json:"expected_reason"`
+		} `json:"derivation_vectors"`
+	}
+	readProfileJSON(t, "process-declaration/vectors.json", &doc)
+
+	for _, v := range doc.DerivationVectors {
+		ident, jcs, err := evidence.DeriveProcessDeclaration(v.Namespace, v.DeclaredProperties)
+		if v.ExpectedOK {
+			if err != nil {
+				t.Fatalf("proc-decl %s failed: %v", v.ID, err)
+			}
+			if v.ExpectedJCS != "" && string(jcs) != v.ExpectedJCS {
+				t.Fatalf("proc-decl %s jcs: got %s, want %s", v.ID, string(jcs), v.ExpectedJCS)
+			}
+			if ident.Value != v.ExpectedValue || ident.Stability != v.ExpectedStability || ident.CloneBehavior != v.ExpectedCloneBehavior {
+				t.Fatalf("proc-decl %s mismatch: %+v", v.ID, ident)
+			}
+		} else {
+			code, ok := evidence.RefusalCode(err)
+			if !ok || code != v.ExpectedReason {
+				t.Fatalf("proc-decl %s: got err=%v, want %s", v.ID, err, v.ExpectedReason)
+			}
+		}
+	}
+}
+
+func TestHostComparisonCases(t *testing.T) {
+	var doc struct {
+		Cases []struct {
+			ID              string                     `json:"id"`
+			Baseline        evidence.HostCompareSide   `json:"baseline"`
+			Candidate       evidence.HostCompareSide   `json:"candidate"`
+			Policy          evidence.HostComparePolicy `json:"policy"`
+			ExpectedOutcome string                     `json:"expected_outcome"`
+			ExpectedCode    string                     `json:"expected_code"`
+		} `json:"cases"`
+	}
+	readProfileJSON(t, "host-identifier/comparison-cases.json", &doc)
+
+	for _, c := range doc.Cases {
+		v := evidence.CompareHostIdentifiers(c.Baseline, c.Candidate, c.Policy)
+		if string(v.Outcome) != c.ExpectedOutcome || string(v.Code) != c.ExpectedCode {
+			t.Fatalf("case %s: got %s, want %s:%s", c.ID, v.QualifiedSlug(), c.ExpectedOutcome, c.ExpectedCode)
+		}
+	}
+}
+
+func TestIdentifierNegativeControlsAndBoundaries(t *testing.T) {
+	// Weak observed source cannot become HostScope.
+	weak, err := evidence.DeriveObservedHostSource("example.test/hosts", evidence.HostSourceContainerID, strings.Repeat("a", 64))
+	if err != nil {
+		t.Fatalf("derive weak: %v", err)
+	}
+	if _, err := weak.ToHostScope(); err == nil {
+		t.Fatal("weak source must not convert to HostScope")
+	}
+
+	// Raw sentinel never appears in canonical JSON of an ObservedHostIdentifier.
+	sentinel := "0123456789abcdef0123456789abcdef"
+	obs, err := evidence.DeriveObservedHostSource("example.test/hosts", evidence.HostSourceMachineID, sentinel)
+	if err != nil {
+		t.Fatalf("derive obs: %v", err)
+	}
+	canonBytes, err := obs.MarshalCanonicalJSON()
+	if err != nil {
+		t.Fatalf("MarshalCanonicalJSON: %v", err)
+	}
+	if strings.Contains(string(canonBytes), sentinel) {
+		t.Fatal("raw sentinel leaked into canonical JSON")
+	}
+
+	// CompareHostIdentifiers rejects UUIDv8 passed in place of sha256: digest.
+	u8, err := obs.ToUUIDv8()
+	if err != nil {
+		t.Fatalf("ToUUIDv8: %v", err)
+	}
+	reqEst := true
+	side := evidence.HostCompareSide{
+		Method:             "os-observation",
+		FormatProfile:      evidence.HostIdentifierProfileID,
+		Namespace:          "example.test/hosts",
+		DerivationID:       obs.Derivation.ID,
+		DerivationRevision: obs.Derivation.Revision,
+		Value:              &u8,
+		Sources:            []string{"machine-id"},
+		Stability:          "installation",
+		CloneBehavior:      "copyable",
+		Status:             "observed",
+	}
+	verdict := evidence.CompareHostIdentifiers(side, side, evidence.HostComparePolicy{
+		AllowedCloneBehaviors:       []string{"copyable"},
+		HasAllowedCloneBehaviors:    true,
+		RequireEstablishedStability: &reqEst,
+	})
+	if verdict.Outcome != evidence.HostCompareInsufficient || verdict.Code != evidence.HostCodeSourceUnavailable {
+		t.Fatalf("UUIDv8 comparison: got %s, want insufficient:source-unavailable", verdict.QualifiedSlug())
+	}
+
+	// Report admission refuses smuggled evaluator, non-empty assessments, and method confusion.
+	good := evidence.BuildObservationOnlyReportEnvelope(
+		"rep-001",
+		"2026-11-30T12:00:00Z",
+		evidence.ReportProducer{
+			Name:     "sysprims",
+			Version:  "0.5.2",
+			Revision: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		},
+		map[string]any{"kind": "os-installation"},
+		nil,
+		[]any{map[string]any{
+			"id":     "ev-1",
+			"method": "os-observation",
+			"format_profile": map[string]any{
+				"id":       evidence.HostIdentifierProfileID,
+				"revision": evidence.HostIdentifierProfileRevision,
+			},
+		}},
+	)
+	if err := evidence.ValidateIdentifierReportAdmission(good, evidence.HostIdentifierProfileID); err != nil {
+		t.Fatalf("good report refused: %v", err)
+	}
+	if _, err := evidence.MarshalCanonicalJSON(good); err != nil {
+		t.Fatalf("MarshalCanonicalJSON(good): %v", err)
+	}
+	if err := evidence.ValidateIdentifierReportAdmission(good, evidence.HostDeclarationProfileID); err == nil {
+		t.Fatal("expected method-mismatch for host-declaration")
+	}
+	good["evaluator"] = map[string]any{"name": "rogue"}
+	if err := evidence.ValidateIdentifierReportAdmission(good, evidence.HostIdentifierProfileID); err == nil {
+		t.Fatal("expected observation-only-violation for smuggled evaluator")
+	}
+	delete(good, "evaluator")
+	good["assessments"] = []any{map[string]any{"claim": "declared"}}
+	if err := evidence.ValidateIdentifierReportAdmission(good, evidence.HostIdentifierProfileID); err == nil {
+		t.Fatal("expected observation-only-violation for smuggled assessment")
+	}
+}
