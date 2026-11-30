@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/3leaps/sysprims/evidence"
 	"github.com/3leaps/sysprims/procobserve"
 )
 
@@ -182,6 +183,14 @@ func TestLinuxFakeRootHostCollectionAndNegativeControls(t *testing.T) {
 	dmiSources, _ := dmiObs.Payload["sources"].([]any)
 	if dmiSources[1].(map[string]any)["status"] != "observed" {
 		t.Fatalf("expected observed DMI, got %v", dmiSources[1])
+	}
+	expectedDMI, err := evidence.DeriveObservedHostSource(opts.Namespace, evidence.HostSourceDMIProductUUID, "550e8400-e29b-41d4-a716-446655440000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotDMI, ok := dmiObs.Sources[evidence.HostSourceDMIProductUUID]
+	if !ok || gotDMI.Value != expectedDMI.Value {
+		t.Fatalf("DMI derived identifier mismatch: got (%+v, %v), want %+v", gotDMI, ok, expectedDMI)
 	}
 	if os.Geteuid() != 0 {
 		if err := os.Chmod(dmiPath, 0o000); err != nil {

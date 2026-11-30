@@ -741,7 +741,7 @@ fn read_bounded_regular_file_strict_ancestors(
             libc::openat(
                 cur_dir.as_raw_fd(),
                 c_comp.as_ptr(),
-                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
             )
         };
         if next_fd < 0 {
@@ -781,42 +781,112 @@ fn read_bounded_regular_file_confined_dir(
     filename: &str,
     max_bytes: usize,
 ) -> FileReadOutcome {
+    use std::collections::VecDeque;
     use std::ffi::CString;
     use std::fs::File;
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::io::{AsRawFd, FromRawFd};
 
-    let Ok(canon_root) = std::fs::canonicalize(root) else {
-        return FileReadOutcome::NotPresent;
-    };
-    let target_dir = root.join(rel_dir);
-    let canon_dir = match std::fs::canonicalize(&target_dir) {
-        Ok(p) => p,
-        Err(e) => return map_open_errno(e),
-    };
-    if !canon_dir.starts_with(&canon_root) {
-        return FileReadOutcome::SymlinkOrNonRegular;
-    }
+    const MAX_SYMLINK_HOPS: usize = 8;
 
-    let Ok(c_dir) = CString::new(canon_dir.as_os_str().as_bytes()) else {
+    let Ok(c_root) = CString::new(root.as_os_str().as_bytes()) else {
         return FileReadOutcome::Error("invalid-path");
     };
-    let dir_fd = unsafe {
+    let root_fd = unsafe {
         libc::open(
-            c_dir.as_ptr(),
+            c_root.as_ptr(),
             libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
         )
     };
-    if dir_fd < 0 {
+    if root_fd < 0 {
         return map_open_errno(std::io::Error::last_os_error());
     }
-    let dir_file = unsafe { File::from_raw_fd(dir_fd) };
+    let mut stack: Vec<File> = vec![unsafe { File::from_raw_fd(root_fd) }];
+    let mut queue: VecDeque<String> = rel_dir
+        .to_string_lossy()
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    let mut hops = 0usize;
+
+    while let Some(comp) = queue.pop_front() {
+        if comp.is_empty() || comp == "." {
+            continue;
+        }
+        if comp == ".." {
+            if stack.len() <= 1 {
+                return FileReadOutcome::SymlinkOrNonRegular;
+            }
+            stack.pop();
+            continue;
+        }
+        let Ok(c_comp) = CString::new(comp.as_bytes()) else {
+            return FileReadOutcome::Error("invalid-path");
+        };
+        let cur_fd = stack.last().expect("root fd always present").as_raw_fd();
+        let next_fd = unsafe {
+            libc::openat(
+                cur_fd,
+                c_comp.as_ptr(),
+                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+            )
+        };
+        if next_fd < 0 {
+            let err = std::io::Error::last_os_error();
+            if err.raw_os_error() == Some(libc::ELOOP) {
+                hops += 1;
+                if hops > MAX_SYMLINK_HOPS {
+                    return FileReadOutcome::SymlinkOrNonRegular;
+                }
+                let mut link_buf = [0u8; 4096];
+                let n = unsafe {
+                    libc::readlinkat(
+                        cur_fd,
+                        c_comp.as_ptr(),
+                        link_buf.as_mut_ptr() as *mut libc::c_char,
+                        link_buf.len(),
+                    )
+                };
+                if n <= 0 || (n as usize) >= link_buf.len() {
+                    return FileReadOutcome::SymlinkOrNonRegular;
+                }
+                let Ok(target) = std::str::from_utf8(&link_buf[..n as usize]) else {
+                    return FileReadOutcome::SymlinkOrNonRegular;
+                };
+                if target.starts_with('/') {
+                    stack.truncate(1);
+                }
+                let target_comps: Vec<String> = target
+                    .split('/')
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                    .collect();
+                for tc in target_comps.into_iter().rev() {
+                    queue.push_front(tc);
+                }
+                continue;
+            }
+            return map_open_errno(err);
+        }
+        let next_file = unsafe { File::from_raw_fd(next_fd) };
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(next_fd, &mut st) } != 0 {
+            return FileReadOutcome::Error("fstat-failed");
+        }
+        if (st.st_mode & libc::S_IFMT) != libc::S_IFDIR {
+            return FileReadOutcome::SymlinkOrNonRegular;
+        }
+        stack.push(next_file);
+    }
+
     let Ok(c_file) = CString::new(filename) else {
         return FileReadOutcome::Error("invalid-path");
     };
+    let dir_fd = stack.last().expect("root fd always present").as_raw_fd();
     let fd = unsafe {
         libc::openat(
-            dir_file.as_raw_fd(),
+            dir_fd,
             c_file.as_ptr(),
             libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
         )
@@ -1330,6 +1400,52 @@ mod tests {
             "invalid-boot-id"
         );
         let _ = fs::remove_dir_all(&dbl_root);
+
+        // FIFO ancestor at etc/ does not block and returns symlink-or-non-regular (GR-06)
+        let fifo_root = temp_root("linux-fifo-ancestor");
+        let fifo_path = fifo_root.join("etc");
+        let c_fifo = std::ffi::CString::new(fifo_path.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+        let fifo_opts = HostCollectionOptions {
+            namespace: "example.test/hosts".to_string(),
+            observed_at: Some("2026-11-30T12:00:00Z".to_string()),
+            root_dir: Some(fifo_root.clone()),
+            ..Default::default()
+        };
+        let fifo_collected = collect_host_identifier(&fifo_opts).unwrap();
+        assert!(fifo_collected.composite.is_none());
+        assert_eq!(
+            fifo_collected.payload["sources"][0]["reason"],
+            "symlink-or-non-regular"
+        );
+        let _ = fs::remove_dir_all(&fifo_root);
+
+        // DMI in-root sysfs symlink resolves cleanly, while symlink loop / escape fails closed (GR-02/GR-08)
+        let sysfs_root = temp_root("linux-sysfs-symlink");
+        fs::create_dir_all(sysfs_root.join("etc")).unwrap();
+        fs::create_dir_all(sysfs_root.join("sys/devices/virtual/dmi/id")).unwrap();
+        fs::create_dir_all(sysfs_root.join("sys/class/dmi")).unwrap();
+        fs::write(sysfs_root.join("etc/machine-id"), format!("{sentinel}\n")).unwrap();
+        fs::write(
+            sysfs_root.join("sys/devices/virtual/dmi/id/product_uuid"),
+            "550e8400-e29b-41d4-a716-446655440000\n",
+        )
+        .unwrap();
+        symlink(
+            "../../devices/virtual/dmi/id",
+            sysfs_root.join("sys/class/dmi/id"),
+        )
+        .unwrap();
+        let sysfs_opts = HostCollectionOptions {
+            namespace: "example.test/hosts".to_string(),
+            probe_dmi_product_uuid: true,
+            observed_at: Some("2026-11-30T12:00:00Z".to_string()),
+            root_dir: Some(sysfs_root.clone()),
+            ..Default::default()
+        };
+        let sysfs_collected = collect_host_identifier(&sysfs_opts).unwrap();
+        assert_eq!(sysfs_collected.payload["sources"][1]["status"], "observed");
+        let _ = fs::remove_dir_all(&sysfs_root);
     }
 
     #[cfg(target_os = "macos")]

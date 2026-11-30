@@ -111,6 +111,24 @@ Darwin | Linux)
 		diff -u "${work}/host-payload-rust.json" "${work}/host-payload-go.json" >&2
 		exit 1
 	fi
+
+	if [ "$(uname -s)" = "Linux" ]; then
+		"${ROOT}/target/debug/sysprims" host-id \
+			--namespace "example.test/parity" \
+			--observed-at "$fixed_ts" \
+			--probe-dmi \
+			--format report >"${work}/host-dmi-report-rust.json"
+		"${work}/go-hostidcli" \
+			--namespace "example.test/parity" \
+			--observed-at "$fixed_ts" \
+			--probe-dmi \
+			--format report >"${work}/host-dmi-report-go.json"
+		if ! cmp -s "${work}/host-dmi-report-rust.json" "${work}/host-dmi-report-go.json"; then
+			echo "error: live host-identifier --probe-dmi report differs between Rust and Go" >&2
+			diff -u "${work}/host-dmi-report-rust.json" "${work}/host-dmi-report-go.json" >&2
+			exit 1
+		fi
+	fi
 	echo "[ok] live OS host-identifier report and payload canonical JSON identical between Rust and pure Go"
 	;;
 esac

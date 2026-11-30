@@ -39,7 +39,8 @@ func collectPlatformHost(opts HostCollectionOptions, observedAt string) (Collect
 }
 
 func probeMacOSIOPlatformUUID() hostProbeOutcome {
-	ctx, cancel := context.WithTimeout(context.Background(), ioregTimeout)
+	deadline := time.Now().Add(ioregTimeout)
+	ctx, cancel := context.WithDeadline(context.Background(), deadline)
 	defer cancel()
 
 	// Strict minimal environment: LC_ALL=C ONLY (no inherited PATH, DYLD_*, or LD_PRELOAD).
@@ -65,13 +66,23 @@ func probeMacOSIOPlatformUUID() hostProbeOutcome {
 		}
 	}
 
+	pid := cmd.Process.Pid
+	// Serialized cleanup: child is never reaped concurrently, so pid/pgid cannot
+	// be reused before syscall.Kill(-pid, SIGKILL) completes.
 	killGroupAndReap := func() {
-		if cmd.Process != nil && cmd.Process.Pid > 0 {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-			_ = cmd.Process.Kill()
+		if pid > 0 {
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
 		}
 		_ = stdout.Close()
-		_ = cmd.Wait()
+		var ws syscall.WaitStatus
+		for {
+			_, wErr := syscall.Wait4(pid, &ws, 0, nil)
+			if errors.Is(wErr, syscall.EINTR) {
+				continue
+			}
+			break
+		}
+		_ = cmd.Process.Release()
 	}
 
 	type readRes struct {
@@ -103,29 +114,31 @@ func probeMacOSIOPlatformUUID() hostProbeOutcome {
 	}
 	_ = stdout.Close()
 
-	var waitErr error
-	waitDone := make(chan struct{})
-	go func() {
-		waitErr = cmd.Wait()
-		close(waitDone)
-	}()
-
-	select {
-	case <-ctx.Done():
-		if cmd.Process != nil && cmd.Process.Pid > 0 {
-			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-			_ = cmd.Process.Kill()
+	// Poll Wait4(WNOHANG) on the owning goroutine so the child stays unreaped
+	// until either it exits cleanly or we kill its process group on deadline.
+	var ws syscall.WaitStatus
+	for {
+		wpid, wErr := syscall.Wait4(pid, &ws, syscall.WNOHANG, nil)
+		if errors.Is(wErr, syscall.EINTR) {
+			continue
 		}
-		<-waitDone
-		return hostProbeOutcome{status: "error", reason: "ioreg-timeout"}
-	case <-waitDone:
-		if waitErr != nil {
-			var exitErr *exec.ExitError
-			if errors.As(waitErr, &exitErr) {
-				return hostProbeOutcome{status: "error", reason: "ioreg-exit-nonzero"}
-			}
+		if wErr != nil {
+			killGroupAndReap()
 			return hostProbeOutcome{status: "error", reason: "ioreg-wait-failed"}
 		}
+		if wpid == pid {
+			_ = cmd.Process.Release()
+			break
+		}
+		if time.Now().After(deadline) {
+			killGroupAndReap()
+			return hostProbeOutcome{status: "error", reason: "ioreg-timeout"}
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if !ws.Exited() || ws.ExitStatus() != 0 {
+		return hostProbeOutcome{status: "error", reason: "ioreg-exit-nonzero"}
 	}
 
 	if !utf8.Valid(rawBytes) {

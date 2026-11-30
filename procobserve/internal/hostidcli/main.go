@@ -25,6 +25,19 @@ func main() {
 	observedAt := flag.String("observed-at", "", "explicit UTC observation timestamp (YYYY-MM-DDTHH:MM:SSZ)")
 	flag.Parse()
 
+	explicitFlags := map[string]bool{}
+	flag.Visit(func(f *flag.Flag) {
+		explicitFlags[f.Name] = true
+	})
+	if explicitFlags["namespace"] && *ns == "" {
+		fmt.Fprintln(os.Stderr, "error: invalid namespace: empty")
+		os.Exit(1)
+	}
+	if explicitFlags["observed-at"] && *observedAt == "" {
+		fmt.Fprintln(os.Stderr, "error: invalid observed_at timestamp: empty")
+		os.Exit(1)
+	}
+
 	opts := procobserve.DefaultHostCollectionOptions()
 	opts.Namespace = *ns
 	opts.ProbeDMIProductUUID = *probeDMI

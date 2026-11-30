@@ -8,7 +8,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"path/filepath"
 	"strings"
 
 	"golang.org/x/sys/unix"
@@ -61,7 +60,7 @@ func readBoundedRegularFileStrictAncestors(root string, dirs []string, filename 
 	}()
 
 	for _, comp := range dirs {
-		nextFD, err := unix.Openat(curFD, comp, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		nextFD, err := unix.Openat(curFD, comp, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 		if err != nil {
 			return mapUnixOpenErr(err)
 		}
@@ -86,29 +85,87 @@ func readBoundedRegularFileStrictAncestors(root string, dirs []string, filename 
 }
 
 func readBoundedRegularFileConfinedDir(root, relDir, filename string, maxBytes int) fileReadOutcome {
-	canonRoot, err := filepath.EvalSymlinks(root)
+	const maxSymlinkHops = 8
+
+	rootFD, err := unix.Open(root, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return mapUnixOpenErr(err)
 	}
-	canonRoot = filepath.Clean(canonRoot)
+	stack := []int{rootFD}
+	defer func() {
+		for _, fd := range stack {
+			_ = unix.Close(fd)
+		}
+	}()
 
-	targetDir := filepath.Join(root, relDir)
-	canonDir, err := filepath.EvalSymlinks(targetDir)
-	if err != nil {
-		return mapUnixOpenErr(err)
+	var queue []string
+	for _, s := range strings.Split(relDir, "/") {
+		if s != "" {
+			queue = append(queue, s)
+		}
 	}
-	canonDir = filepath.Clean(canonDir)
+	hops := 0
 
-	if canonDir != canonRoot && !strings.HasPrefix(canonDir, canonRoot+string(filepath.Separator)) && canonRoot != string(filepath.Separator) {
-		return fileReadOutcome{kind: "symlink-or-non-regular"}
+	for len(queue) > 0 {
+		comp := queue[0]
+		queue = queue[1:]
+		if comp == "" || comp == "." {
+			continue
+		}
+		if comp == ".." {
+			if len(stack) <= 1 {
+				return fileReadOutcome{kind: "symlink-or-non-regular"}
+			}
+			_ = unix.Close(stack[len(stack)-1])
+			stack = stack[:len(stack)-1]
+			continue
+		}
+
+		curFD := stack[len(stack)-1]
+		nextFD, err := unix.Openat(curFD, comp, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+		if err != nil {
+			if errors.Is(err, unix.ELOOP) {
+				hops++
+				if hops > maxSymlinkHops {
+					return fileReadOutcome{kind: "symlink-or-non-regular"}
+				}
+				buf := make([]byte, 4096)
+				n, rErr := unix.Readlinkat(curFD, comp, buf)
+				if rErr != nil || n <= 0 || n >= len(buf) {
+					return fileReadOutcome{kind: "symlink-or-non-regular"}
+				}
+				target := string(buf[:n])
+				if strings.HasPrefix(target, "/") {
+					for i := 1; i < len(stack); i++ {
+						_ = unix.Close(stack[i])
+					}
+					stack = stack[:1]
+				}
+				var prefix []string
+				for _, s := range strings.Split(target, "/") {
+					if s != "" {
+						prefix = append(prefix, s)
+					}
+				}
+				queue = append(prefix, queue...)
+				continue
+			}
+			return mapUnixOpenErr(err)
+		}
+
+		var st unix.Stat_t
+		if err := unix.Fstat(nextFD, &st); err != nil {
+			_ = unix.Close(nextFD)
+			return fileReadOutcome{kind: "error", err: "fstat-failed"}
+		}
+		if (st.Mode & unix.S_IFMT) != unix.S_IFDIR {
+			_ = unix.Close(nextFD)
+			return fileReadOutcome{kind: "symlink-or-non-regular"}
+		}
+		stack = append(stack, nextFD)
 	}
 
-	dirFD, err := unix.Open(canonDir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
-	if err != nil {
-		return mapUnixOpenErr(err)
-	}
-	defer func() { _ = unix.Close(dirFD) }()
-
+	dirFD := stack[len(stack)-1]
 	fd, err := unix.Openat(dirFD, filename, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return mapUnixOpenErr(err)
