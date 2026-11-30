@@ -370,42 +370,319 @@ func TestIdentifierNegativeControlsAndBoundaries(t *testing.T) {
 		t.Fatalf("UUIDv8 comparison: got %s, want insufficient:source-unavailable", verdict.QualifiedSlug())
 	}
 
-	// Report admission refuses smuggled evaluator, non-empty assessments, and method confusion.
+	// Report admission enforces report.schema.json, NecessaryConditions, pinned revision,
+	// payload schema, descriptor/digest/identifier binding, and observation-only invariants.
+	comp, err := evidence.DeriveHostComposite("example.test/hosts", "linux", map[evidence.HostSource]string{
+		evidence.HostSourceMachineID: sentinel,
+	})
+	if err != nil {
+		t.Fatalf("DeriveHostComposite: %v", err)
+	}
+	hostPayload := map[string]any{
+		"profile": map[string]any{
+			"id":       evidence.HostIdentifierProfileID,
+			"revision": evidence.HostIdentifierProfileRevision,
+		},
+		"observed_at":       "2026-11-30T12:00:00Z",
+		"namespace":         "example.test/hosts",
+		"platform_family":   "linux",
+		"host_subject_kind": "os-installation",
+		"sources": []any{map[string]any{
+			"source":         "machine-id",
+			"tier":           "base",
+			"status":         "observed",
+			"identifier_ref": "id-src",
+		}},
+		"composite": map[string]any{
+			"status":         "observed",
+			"identifier_ref": "id-comp",
+			"sources":        []any{"machine-id"},
+		},
+		"continuity": map[string]any{
+			"boot_id": map[string]any{
+				"status": "observed",
+				"value":  "550e8400-e29b-41d4-a716-446655440000",
+			},
+		},
+		"collector": map[string]any{
+			"name":    "sysprims",
+			"version": "0.5.2",
+		},
+	}
+	hostPayloadDigest, err := evidence.CanonicalSHA256Value(hostPayload)
+	if err != nil {
+		t.Fatalf("CanonicalSHA256Value(hostPayload): %v", err)
+	}
 	good := evidence.BuildObservationOnlyReportEnvelope(
 		"rep-001",
 		"2026-11-30T12:00:00Z",
 		evidence.ReportProducer{
 			Name:     "sysprims",
-			Version:  "0.5.2",
 			Revision: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 		},
-		map[string]any{"kind": "os-installation"},
-		nil,
+		[]any{map[string]any{"id": "subj-host", "kind": "os-installation"}},
+		[]any{
+			map[string]any{
+				"id":             "id-src",
+				"subject_ref":    "subj-host",
+				"namespace":      obs.Namespace,
+				"value":          obs.Value,
+				"derivation":     map[string]any{"id": obs.Derivation.ID, "revision": obs.Derivation.Revision},
+				"stability":      obs.Stability,
+				"clone_behavior": obs.CloneBehavior,
+			},
+			map[string]any{
+				"id":             "id-comp",
+				"subject_ref":    "subj-host",
+				"namespace":      comp.Namespace,
+				"value":          comp.Value,
+				"derivation":     map[string]any{"id": comp.Derivation.ID, "revision": comp.Derivation.Revision},
+				"stability":      comp.Stability,
+				"clone_behavior": comp.CloneBehavior,
+			},
+		},
 		[]any{map[string]any{
-			"id":     "ev-1",
-			"method": "os-observation",
+			"id":           "ev-1",
+			"subject_ref":  "subj-host",
+			"method":       "os-observation",
+			"source":       "linux-host-observer",
+			"collector":    "sysprims",
+			"collected_at": "2026-11-30T12:00:00Z",
 			"format_profile": map[string]any{
 				"id":       evidence.HostIdentifierProfileID,
 				"revision": evidence.HostIdentifierProfileRevision,
 			},
+			"digest": hostPayloadDigest,
 		}},
 	)
-	if err := evidence.ValidateIdentifierReportAdmission(good, evidence.HostIdentifierProfileID); err != nil {
+	if err := evidence.ValidateReportShape(good); err != nil {
+		t.Fatalf("ValidateReportShape(good): %v", err)
+	}
+	if err := evidence.NecessaryConditions(good, nil); err != nil {
+		t.Fatalf("NecessaryConditions(good): %v", err)
+	}
+	if err := evidence.ValidateIdentifierReportAdmission(good, hostPayload, evidence.HostIdentifierProfileID); err != nil {
 		t.Fatalf("good report refused: %v", err)
 	}
 	if _, err := evidence.MarshalCanonicalJSON(good); err != nil {
 		t.Fatalf("MarshalCanonicalJSON(good): %v", err)
 	}
-	if err := evidence.ValidateIdentifierReportAdmission(good, evidence.HostDeclarationProfileID); err == nil {
+	if err := evidence.ValidateIdentifierReportAdmission(good, hostPayload, evidence.HostDeclarationProfileID); err == nil {
 		t.Fatal("expected method-mismatch for host-declaration")
 	}
+
+	// Payload-type confusion (GR-01): declaration payload under host-identifier descriptor
+	declID, _, err := evidence.DeriveHostDeclaration("example.test/hosts", evidence.HostDeclarationProperties{
+		Platform: "linux",
+		HostName: "node-1",
+	})
+	if err != nil {
+		t.Fatalf("DeriveHostDeclaration: %v", err)
+	}
+	declPayload := map[string]any{
+		"profile": map[string]any{
+			"id":       evidence.HostDeclarationProfileID,
+			"revision": evidence.HostDeclarationProfileRevision,
+		},
+		"declared_at":    "2026-11-30T12:00:00Z",
+		"namespace":      "example.test/hosts",
+		"identifier_ref": "id-decl",
+		"derivation": map[string]any{
+			"id":       evidence.HostDeclarationDerivationID,
+			"revision": evidence.HostDeclarationProfileRevision,
+		},
+		"declared_properties": map[string]any{
+			"platform":  "linux",
+			"host_name": "node-1",
+		},
+		"collector": map[string]any{
+			"name":    "ops",
+			"version": "1.0.0",
+			"role":    "operator-side",
+		},
+		"subject_note": "operator entry",
+	}
+	declDigest, err := evidence.CanonicalSHA256Value(declPayload)
+	if err != nil {
+		t.Fatalf("CanonicalSHA256Value(declPayload): %v", err)
+	}
+	spoofed := evidence.BuildObservationOnlyReportEnvelope(
+		"rep-spoof",
+		"2026-11-30T12:00:00Z",
+		evidence.ReportProducer{
+			Name:     "sysprims",
+			Revision: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		},
+		[]any{map[string]any{"id": "subj-host", "kind": "os-installation"}},
+		[]any{map[string]any{
+			"id":             "id-decl",
+			"subject_ref":    "subj-host",
+			"namespace":      declID.Namespace,
+			"value":          declID.Value,
+			"derivation":     map[string]any{"id": declID.Derivation.ID, "revision": declID.Derivation.Revision},
+			"stability":      declID.Stability,
+			"clone_behavior": declID.CloneBehavior,
+		}},
+		[]any{map[string]any{
+			"id":           "ev-1",
+			"subject_ref":  "subj-host",
+			"method":       "os-observation",
+			"source":       "linux-host-observer",
+			"collector":    "sysprims",
+			"collected_at": "2026-11-30T12:00:00Z",
+			"format_profile": map[string]any{
+				"id":       evidence.HostIdentifierProfileID,
+				"revision": evidence.HostIdentifierProfileRevision,
+			},
+			"digest": declDigest,
+		}},
+	)
+	if err := evidence.ValidateIdentifierReportAdmission(spoofed, declPayload, evidence.HostIdentifierProfileID); err == nil {
+		t.Fatal("expected payload-type confusion to be refused")
+	}
+
 	good["evaluator"] = map[string]any{"name": "rogue"}
-	if err := evidence.ValidateIdentifierReportAdmission(good, evidence.HostIdentifierProfileID); err == nil {
+	if err := evidence.ValidateIdentifierReportAdmission(good, hostPayload, evidence.HostIdentifierProfileID); err == nil {
 		t.Fatal("expected observation-only-violation for smuggled evaluator")
 	}
 	delete(good, "evaluator")
 	good["assessments"] = []any{map[string]any{"claim": "declared"}}
-	if err := evidence.ValidateIdentifierReportAdmission(good, evidence.HostIdentifierProfileID); err == nil {
+	if err := evidence.ValidateIdentifierReportAdmission(good, hostPayload, evidence.HostIdentifierProfileID); err == nil {
 		t.Fatal("expected observation-only-violation for smuggled assessment")
+	}
+}
+
+func TestReviewRegressionsGR02ThroughGR07(t *testing.T) {
+	// GR-02: comparator rejects non-os-observation methods and unrelated format_profiles
+	sentinel := "0123456789abcdef0123456789abcdef"
+	obs, err := evidence.DeriveObservedHostSource("example.test/hosts", evidence.HostSourceMachineID, sentinel)
+	if err != nil {
+		t.Fatalf("derive obs: %v", err)
+	}
+	val := obs.Value
+	reqEst := true
+	base := evidence.HostCompareSide{
+		Method:             "os-observation",
+		FormatProfile:      evidence.HostIdentifierProfileID,
+		Namespace:          "example.test/hosts",
+		DerivationID:       obs.Derivation.ID,
+		DerivationRevision: obs.Derivation.Revision,
+		Value:              &val,
+		Sources:            []string{"machine-id"},
+		Stability:          "installation",
+		CloneBehavior:      "copyable",
+		Status:             "observed",
+	}
+	policy := evidence.HostComparePolicy{
+		AllowedCloneBehaviors:       []string{"copyable"},
+		HasAllowedCloneBehaviors:    true,
+		RequireEstablishedStability: &reqEst,
+	}
+	for _, badMethod := range []string{"authority-statement", "", "enrollment"} {
+		bad := base
+		bad.Method = badMethod
+		v := evidence.CompareHostIdentifiers(base, bad, policy)
+		if v.Outcome != evidence.HostCompareInsufficient || v.Code != evidence.HostCodeMethodNotComparable {
+			t.Fatalf("method %q: got %s, want insufficient:method-not-comparable", badMethod, v.QualifiedSlug())
+		}
+	}
+	badProf := base
+	badProf.FormatProfile = "urn:example:other-profile:v0"
+	v := evidence.CompareHostIdentifiers(base, badProf, policy)
+	if v.Outcome != evidence.HostCompareInsufficient || v.Code != evidence.HostCodeMethodNotComparable {
+		t.Fatalf("unrelated profile: got %s, want insufficient:method-not-comparable", v.QualifiedSlug())
+	}
+
+	// GR-03: explicit empty labels:{} vs absent labels produce distinct JCS & digests;
+	// explicit empty optional string is rejected.
+	emptyLabels := map[string]string{}
+	idAbsent, jcsAbsent, err := evidence.DeriveHostDeclaration("example.test/hosts", evidence.HostDeclarationProperties{
+		Platform: "linux",
+		HostName: "node-1",
+	})
+	if err != nil {
+		t.Fatalf("absent labels: %v", err)
+	}
+	idEmpty, jcsEmpty, err := evidence.DeriveHostDeclaration("example.test/hosts", evidence.HostDeclarationProperties{
+		Platform: "linux",
+		HostName: "node-1",
+		Labels:   &emptyLabels,
+	})
+	if err != nil {
+		t.Fatalf("empty labels: %v", err)
+	}
+	if string(jcsAbsent) == string(jcsEmpty) || idAbsent.Value == idEmpty.Value {
+		t.Fatalf("empty labels must differ from absent labels: %s vs %s", string(jcsAbsent), string(jcsEmpty))
+	}
+	if !strings.Contains(string(jcsEmpty), `"labels":{}`) {
+		t.Fatalf("expected explicit labels:{} in JCS, got %s", string(jcsEmpty))
+	}
+	emptyStr := ""
+	if _, _, err := evidence.DeriveHostDeclaration("example.test/hosts", evidence.HostDeclarationProperties{
+		Platform: "linux",
+		HostName: "node-1",
+		Region:   &emptyStr,
+	}); err == nil {
+		t.Fatal("expected explicit empty region string to be refused")
+	}
+
+	// GR-04: composite derivation validates source values rather than trusting map presence
+	for _, unusable := range []string{"", "00000000000000000000000000000000", "ffffffffffffffffffffffffffffffff", "uninitialized"} {
+		_, err := evidence.DeriveHostComposite("example.test/hosts", "linux", map[evidence.HostSource]string{
+			evidence.HostSourceMachineID: unusable,
+		})
+		code, ok := evidence.RefusalCode(err)
+		if !ok || code != evidence.RefusalBaseTierSourceUnavailable {
+			t.Fatalf("unusable %q: got err=%v, want base-tier-source-unavailable", unusable, err)
+		}
+	}
+	_, err = evidence.DeriveHostComposite("example.test/hosts", "macos", map[evidence.HostSource]string{
+		evidence.HostSourceIOPlatformUUID: "To Be Filled By O.E.M.",
+	})
+	if code, ok := evidence.RefusalCode(err); !ok || code != evidence.RefusalBaseTierSourceUnavailable {
+		t.Fatalf("macos placeholder: got err=%v, want base-tier-source-unavailable", err)
+	}
+
+	// GR-05: closed declaration decoding rejects unknown keys, explicit nulls, and >256 scalars
+	for _, badJSON := range []string{
+		`{"platform":"linux","host_name":"n1","extra":"bad"}`,
+		`{"platform":"linux","host_name":"n1","region":null}`,
+		`{"platform":"linux","host_name":"n1","labels":null}`,
+	} {
+		if _, err := evidence.ParseHostDeclarationProperties([]byte(badJSON)); err == nil {
+			t.Fatalf("expected ParseHostDeclarationProperties to reject %s", badJSON)
+		}
+	}
+	for _, badJSON := range []string{
+		`{"workload_name":"w","incarnation_ref":"i","unknown":1}`,
+		`{"workload_name":"w","incarnation_ref":"i","started_at":null}`,
+	} {
+		if _, err := evidence.ParseProcessDeclarationProperties([]byte(badJSON)); err == nil {
+			t.Fatalf("expected ParseProcessDeclarationProperties to reject %s", badJSON)
+		}
+	}
+	if _, _, err := evidence.DeriveHostDeclaration("example.test/hosts", evidence.HostDeclarationProperties{
+		Platform: "linux",
+		HostName: strings.Repeat("a", 256),
+	}); err != nil {
+		t.Fatalf("256-scalar host_name should succeed: %v", err)
+	}
+	if _, _, err := evidence.DeriveHostDeclaration("example.test/hosts", evidence.HostDeclarationProperties{
+		Platform: "linux",
+		HostName: strings.Repeat("a", 257),
+	}); err == nil {
+		t.Fatal("257-scalar host_name must be refused")
+	}
+	if _, _, err := evidence.DeriveProcessDeclaration("example.test/procs", evidence.ProcessDeclarationProperties{
+		WorkloadName:   strings.Repeat("a", 257),
+		IncarnationRef: "inc-1",
+	}); err == nil {
+		t.Fatal("257-scalar workload_name must be refused")
+	}
+
+	// GR-07: Unicode U+0130 is not ASCII-folded to 'i' in placeholder check -> malformed
+	_, err = evidence.ValidateHostSourceValue(evidence.HostSourceDMIProductUUID, "not spec\u0130fied", evidence.SourceFileRegular)
+	if code, ok := evidence.RefusalCode(err); !ok || code != evidence.RefusalMalformed {
+		t.Fatalf("U+0130 placeholder: got err=%v, want malformed", err)
 	}
 }

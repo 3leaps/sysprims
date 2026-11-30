@@ -6,15 +6,19 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
 use sysprims_evidence::{
-    build_observation_only_report_envelope, compare_host_identifiers, derive_host_composite,
-    derive_host_declaration, derive_host_source_token, derive_observed_host_source,
-    derive_process_declaration, derive_process_identifier, to_canonical_json_bytes, to_uuid_v8,
-    validate_host_source_value, validate_identifier_report_admission, validate_namespace,
+    build_observation_only_report_envelope, canonical_sha256_value, compare_host_identifiers,
+    derive_host_composite, derive_host_declaration, derive_host_source_token,
+    derive_observed_host_source, derive_process_declaration, derive_process_identifier,
+    necessary_conditions, parse_host_declaration_properties, parse_process_declaration_properties,
+    to_canonical_json_bytes, to_uuid_v8, validate_host_source_value,
+    validate_identifier_report_admission, validate_namespace, validate_report_shape,
     HostCompareCode, HostCompareOutcome, HostComparePolicy, HostCompareSide,
     HostDeclarationProperties, HostScopeDescriptor, HostSource, IdentifierRefusal,
     ProcessDeclarationProperties, ProcessIdentifierInput, ProfileRef, ReportProducer,
-    SourceFileKind, HOST_DECLARATION_PROFILE_ID, HOST_IDENTIFIER_PROFILE_ID,
-    PROCESS_DECLARATION_PROFILE_ID, PROCESS_IDENTIFIER_PROFILE_ID, START_IDENTITY_PROFILE_REVISION,
+    SourceFileKind, SourceValidationRefusal, HOST_DECLARATION_DERIVATION_ID,
+    HOST_DECLARATION_PROFILE_ID, HOST_DECLARATION_PROFILE_REVISION, HOST_IDENTIFIER_PROFILE_ID,
+    HOST_IDENTIFIER_PROFILE_REVISION, PROCESS_DECLARATION_PROFILE_ID,
+    PROCESS_IDENTIFIER_PROFILE_ID, START_IDENTITY_PROFILE_REVISION,
 };
 
 fn corpus_root() -> PathBuf {
@@ -313,38 +317,204 @@ fn negative_controls_and_boundaries() {
     assert_eq!(v.outcome, HostCompareOutcome::Insufficient);
     assert_eq!(v.code, HostCompareCode::SourceUnavailable);
 
-    // Report admission refuses smuggled evaluator, non-empty assessments, and method confusion.
+    // Report admission enforces report.schema.json, necessary_conditions, pinned revision,
+    // payload schema, descriptor/digest/identifier binding, and observation-only invariants.
+    let mut comp_map = BTreeMap::new();
+    comp_map.insert(HostSource::MachineId, sentinel.to_string());
+    let comp = derive_host_composite("example.test/hosts", "linux", &comp_map).unwrap();
+    let host_payload = json!({
+        "profile": {
+            "id": HOST_IDENTIFIER_PROFILE_ID,
+            "revision": HOST_IDENTIFIER_PROFILE_REVISION,
+        },
+        "observed_at": "2026-11-30T12:00:00Z",
+        "namespace": "example.test/hosts",
+        "platform_family": "linux",
+        "host_subject_kind": "os-installation",
+        "sources": [{
+            "source": "machine-id",
+            "tier": "base",
+            "status": "observed",
+            "identifier_ref": "id-src"
+        }],
+        "composite": {
+            "status": "observed",
+            "identifier_ref": "id-comp",
+            "sources": ["machine-id"]
+        },
+        "continuity": {
+            "boot_id": {
+                "status": "observed",
+                "value": "550e8400-e29b-41d4-a716-446655440000"
+            }
+        },
+        "collector": {
+            "name": "sysprims",
+            "version": "0.5.2"
+        }
+    });
+    let host_payload_digest = canonical_sha256_value(&host_payload).unwrap();
     let mut good = build_observation_only_report_envelope(
         "rep-001",
         "2026-11-30T12:00:00Z",
         &ReportProducer {
             name: "sysprims".to_string(),
-            version: "0.5.2".to_string(),
             revision: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
                 .to_string(),
         },
-        json!({"kind": "os-installation"}),
-        vec![],
+        vec![json!({"id": "subj-host", "kind": "os-installation"})],
+        vec![
+            json!({
+                "id": "id-src",
+                "subject_ref": "subj-host",
+                "namespace": obs.namespace,
+                "value": obs.value,
+                "derivation": {"id": obs.derivation.id, "revision": obs.derivation.revision},
+                "stability": obs.stability,
+                "clone_behavior": obs.clone_behavior,
+            }),
+            json!({
+                "id": "id-comp",
+                "subject_ref": "subj-host",
+                "namespace": comp.namespace,
+                "value": comp.value,
+                "derivation": {"id": comp.derivation.id, "revision": comp.derivation.revision},
+                "stability": comp.stability,
+                "clone_behavior": comp.clone_behavior,
+            }),
+        ],
         vec![json!({
             "id": "ev-1",
+            "subject_ref": "subj-host",
             "method": "os-observation",
-            "format_profile": {"id": HOST_IDENTIFIER_PROFILE_ID, "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"}
+            "source": "linux-host-observer",
+            "collector": "sysprims",
+            "collected_at": "2026-11-30T12:00:00Z",
+            "format_profile": {
+                "id": HOST_IDENTIFIER_PROFILE_ID,
+                "revision": HOST_IDENTIFIER_PROFILE_REVISION
+            },
+            "digest": host_payload_digest,
         })],
     );
-    validate_identifier_report_admission(&good, HOST_IDENTIFIER_PROFILE_ID).unwrap();
+    validate_report_shape(&good).unwrap();
+    necessary_conditions(&good, None).unwrap();
+    validate_identifier_report_admission(&good, &host_payload, HOST_IDENTIFIER_PROFILE_ID).unwrap();
     assert!(!to_canonical_json_bytes(&good).unwrap().is_empty());
 
-    // Method confusion: host-identifier report presented as host-declaration (and reverse)
+    // Method confusion: host-identifier report presented as declaration or process
     assert_eq!(
-        validate_identifier_report_admission(&good, HOST_DECLARATION_PROFILE_ID).unwrap_err(),
+        validate_identifier_report_admission(&good, &host_payload, HOST_DECLARATION_PROFILE_ID)
+            .unwrap_err(),
         IdentifierRefusal::MethodMismatch
     );
     assert_eq!(
-        validate_identifier_report_admission(&good, PROCESS_IDENTIFIER_PROFILE_ID).unwrap_err(),
+        validate_identifier_report_admission(&good, &host_payload, PROCESS_IDENTIFIER_PROFILE_ID)
+            .unwrap_err(),
         IdentifierRefusal::MethodMismatch
     );
     assert_eq!(
-        validate_identifier_report_admission(&good, PROCESS_DECLARATION_PROFILE_ID).unwrap_err(),
+        validate_identifier_report_admission(&good, &host_payload, PROCESS_DECLARATION_PROFILE_ID)
+            .unwrap_err(),
+        IdentifierRefusal::MethodMismatch
+    );
+
+    // Payload-type confusion (GR-01): declaration payload labeled with host-identifier descriptor
+    let decl_props = HostDeclarationProperties {
+        platform: "linux".to_string(),
+        host_name: "node-1".to_string(),
+        account_or_project: None,
+        region: None,
+        labels: None,
+    };
+    let (decl_id, _) = derive_host_declaration("example.test/hosts", &decl_props).unwrap();
+    let decl_payload = json!({
+        "profile": {
+            "id": HOST_DECLARATION_PROFILE_ID,
+            "revision": HOST_DECLARATION_PROFILE_REVISION,
+        },
+        "declared_at": "2026-11-30T12:00:00Z",
+        "namespace": "example.test/hosts",
+        "identifier_ref": "id-decl",
+        "derivation": {
+            "id": HOST_DECLARATION_DERIVATION_ID,
+            "revision": HOST_DECLARATION_PROFILE_REVISION,
+        },
+        "declared_properties": {
+            "platform": "linux",
+            "host_name": "node-1"
+        },
+        "collector": {
+            "name": "ops",
+            "version": "1.0.0",
+            "role": "operator-side"
+        },
+        "subject_note": "operator entry"
+    });
+    let decl_digest = canonical_sha256_value(&decl_payload).unwrap();
+    let spoofed_report = build_observation_only_report_envelope(
+        "rep-spoof",
+        "2026-11-30T12:00:00Z",
+        &ReportProducer {
+            name: "sysprims".to_string(),
+            revision: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                .to_string(),
+        },
+        vec![json!({"id": "subj-host", "kind": "os-installation"})],
+        vec![json!({
+            "id": "id-decl",
+            "subject_ref": "subj-host",
+            "namespace": decl_id.namespace,
+            "value": decl_id.value,
+            "derivation": {"id": decl_id.derivation.id, "revision": decl_id.derivation.revision},
+            "stability": decl_id.stability,
+            "clone_behavior": decl_id.clone_behavior,
+        })],
+        vec![json!({
+            "id": "ev-1",
+            "subject_ref": "subj-host",
+            "method": "os-observation",
+            "source": "linux-host-observer",
+            "collector": "sysprims",
+            "collected_at": "2026-11-30T12:00:00Z",
+            "format_profile": {
+                "id": HOST_IDENTIFIER_PROFILE_ID,
+                "revision": HOST_IDENTIFIER_PROFILE_REVISION
+            },
+            "digest": decl_digest,
+        })],
+    );
+    assert!(validate_identifier_report_admission(
+        &spoofed_report,
+        &decl_payload,
+        HOST_IDENTIFIER_PROFILE_ID
+    )
+    .is_err());
+
+    // Digest mismatch rejected
+    let mut bad_digest_payload = host_payload.clone();
+    bad_digest_payload["observed_at"] = json!("2026-11-30T12:00:01Z");
+    assert_eq!(
+        validate_identifier_report_admission(
+            &good,
+            &bad_digest_payload,
+            HOST_IDENTIFIER_PROFILE_ID
+        )
+        .unwrap_err(),
+        IdentifierRefusal::DigestMismatch
+    );
+
+    // Wrong pinned revision rejected
+    let mut wrong_rev_report = good.clone();
+    wrong_rev_report["evidence"][0]["format_profile"]["revision"] =
+        json!("sha256:0000000000000000000000000000000000000000000000000000000000000000");
+    assert_eq!(
+        validate_identifier_report_admission(
+            &wrong_rev_report,
+            &host_payload,
+            HOST_IDENTIFIER_PROFILE_ID
+        )
+        .unwrap_err(),
         IdentifierRefusal::MethodMismatch
     );
 
@@ -353,7 +523,8 @@ fn negative_controls_and_boundaries() {
         .unwrap()
         .insert("evaluator".to_string(), json!({"name": "rogue"}));
     assert_eq!(
-        validate_identifier_report_admission(&good, HOST_IDENTIFIER_PROFILE_ID).unwrap_err(),
+        validate_identifier_report_admission(&good, &host_payload, HOST_IDENTIFIER_PROFILE_ID)
+            .unwrap_err(),
         IdentifierRefusal::ObservationOnlyViolation
     );
     good.as_object_mut().unwrap().remove("evaluator");
@@ -363,7 +534,174 @@ fn negative_controls_and_boundaries() {
         .unwrap()
         .insert("assessments".to_string(), json!([{"claim": "declared"}]));
     assert_eq!(
-        validate_identifier_report_admission(&good, HOST_IDENTIFIER_PROFILE_ID).unwrap_err(),
+        validate_identifier_report_admission(&good, &host_payload, HOST_IDENTIFIER_PROFILE_ID)
+            .unwrap_err(),
         IdentifierRefusal::ObservationOnlyViolation
+    );
+}
+
+#[test]
+fn review_regressions_gr02_through_gr07() {
+    // GR-02: comparator rejects non-os-observation methods and unrelated format_profiles
+    let sentinel = "0123456789abcdef0123456789abcdef";
+    let obs =
+        derive_observed_host_source("example.test/hosts", HostSource::MachineId, sentinel).unwrap();
+    let base_side = HostCompareSide {
+        method: "os-observation".to_string(),
+        format_profile: Some(HOST_IDENTIFIER_PROFILE_ID.to_string()),
+        namespace: "example.test/hosts".to_string(),
+        derivation_id: obs.derivation.id.clone(),
+        derivation_revision: obs.derivation.revision.clone(),
+        value: Some(obs.value.clone()),
+        sources: vec!["machine-id".to_string()],
+        stability: "installation".to_string(),
+        clone_behavior: "copyable".to_string(),
+        boot_id: None,
+        status: "observed".to_string(),
+    };
+    let policy = HostComparePolicy {
+        allowed_clone_behaviors: Some(vec!["copyable".to_string()]),
+        require_established_stability: Some(true),
+    };
+    for bad_method in ["authority-statement", "", "enrollment"] {
+        let mut bad = base_side.clone();
+        bad.method = bad_method.to_string();
+        let v = compare_host_identifiers(&base_side, &bad, &policy);
+        assert_eq!(v.outcome, HostCompareOutcome::Insufficient);
+        assert_eq!(v.code, HostCompareCode::MethodNotComparable);
+    }
+    let mut bad_prof = base_side.clone();
+    bad_prof.format_profile = Some("urn:example:other-profile:v0".to_string());
+    let v = compare_host_identifiers(&base_side, &bad_prof, &policy);
+    assert_eq!(v.outcome, HostCompareOutcome::Insufficient);
+    assert_eq!(v.code, HostCompareCode::MethodNotComparable);
+
+    // GR-03: empty labels map vs absent labels map produce distinct JCS bytes and digests
+    let props_absent = HostDeclarationProperties {
+        platform: "linux".to_string(),
+        host_name: "node-1".to_string(),
+        account_or_project: None,
+        region: None,
+        labels: None,
+    };
+    let props_empty_labels = HostDeclarationProperties {
+        platform: "linux".to_string(),
+        host_name: "node-1".to_string(),
+        account_or_project: None,
+        region: None,
+        labels: Some(BTreeMap::new()),
+    };
+    let (id_absent, jcs_absent) =
+        derive_host_declaration("example.test/hosts", &props_absent).unwrap();
+    let (id_empty, jcs_empty) =
+        derive_host_declaration("example.test/hosts", &props_empty_labels).unwrap();
+    assert_ne!(jcs_absent, jcs_empty);
+    assert_ne!(id_absent.value, id_empty.value);
+    assert!(std::str::from_utf8(&jcs_empty)
+        .unwrap()
+        .contains("\"labels\":{}"));
+
+    // GR-04: composite derivation validates source values rather than trusting map presence
+    for unusable in [
+        "",
+        "00000000000000000000000000000000",
+        "ffffffffffffffffffffffffffffffff",
+        "uninitialized",
+    ] {
+        let mut m = BTreeMap::new();
+        m.insert(HostSource::MachineId, unusable.to_string());
+        assert_eq!(
+            derive_host_composite("example.test/hosts", "linux", &m).unwrap_err(),
+            IdentifierRefusal::BaseTierSourceUnavailable
+        );
+    }
+    let mut mac_bad = BTreeMap::new();
+    mac_bad.insert(
+        HostSource::IoPlatformUuid,
+        "To Be Filled By O.E.M.".to_string(),
+    );
+    assert_eq!(
+        derive_host_composite("example.test/hosts", "macos", &mac_bad).unwrap_err(),
+        IdentifierRefusal::BaseTierSourceUnavailable
+    );
+
+    // GR-05: closed declaration decoding rejects unknown keys, explicit nulls, and >256 scalars
+    assert_eq!(
+        parse_host_declaration_properties(
+            br#"{"platform":"linux","host_name":"n1","extra":"bad"}"#
+        )
+        .unwrap_err(),
+        IdentifierRefusal::InvalidDeclaredProperty
+    );
+    assert_eq!(
+        parse_host_declaration_properties(
+            br#"{"platform":"linux","host_name":"n1","region":null}"#
+        )
+        .unwrap_err(),
+        IdentifierRefusal::InvalidDeclaredProperty
+    );
+    assert_eq!(
+        parse_host_declaration_properties(
+            br#"{"platform":"linux","host_name":"n1","labels":null}"#
+        )
+        .unwrap_err(),
+        IdentifierRefusal::InvalidDeclaredProperty
+    );
+    assert_eq!(
+        parse_process_declaration_properties(
+            br#"{"workload_name":"w","incarnation_ref":"i","unknown":1}"#
+        )
+        .unwrap_err(),
+        IdentifierRefusal::InvalidDeclaredProperty
+    );
+    assert_eq!(
+        parse_process_declaration_properties(
+            br#"{"workload_name":"w","incarnation_ref":"i","started_at":null}"#
+        )
+        .unwrap_err(),
+        IdentifierRefusal::InvalidDeclaredProperty
+    );
+    let ok_256 = "a".repeat(256);
+    let bad_257 = "a".repeat(257);
+    let ok_host = HostDeclarationProperties {
+        platform: "linux".to_string(),
+        host_name: ok_256.clone(),
+        account_or_project: None,
+        region: None,
+        labels: None,
+    };
+    assert!(derive_host_declaration("example.test/hosts", &ok_host).is_ok());
+    let bad_host = HostDeclarationProperties {
+        platform: "linux".to_string(),
+        host_name: bad_257.clone(),
+        account_or_project: None,
+        region: None,
+        labels: None,
+    };
+    assert_eq!(
+        derive_host_declaration("example.test/hosts", &bad_host).unwrap_err(),
+        IdentifierRefusal::InvalidDeclaredProperty
+    );
+    let bad_proc = ProcessDeclarationProperties {
+        workload_name: bad_257,
+        incarnation_ref: "inc-1".to_string(),
+        host_identifier_ref: None,
+        started_at: None,
+        labels: None,
+    };
+    assert_eq!(
+        derive_process_declaration("example.test/procs", &bad_proc).unwrap_err(),
+        IdentifierRefusal::InvalidDeclaredProperty
+    );
+
+    // GR-07: Unicode U+0130 is not ASCII-folded to 'i' in placeholder check -> malformed
+    assert_eq!(
+        validate_host_source_value(
+            HostSource::DmiProductUuid,
+            "not spec\u{0130}fied",
+            SourceFileKind::Regular
+        )
+        .unwrap_err(),
+        SourceValidationRefusal::Malformed
     );
 }

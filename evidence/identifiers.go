@@ -5,6 +5,7 @@ package evidence
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -37,8 +38,9 @@ const (
 	WindowsFiletimeProfileID     = "urn:3leaps:identity-evidence:start-identity:windows-filetime:v0"
 	StartIdentityProfileRevision = "sha256:8a4347fcec0ad51874f28c6c1dfc6ca0888e9ccf2e25f239ba46b9be9d3749cb"
 
-	MaxNamespaceScalars  = 512
-	MaxDeclarationLabels = 32
+	MaxNamespaceScalars      = 512
+	MaxDeclarationLabels     = 32
+	MaxDeclaredStringScalars = 256
 )
 
 var (
@@ -191,6 +193,9 @@ const (
 	RefusalInvalidPID                       = "invalid-pid"
 	RefusalMethodMismatch                   = "method-mismatch"
 	RefusalObservationOnlyViolation         = "observation-only-violation"
+	RefusalInvalidPayload                   = "invalid-payload"
+	RefusalDigestMismatch                   = "digest-mismatch"
+	RefusalIdentifierBindingMismatch        = "identifier-binding-mismatch"
 	RefusalCanonicalizationFailed           = "canonicalization-failed"
 )
 
@@ -303,21 +308,157 @@ func (d DeclaredProcessIdentifier) MarshalCanonicalJSON() ([]byte, error) {
 }
 
 // HostDeclarationProperties holds closed declared_properties for host-declaration:v0.
+// Optional fields use pointers so explicit empty values (including labels:{})
+// remain distinct from absence during RFC 8785 JCS canonicalization and validation.
 type HostDeclarationProperties struct {
-	Platform         string            `json:"platform"`
-	HostName         string            `json:"host_name"`
-	AccountOrProject string            `json:"account_or_project,omitempty"`
-	Region           string            `json:"region,omitempty"`
-	Labels           map[string]string `json:"labels,omitempty"`
+	Platform         string             `json:"platform"`
+	HostName         string             `json:"host_name"`
+	AccountOrProject *string            `json:"account_or_project,omitempty"`
+	Region           *string            `json:"region,omitempty"`
+	Labels           *map[string]string `json:"labels,omitempty"`
+}
+
+// UnmarshalJSON enforces the closed host-declaration declared_properties schema,
+// rejecting unknown keys, missing required fields, and explicit null members.
+func (p *HostDeclarationProperties) UnmarshalJSON(data []byte) error {
+	raw, err := decodeStrictJSONObject(data)
+	if err != nil {
+		return newRefusal(RefusalInvalidDeclaredProperty)
+	}
+	var out HostDeclarationProperties
+	var hasPlatform, hasHostName bool
+	for k, v := range raw {
+		if isJSONNull(v) {
+			return newRefusal(RefusalInvalidDeclaredProperty)
+		}
+		switch k {
+		case "platform":
+			if err := json.Unmarshal(v, &out.Platform); err != nil {
+				return newRefusal(RefusalInvalidDeclaredProperty)
+			}
+			hasPlatform = true
+		case "host_name":
+			if err := json.Unmarshal(v, &out.HostName); err != nil {
+				return newRefusal(RefusalInvalidDeclaredProperty)
+			}
+			hasHostName = true
+		case "account_or_project":
+			var s string
+			if err := json.Unmarshal(v, &s); err != nil {
+				return newRefusal(RefusalInvalidDeclaredProperty)
+			}
+			out.AccountOrProject = &s
+		case "region":
+			var s string
+			if err := json.Unmarshal(v, &s); err != nil {
+				return newRefusal(RefusalInvalidDeclaredProperty)
+			}
+			out.Region = &s
+		case "labels":
+			m, err := decodeStrictStringMap(v)
+			if err != nil {
+				return newRefusal(RefusalInvalidDeclaredProperty)
+			}
+			out.Labels = &m
+		default:
+			return newRefusal(RefusalInvalidDeclaredProperty)
+		}
+	}
+	if !hasPlatform || !hasHostName {
+		return newRefusal(RefusalInvalidDeclaredProperty)
+	}
+	*p = out
+	return nil
+}
+
+// ParseHostDeclarationProperties strictly decodes and validates closed
+// host-declaration:v0 declared_properties JSON bytes.
+func ParseHostDeclarationProperties(data []byte) (HostDeclarationProperties, error) {
+	var props HostDeclarationProperties
+	if err := json.Unmarshal(data, &props); err != nil {
+		return HostDeclarationProperties{}, newRefusal(RefusalInvalidDeclaredProperty)
+	}
+	if err := validateHostDeclarationProperties(props); err != nil {
+		return HostDeclarationProperties{}, err
+	}
+	return props, nil
 }
 
 // ProcessDeclarationProperties holds closed declared_properties for process-declaration:v0.
+// Optional fields use pointers so explicit empty values (including labels:{})
+// remain distinct from absence during RFC 8785 JCS canonicalization and validation.
 type ProcessDeclarationProperties struct {
-	WorkloadName      string            `json:"workload_name"`
-	IncarnationRef    string            `json:"incarnation_ref"`
-	HostIdentifierRef string            `json:"host_identifier_ref,omitempty"`
-	StartedAt         string            `json:"started_at,omitempty"`
-	Labels            map[string]string `json:"labels,omitempty"`
+	WorkloadName      string             `json:"workload_name"`
+	IncarnationRef    string             `json:"incarnation_ref"`
+	HostIdentifierRef *string            `json:"host_identifier_ref,omitempty"`
+	StartedAt         *string            `json:"started_at,omitempty"`
+	Labels            *map[string]string `json:"labels,omitempty"`
+}
+
+// UnmarshalJSON enforces the closed process-declaration declared_properties schema,
+// rejecting unknown keys, missing required fields, and explicit null members.
+func (p *ProcessDeclarationProperties) UnmarshalJSON(data []byte) error {
+	raw, err := decodeStrictJSONObject(data)
+	if err != nil {
+		return newRefusal(RefusalInvalidDeclaredProperty)
+	}
+	var out ProcessDeclarationProperties
+	var hasWorkload, hasIncarnation bool
+	for k, v := range raw {
+		if isJSONNull(v) {
+			return newRefusal(RefusalInvalidDeclaredProperty)
+		}
+		switch k {
+		case "workload_name":
+			if err := json.Unmarshal(v, &out.WorkloadName); err != nil {
+				return newRefusal(RefusalInvalidDeclaredProperty)
+			}
+			hasWorkload = true
+		case "incarnation_ref":
+			if err := json.Unmarshal(v, &out.IncarnationRef); err != nil {
+				return newRefusal(RefusalInvalidDeclaredProperty)
+			}
+			hasIncarnation = true
+		case "host_identifier_ref":
+			var s string
+			if err := json.Unmarshal(v, &s); err != nil {
+				return newRefusal(RefusalInvalidDeclaredProperty)
+			}
+			out.HostIdentifierRef = &s
+		case "started_at":
+			var s string
+			if err := json.Unmarshal(v, &s); err != nil {
+				return newRefusal(RefusalInvalidDeclaredProperty)
+			}
+			out.StartedAt = &s
+		case "labels":
+			m, err := decodeStrictStringMap(v)
+			if err != nil {
+				return newRefusal(RefusalInvalidDeclaredProperty)
+			}
+			out.Labels = &m
+		default:
+			return newRefusal(RefusalInvalidDeclaredProperty)
+		}
+	}
+	if !hasWorkload || !hasIncarnation {
+		return newRefusal(RefusalInvalidDeclaredProperty)
+	}
+	*p = out
+	return nil
+}
+
+// ParseProcessDeclarationProperties strictly decodes and validates closed
+// process-declaration:v0 declared_properties JSON bytes.
+func ParseProcessDeclarationProperties(data []byte) (ProcessDeclarationProperties, error) {
+	var props ProcessDeclarationProperties
+	if err := json.Unmarshal(data, &props); err != nil {
+		return ProcessDeclarationProperties{}, newRefusal(RefusalInvalidDeclaredProperty)
+	}
+	if err := validateProcessDeclarationProperties(props); err != nil {
+		return ProcessDeclarationProperties{}, err
+	}
+	return props, nil
 }
 
 // ProcessIdentifierInput carries inputs for process-identifier:v0 admission and derivation.
@@ -356,6 +497,7 @@ const (
 	HostCodeIdentifierMismatch         HostCompareCode = "host-identifier-mismatch"
 	HostCodeMissingPolicy              HostCompareCode = "missing-policy"
 	HostCodeDeclarationNotComparable   HostCompareCode = "declaration-not-comparable"
+	HostCodeMethodNotComparable        HostCompareCode = "method-not-comparable"
 	HostCodeNamespaceMismatch          HostCompareCode = "namespace-mismatch"
 	HostCodeCompositeBasisDiffers      HostCompareCode = "composite-basis-differs"
 	HostCodeDerivationRevisionMismatch HostCompareCode = "derivation-revision-mismatch"
@@ -397,10 +539,10 @@ func (v HostCompareVerdict) QualifiedSlug() string {
 	return string(v.Outcome) + ":" + string(v.Code)
 }
 
-// ReportProducer holds producer metadata for observation-only report envelopes.
+// ReportProducer holds producer metadata for observation-only report envelopes
+// (report.schema.json: {name, revision} only).
 type ReportProducer struct {
 	Name     string `json:"name"`
-	Version  string `json:"version"`
 	Revision string `json:"revision"`
 }
 
@@ -443,14 +585,14 @@ func ValidateHostSourceValue(source HostSource, raw string, fileKind SourceFileK
 	if strings.EqualFold(stripped, "uninitialized") {
 		return "", newRefusal(RefusalUninitialized)
 	}
-	trimmedLower := strings.ToLower(strings.TrimSpace(stripped))
+	trimmedLower := asciiToLower(strings.TrimSpace(stripped))
 	if _, ok := knownPlaceholders[trimmedLower]; ok {
 		return "", newRefusal(RefusalKnownPlaceholder)
 	}
 
 	candidate := stripped
 	if source == HostSourceIOPlatformUUID {
-		candidate = strings.ToLower(stripped)
+		candidate = asciiToLower(stripped)
 	}
 
 	var validGrammar bool
@@ -533,11 +675,15 @@ func DeriveHostComposite(namespace, platformFamily string, observedSources map[H
 	}
 	pairs := make([]pair, 0, len(required))
 	for _, src := range required {
-		val, ok := observedSources[src]
+		raw, ok := observedSources[src]
 		if !ok {
 			return ObservedHostIdentifier{}, newRefusal(RefusalBaseTierSourceUnavailable)
 		}
-		pairs = append(pairs, pair{src: src, val: val})
+		canonical, err := ValidateHostSourceValue(src, raw, SourceFileRegular)
+		if err != nil {
+			return ObservedHostIdentifier{}, newRefusal(RefusalBaseTierSourceUnavailable)
+		}
+		pairs = append(pairs, pair{src: src, val: canonical})
 	}
 	sort.Slice(pairs, func(i, j int) bool { return string(pairs[i].src) < string(pairs[j].src) })
 
@@ -603,32 +749,73 @@ func ToUUIDv8(sha256Value string) (string, error) {
 	), nil
 }
 
+func validateHostDeclarationProperties(props HostDeclarationProperties) error {
+	if err := validateDeclaredString(props.Platform); err != nil {
+		return err
+	}
+	if err := validateDeclaredString(props.HostName); err != nil {
+		return err
+	}
+	if props.AccountOrProject != nil {
+		if err := validateDeclaredString(*props.AccountOrProject); err != nil {
+			return err
+		}
+	}
+	if props.Region != nil {
+		if err := validateDeclaredString(*props.Region); err != nil {
+			return err
+		}
+	}
+	if props.Labels != nil {
+		if *props.Labels == nil {
+			return newRefusal(RefusalInvalidDeclaredProperty)
+		}
+		if err := validateDeclaredLabels(*props.Labels); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateProcessDeclarationProperties(props ProcessDeclarationProperties) error {
+	if err := validateDeclaredString(props.WorkloadName); err != nil {
+		return err
+	}
+	if err := validateDeclaredString(props.IncarnationRef); err != nil {
+		return err
+	}
+	if props.HostIdentifierRef != nil {
+		if err := validateDeclaredString(*props.HostIdentifierRef); err != nil {
+			return err
+		}
+	}
+	if props.StartedAt != nil {
+		if err := validateDeclaredString(*props.StartedAt); err != nil {
+			return err
+		}
+		if _, ok := ParseStrictUTCUnix(*props.StartedAt); !ok {
+			return newRefusal(RefusalInvalidDeclaredProperty)
+		}
+	}
+	if props.Labels != nil {
+		if *props.Labels == nil {
+			return newRefusal(RefusalInvalidDeclaredProperty)
+		}
+		if err := validateDeclaredLabels(*props.Labels); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // DeriveHostDeclaration derives a DeclaredHostIdentifier (host-declaration:v0)
 // and returns the identifier plus its RFC 8785 JCS declared_properties bytes.
 func DeriveHostDeclaration(namespace string, props HostDeclarationProperties) (DeclaredHostIdentifier, []byte, error) {
 	if err := ValidateNamespace(namespace); err != nil {
 		return DeclaredHostIdentifier{}, nil, err
 	}
-	if err := validateDeclaredString(props.Platform); err != nil {
+	if err := validateHostDeclarationProperties(props); err != nil {
 		return DeclaredHostIdentifier{}, nil, err
-	}
-	if err := validateDeclaredString(props.HostName); err != nil {
-		return DeclaredHostIdentifier{}, nil, err
-	}
-	if props.AccountOrProject != "" {
-		if err := validateDeclaredString(props.AccountOrProject); err != nil {
-			return DeclaredHostIdentifier{}, nil, err
-		}
-	}
-	if props.Region != "" {
-		if err := validateDeclaredString(props.Region); err != nil {
-			return DeclaredHostIdentifier{}, nil, err
-		}
-	}
-	if props.Labels != nil {
-		if err := validateDeclaredLabels(props.Labels); err != nil {
-			return DeclaredHostIdentifier{}, nil, err
-		}
 	}
 
 	jcsBytes, err := MarshalCanonicalJSON(props)
@@ -657,29 +844,8 @@ func DeriveProcessDeclaration(namespace string, props ProcessDeclarationProperti
 	if err := ValidateNamespace(namespace); err != nil {
 		return DeclaredProcessIdentifier{}, nil, err
 	}
-	if err := validateDeclaredString(props.WorkloadName); err != nil {
+	if err := validateProcessDeclarationProperties(props); err != nil {
 		return DeclaredProcessIdentifier{}, nil, err
-	}
-	if err := validateDeclaredString(props.IncarnationRef); err != nil {
-		return DeclaredProcessIdentifier{}, nil, err
-	}
-	if props.HostIdentifierRef != "" {
-		if err := validateDeclaredString(props.HostIdentifierRef); err != nil {
-			return DeclaredProcessIdentifier{}, nil, err
-		}
-	}
-	if props.StartedAt != "" {
-		if err := validateDeclaredString(props.StartedAt); err != nil {
-			return DeclaredProcessIdentifier{}, nil, err
-		}
-		if _, ok := ParseStrictUTCUnix(props.StartedAt); !ok {
-			return DeclaredProcessIdentifier{}, nil, newRefusal(RefusalInvalidDeclaredProperty)
-		}
-	}
-	if props.Labels != nil {
-		if err := validateDeclaredLabels(props.Labels); err != nil {
-			return DeclaredProcessIdentifier{}, nil, err
-		}
 	}
 
 	jcsBytes, err := MarshalCanonicalJSON(props)
@@ -814,6 +980,9 @@ func CompareHostIdentifiers(baseline, candidate HostCompareSide, policy HostComp
 	if isDeclarationSide(baseline) || isDeclarationSide(candidate) {
 		return HostCompareVerdict{Outcome: HostCompareInsufficient, Code: HostCodeDeclarationNotComparable}
 	}
+	if !isObservedHostSide(baseline) || !isObservedHostSide(candidate) {
+		return HostCompareVerdict{Outcome: HostCompareInsufficient, Code: HostCodeMethodNotComparable}
+	}
 	if baseline.Namespace != candidate.Namespace {
 		return HostCompareVerdict{Outcome: HostCompareInsufficient, Code: HostCodeNamespaceMismatch}
 	}
@@ -844,10 +1013,597 @@ func CompareHostIdentifiers(baseline, candidate HostCompareSide, policy HostComp
 	return HostCompareVerdict{Outcome: HostCompareMatch, Code: HostCodeMatch}
 }
 
-// ValidateIdentifierReportAdmission enforces observation-only and
-// method-separation invariants on a report map for one of the four identifier
-// profiles.
-func ValidateIdentifierReportAdmission(report map[string]any, expectedProfileID string) error {
+var (
+	identFactStatuses = map[string]struct{}{
+		"observed": {}, "not-present": {}, "inaccessible": {},
+		"unsupported": {}, "not-probed": {}, "error": {}, "unknown": {},
+	}
+	identHostSubjectKinds = map[string]struct{}{
+		"physical-device": {}, "os-installation": {}, "virtual-machine": {}, "container": {},
+	}
+	identSourceTiers = map[string]struct{}{
+		"base": {}, "elevated": {}, "weak": {}, "reserved": {},
+	}
+	identStabilities = map[string]struct{}{
+		"unknown": {}, "process": {}, "boot": {}, "installation": {}, "enrollment": {}, "device": {},
+	}
+	identCloneBehaviors = map[string]struct{}{
+		"unknown": {}, "copyable": {}, "regenerated": {}, "device-bound": {},
+	}
+)
+
+func checkClosedMapKeys(obj map[string]any, required, optional []string) bool {
+	allowed := make(map[string]struct{}, len(required)+len(optional))
+	for _, k := range required {
+		if _, ok := obj[k]; !ok {
+			return false
+		}
+		allowed[k] = struct{}{}
+	}
+	for _, k := range optional {
+		allowed[k] = struct{}{}
+	}
+	for k := range obj {
+		if _, ok := allowed[k]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+func checkProfilePinMap(v any, expectedID, expectedRev string) bool {
+	obj, ok := v.(map[string]any)
+	if !ok || len(obj) != 2 {
+		return false
+	}
+	id, ok1 := obj["id"].(string)
+	rev, ok2 := obj["revision"].(string)
+	return ok1 && ok2 && id == expectedID && rev == expectedRev
+}
+
+func checkCollectorObjMap(v any, requireOperatorRole bool) bool {
+	obj, ok := v.(map[string]any)
+	if !ok {
+		return false
+	}
+	req := []string{"name", "version"}
+	if requireOperatorRole {
+		req = []string{"name", "version", "role"}
+	}
+	if !checkClosedMapKeys(obj, req, nil) {
+		return false
+	}
+	name, ok1 := obj["name"].(string)
+	ver, ok2 := obj["version"].(string)
+	if !ok1 || !ok2 {
+		return false
+	}
+	if n := utf8.RuneCountInString(name); n < 1 || n > 128 {
+		return false
+	}
+	if n := utf8.RuneCountInString(ver); n < 1 || n > 128 {
+		return false
+	}
+	if requireOperatorRole {
+		role, ok := obj["role"].(string)
+		if !ok || role != "operator-side" {
+			return false
+		}
+	}
+	return true
+}
+
+func checkBootIDFactMap(v any) bool {
+	obj, ok := v.(map[string]any)
+	if !ok || !checkClosedMapKeys(obj, []string{"status"}, []string{"value", "reason"}) {
+		return false
+	}
+	status, ok := obj["status"].(string)
+	if !ok {
+		return false
+	}
+	if _, ok := identFactStatuses[status]; !ok {
+		return false
+	}
+	if status == "observed" {
+		if _, hasReason := obj["reason"]; hasReason {
+			return false
+		}
+		val, ok := obj["value"].(string)
+		return ok && isCanonicalLowerUUID(val)
+	}
+	if _, hasVal := obj["value"]; hasVal {
+		return false
+	}
+	reason, ok := obj["reason"].(string)
+	return ok && isNonEmpty512(reason)
+}
+
+func checkNamespaceFactMap(v any) bool {
+	obj, ok := v.(map[string]any)
+	if !ok || !checkClosedMapKeys(obj, []string{"status"}, []string{"value", "reason"}) {
+		return false
+	}
+	status, ok := obj["status"].(string)
+	if !ok {
+		return false
+	}
+	if _, ok := identFactStatuses[status]; !ok {
+		return false
+	}
+	if status == "observed" {
+		if _, hasReason := obj["reason"]; hasReason {
+			return false
+		}
+		val, ok := obj["value"].(string)
+		if !ok {
+			return false
+		}
+		scheme, rest, found := strings.Cut(val, ":")
+		if !found || len(scheme) < 2 || len(scheme) > 32 || scheme[0] < 'a' || scheme[0] > 'z' {
+			return false
+		}
+		for i := 1; i < len(scheme); i++ {
+			if !isLowerAlnumOrHyphen(scheme[i]) {
+				return false
+			}
+		}
+		if len(rest) < 1 || len(rest) > 256 {
+			return false
+		}
+		for i := 0; i < len(rest); i++ {
+			if rest[i] < 0x21 || rest[i] > 0x7e {
+				return false
+			}
+		}
+		return true
+	}
+	if _, hasVal := obj["value"]; hasVal {
+		return false
+	}
+	reason, ok := obj["reason"].(string)
+	return ok && isNonEmpty512(reason)
+}
+
+func isLowerAlnumOrHyphen(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'
+}
+
+func isLowerAlnumOrUnderscore(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'
+}
+
+func isValidArchSlug(s string) bool {
+	if len(s) < 2 || len(s) > 32 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if !isLowerAlnumOrUnderscore(s[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// ValidateHostIdentifierPayload validates a host-identifier:v0 evidence payload
+// against its closed schema and pinned revision.
+func ValidateHostIdentifierPayload(payload map[string]any) error {
+	if payload == nil || !checkClosedMapKeys(payload, []string{
+		"profile", "observed_at", "namespace", "platform_family",
+		"host_subject_kind", "sources", "composite", "continuity", "collector",
+	}, nil) {
+		return newRefusal(RefusalInvalidPayload)
+	}
+	if !checkProfilePinMap(payload["profile"], HostIdentifierProfileID, HostIdentifierProfileRevision) {
+		return newRefusal(RefusalMethodMismatch)
+	}
+	obsAt, ok := payload["observed_at"].(string)
+	if !ok {
+		return newRefusal(RefusalInvalidPayload)
+	}
+	if _, ok := ParseStrictUTCUnix(obsAt); !ok {
+		return newRefusal(RefusalInvalidPayload)
+	}
+	ns, ok := payload["namespace"].(string)
+	if !ok {
+		return newRefusal(RefusalInvalidPayload)
+	}
+	if err := ValidateNamespace(ns); err != nil {
+		return err
+	}
+	pf, ok := payload["platform_family"].(string)
+	if !ok || (pf != "linux" && pf != "macos" && pf != "windows") {
+		return newRefusal(RefusalInvalidPayload)
+	}
+	hsk, ok := payload["host_subject_kind"].(string)
+	if !ok {
+		return newRefusal(RefusalInvalidPayload)
+	}
+	if _, ok := identHostSubjectKinds[hsk]; !ok {
+		return newRefusal(RefusalInvalidPayload)
+	}
+	sources, ok := payload["sources"].([]any)
+	if !ok || len(sources) == 0 || len(sources) > 16 {
+		return newRefusal(RefusalInvalidPayload)
+	}
+	for _, item := range sources {
+		sp, ok := item.(map[string]any)
+		if !ok || !checkClosedMapKeys(sp, []string{"source", "tier", "status"}, []string{"identifier_ref", "reason"}) {
+			return newRefusal(RefusalInvalidPayload)
+		}
+		srcStr, ok1 := sp["source"].(string)
+		tierStr, ok2 := sp["tier"].(string)
+		statusStr, ok3 := sp["status"].(string)
+		if !ok1 || !ok2 || !ok3 {
+			return newRefusal(RefusalInvalidPayload)
+		}
+		if _, ok := ParseHostSource(srcStr); !ok {
+			return newRefusal(RefusalInvalidPayload)
+		}
+		if _, ok := identSourceTiers[tierStr]; !ok {
+			return newRefusal(RefusalInvalidPayload)
+		}
+		if _, ok := identFactStatuses[statusStr]; !ok {
+			return newRefusal(RefusalInvalidPayload)
+		}
+		if statusStr == "observed" {
+			if _, hasReason := sp["reason"]; hasReason {
+				return newRefusal(RefusalInvalidPayload)
+			}
+			iref, ok := sp["identifier_ref"].(string)
+			if !ok || !isLocalID(iref) {
+				return newRefusal(RefusalInvalidPayload)
+			}
+		} else {
+			if _, hasRef := sp["identifier_ref"]; hasRef {
+				return newRefusal(RefusalInvalidPayload)
+			}
+			reason, ok := sp["reason"].(string)
+			if !ok || !isNonEmpty512(reason) {
+				return newRefusal(RefusalInvalidPayload)
+			}
+		}
+	}
+	comp, ok := payload["composite"].(map[string]any)
+	if !ok || !checkClosedMapKeys(comp, []string{"status", "sources"}, []string{"identifier_ref", "reason"}) {
+		return newRefusal(RefusalInvalidPayload)
+	}
+	compStatus, ok1 := comp["status"].(string)
+	compSources, ok2 := comp["sources"].([]any)
+	if !ok1 || !ok2 || len(compSources) > 8 {
+		return newRefusal(RefusalInvalidPayload)
+	}
+	if _, ok := identFactStatuses[compStatus]; !ok {
+		return newRefusal(RefusalInvalidPayload)
+	}
+	for _, cs := range compSources {
+		s, ok := cs.(string)
+		if !ok {
+			return newRefusal(RefusalInvalidPayload)
+		}
+		if _, ok := ParseHostSource(s); !ok {
+			return newRefusal(RefusalInvalidPayload)
+		}
+	}
+	if compStatus == "observed" {
+		if len(compSources) == 0 {
+			return newRefusal(RefusalInvalidPayload)
+		}
+		if _, hasReason := comp["reason"]; hasReason {
+			return newRefusal(RefusalInvalidPayload)
+		}
+		iref, ok := comp["identifier_ref"].(string)
+		if !ok || !isLocalID(iref) {
+			return newRefusal(RefusalInvalidPayload)
+		}
+	} else {
+		if _, hasRef := comp["identifier_ref"]; hasRef {
+			return newRefusal(RefusalInvalidPayload)
+		}
+		reason, ok := comp["reason"].(string)
+		if !ok || !isNonEmpty512(reason) {
+			return newRefusal(RefusalInvalidPayload)
+		}
+	}
+	cont, ok := payload["continuity"].(map[string]any)
+	if !ok || !checkClosedMapKeys(cont, []string{"boot_id"}, nil) || !checkBootIDFactMap(cont["boot_id"]) {
+		return newRefusal(RefusalInvalidPayload)
+	}
+	if !checkCollectorObjMap(payload["collector"], false) {
+		return newRefusal(RefusalInvalidPayload)
+	}
+	return nil
+}
+
+// ValidateHostDeclarationPayload validates a host-declaration:v0 evidence payload.
+func ValidateHostDeclarationPayload(payload map[string]any) (HostDeclarationProperties, error) {
+	if payload == nil || !checkClosedMapKeys(payload, []string{
+		"profile", "declared_at", "namespace", "identifier_ref",
+		"derivation", "declared_properties", "collector", "subject_note",
+	}, nil) {
+		return HostDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	if !checkProfilePinMap(payload["profile"], HostDeclarationProfileID, HostDeclarationProfileRevision) {
+		return HostDeclarationProperties{}, newRefusal(RefusalMethodMismatch)
+	}
+	if !checkProfilePinMap(payload["derivation"], HostDeclarationDerivationID, HostDeclarationProfileRevision) {
+		return HostDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	declAt, ok := payload["declared_at"].(string)
+	if !ok {
+		return HostDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	if _, ok := ParseStrictUTCUnix(declAt); !ok {
+		return HostDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	ns, ok := payload["namespace"].(string)
+	if !ok {
+		return HostDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	if err := ValidateNamespace(ns); err != nil {
+		return HostDeclarationProperties{}, err
+	}
+	iref, ok := payload["identifier_ref"].(string)
+	if !ok || !isLocalID(iref) {
+		return HostDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	if !checkCollectorObjMap(payload["collector"], true) {
+		return HostDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	note, ok := payload["subject_note"].(string)
+	if !ok || !isNonEmpty512(note) {
+		return HostDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	rawProps, err := json.Marshal(payload["declared_properties"])
+	if err != nil {
+		return HostDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	return ParseHostDeclarationProperties(rawProps)
+}
+
+// ValidateProcessDeclarationPayload validates a process-declaration:v0 evidence payload.
+func ValidateProcessDeclarationPayload(payload map[string]any) (ProcessDeclarationProperties, error) {
+	if payload == nil || !checkClosedMapKeys(payload, []string{
+		"profile", "declared_at", "namespace", "identifier_ref",
+		"derivation", "declared_properties", "collector", "subject_note",
+	}, nil) {
+		return ProcessDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	if !checkProfilePinMap(payload["profile"], ProcessDeclarationProfileID, ProcessDeclarationProfileRevision) {
+		return ProcessDeclarationProperties{}, newRefusal(RefusalMethodMismatch)
+	}
+	if !checkProfilePinMap(payload["derivation"], ProcessDeclarationDerivationID, ProcessDeclarationProfileRevision) {
+		return ProcessDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	declAt, ok := payload["declared_at"].(string)
+	if !ok {
+		return ProcessDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	if _, ok := ParseStrictUTCUnix(declAt); !ok {
+		return ProcessDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	ns, ok := payload["namespace"].(string)
+	if !ok {
+		return ProcessDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	if err := ValidateNamespace(ns); err != nil {
+		return ProcessDeclarationProperties{}, err
+	}
+	iref, ok := payload["identifier_ref"].(string)
+	if !ok || !isLocalID(iref) {
+		return ProcessDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	if !checkCollectorObjMap(payload["collector"], true) {
+		return ProcessDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	note, ok := payload["subject_note"].(string)
+	if !ok || !isNonEmpty512(note) {
+		return ProcessDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	rawProps, err := json.Marshal(payload["declared_properties"])
+	if err != nil {
+		return ProcessDeclarationProperties{}, newRefusal(RefusalInvalidPayload)
+	}
+	return ParseProcessDeclarationProperties(rawProps)
+}
+
+// ValidateProcessIdentifierPayload validates a process-identifier:v0 evidence
+// payload against its closed schema, pinned revision, and incarnation semantics.
+func ValidateProcessIdentifierPayload(payload map[string]any) (*ObservedProcessIdentifier, error) {
+	if payload == nil || !checkClosedMapKeys(payload, []string{
+		"profile", "observed_at", "namespace", "host_scope", "observer", "process", "collector",
+	}, []string{"identifier_ref"}) {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+	if !checkProfilePinMap(payload["profile"], ProcessIdentifierProfileID, ProcessIdentifierProfileRevision) {
+		return nil, newRefusal(RefusalMethodMismatch)
+	}
+	obsAt, ok := payload["observed_at"].(string)
+	if !ok {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+	if _, ok := ParseStrictUTCUnix(obsAt); !ok {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+	ns, ok := payload["namespace"].(string)
+	if !ok {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+	if err := ValidateNamespace(ns); err != nil {
+		return nil, err
+	}
+	hasIdentRef := false
+	if rawIR, exists := payload["identifier_ref"]; exists {
+		ir, ok := rawIR.(string)
+		if !ok || !isLocalID(ir) {
+			return nil, newRefusal(RefusalInvalidPayload)
+		}
+		hasIdentRef = true
+	}
+
+	hs, ok := payload["host_scope"].(map[string]any)
+	if !ok || !checkClosedMapKeys(hs, []string{"namespace", "value", "derivation", "stability", "clone_behavior"}, []string{"identifier_ref"}) {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+	if rawIR, exists := hs["identifier_ref"]; exists {
+		ir, ok := rawIR.(string)
+		if !ok || !isLocalID(ir) {
+			return nil, newRefusal(RefusalInvalidPayload)
+		}
+	}
+	hsNS, ok1 := hs["namespace"].(string)
+	hsVal, ok2 := hs["value"].(string)
+	hsDeriv, ok3 := hs["derivation"].(map[string]any)
+	hsStab, ok4 := hs["stability"].(string)
+	hsClone, ok5 := hs["clone_behavior"].(string)
+	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !isNonEmpty512(hsNS) || !isNonEmpty512(hsVal) || len(hsDeriv) != 2 {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+	hsDerivID, dOk1 := hsDeriv["id"].(string)
+	hsDerivRev, dOk2 := hsDeriv["revision"].(string)
+	if !dOk1 || !dOk2 || !isNonEmpty512(hsDerivID) || !isSHA256Digest(hsDerivRev) {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+	if _, ok := identStabilities[hsStab]; !ok {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+	if _, ok := identCloneBehaviors[hsClone]; !ok {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+
+	obs, ok := payload["observer"].(map[string]any)
+	if !ok || !checkClosedMapKeys(obs, []string{"platform_family", "architecture", "time_namespace"}, nil) {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+	platform, ok1 := obs["platform_family"].(string)
+	arch, ok2 := obs["architecture"].(string)
+	if !ok1 || !ok2 || (platform != "linux" && platform != "macos" && platform != "windows") || !isValidArchSlug(arch) {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+	if !checkNamespaceFactMap(obs["time_namespace"]) {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+
+	procObj, ok := payload["process"].(map[string]any)
+	if !ok || !checkClosedMapKeys(procObj, []string{
+		"subject_ref", "boot_id", "pid_numbering_namespace", "pid", "start_identity",
+	}, nil) {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+	subjRef, ok := procObj["subject_ref"].(string)
+	if !ok || !isLocalID(subjRef) {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+	if !checkBootIDFactMap(procObj["boot_id"]) || !checkNamespaceFactMap(procObj["pid_numbering_namespace"]) {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+	pidStr, ok := procObj["pid"].(string)
+	if !ok || !isValidPIDString(pidStr) {
+		return nil, newRefusal(RefusalInvalidPID)
+	}
+
+	si, ok := procObj["start_identity"].(map[string]any)
+	if !ok || !checkClosedMapKeys(si, []string{"status", "profile"}, []string{"value", "reason"}) {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+	siStatus, ok1 := si["status"].(string)
+	siProf, ok2 := si["profile"].(map[string]any)
+	if !ok1 || !ok2 || len(siProf) != 2 {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+	if _, ok := identFactStatuses[siStatus]; !ok {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+	siProfID, pOk1 := siProf["id"].(string)
+	siProfRev, pOk2 := siProf["revision"].(string)
+	if !pOk1 || !pOk2 || !isNonEmpty512(siProfID) || !isSHA256Digest(siProfRev) {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+	if siStatus == "observed" {
+		if _, hasReason := si["reason"]; hasReason {
+			return nil, newRefusal(RefusalInvalidPayload)
+		}
+		siVal, ok := si["value"].(string)
+		if !ok || utf8.RuneCountInString(siVal) < 1 || utf8.RuneCountInString(siVal) > 256 {
+			return nil, newRefusal(RefusalInvalidPayload)
+		}
+	} else {
+		if _, hasVal := si["value"]; hasVal {
+			return nil, newRefusal(RefusalInvalidPayload)
+		}
+		reason, ok := si["reason"].(string)
+		if !ok || !isNonEmpty512(reason) {
+			return nil, newRefusal(RefusalInvalidPayload)
+		}
+	}
+	if !checkCollectorObjMap(payload["collector"], false) {
+		return nil, newRefusal(RefusalInvalidPayload)
+	}
+
+	if !hasIdentRef {
+		return nil, nil
+	}
+
+	bootObj, _ := procObj["boot_id"].(map[string]any)
+	bootStatus, _ := bootObj["status"].(string)
+	bootVal, _ := bootObj["value"].(string)
+	pidNSObj, _ := procObj["pid_numbering_namespace"].(map[string]any)
+	pidNSStatus, _ := pidNSObj["status"].(string)
+	pidNSVal, _ := pidNSObj["value"].(string)
+	timeNSObj, _ := obs["time_namespace"].(map[string]any)
+	timeNSStatus, _ := timeNSObj["status"].(string)
+	timeNSVal, _ := timeNSObj["value"].(string)
+
+	var rawStartTicks string
+	if siStatus == "observed" {
+		siVal, _ := si["value"].(string)
+		if platform == "linux" {
+			prefix := timeNSVal + ":"
+			if timeNSVal != "" && strings.HasPrefix(siVal, prefix) {
+				rawStartTicks = siVal[len(prefix):]
+			} else if isValidU64Decimal(siVal) {
+				return nil, newRefusal(RefusalUnprojectedTimeNamespace)
+			} else {
+				return nil, newRefusal(RefusalClockDomainMismatch)
+			}
+		} else {
+			rawStartTicks = siVal
+		}
+	}
+
+	derived, err := DeriveProcessIdentifier(ProcessIdentifierInput{
+		PlatformFamily: platform,
+		Namespace:      ns,
+		DerivationID:   ProcessIdentifierDerivationID,
+		HostScope: HostScopeDescriptor{
+			Namespace:     hsNS,
+			Value:         hsVal,
+			Derivation:    ProfileRef{ID: hsDerivID, Revision: hsDerivRev},
+			Stability:     hsStab,
+			CloneBehavior: hsClone,
+		},
+		BootIDStatus:               bootStatus,
+		BootID:                     bootVal,
+		PIDNumberingNamespaceState: pidNSStatus,
+		PIDNumberingNamespace:      pidNSVal,
+		PID:                        pidStr,
+		ObserverTimeNSStatus:       timeNSStatus,
+		ObserverTimeNSValue:        timeNSVal,
+		StartIdentityStatus:        siStatus,
+		StartIdentityProfile:       ProfileRef{ID: siProfID, Revision: siProfRev},
+		RawStartTicks:              rawStartTicks,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &derived, nil
+}
+
+// ValidateIdentifierReportAdmission enforces observation-only, report shape,
+// necessary conditions, pinned profile revision, payload schema, descriptor/digest
+// binding, identifier binding, and semantic admission for one of the four
+// identifier profiles.
+func ValidateIdentifierReportAdmission(report, payload map[string]any, expectedProfileID string) error {
 	if report == nil {
 		return newRefusal(RefusalObservationOnlyViolation)
 	}
@@ -858,43 +1614,237 @@ func ValidateIdentifierReportAdmission(report map[string]any, expectedProfileID 
 	if !ok || len(assessments) != 0 {
 		return newRefusal(RefusalObservationOnlyViolation)
 	}
-	var expectedMethod string
+	var expectedMethod, expectedRev string
 	switch expectedProfileID {
-	case HostIdentifierProfileID, ProcessIdentifierProfileID:
+	case HostIdentifierProfileID:
 		expectedMethod = "os-observation"
-	case HostDeclarationProfileID, ProcessDeclarationProfileID:
+		expectedRev = HostIdentifierProfileRevision
+	case ProcessIdentifierProfileID:
+		expectedMethod = "os-observation"
+		expectedRev = ProcessIdentifierProfileRevision
+	case HostDeclarationProfileID:
 		expectedMethod = "declaration"
+		expectedRev = HostDeclarationProfileRevision
+	case ProcessDeclarationProfileID:
+		expectedMethod = "declaration"
+		expectedRev = ProcessDeclarationProfileRevision
 	default:
 		return newRefusal(RefusalMethodMismatch)
+	}
+
+	if err := ValidateReportShape(report); err != nil {
+		return newRefusal(RefusalInvalidPayload)
+	}
+	if err := NecessaryConditions(report, nil); err != nil {
+		return newRefusal(RefusalInvalidPayload)
+	}
+
+	payloadDigest, err := CanonicalSHA256Value(payload)
+	if err != nil {
+		return newRefusal(RefusalCanonicalizationFailed)
 	}
 	evList, ok := report["evidence"].([]any)
 	if !ok || len(evList) == 0 {
 		return newRefusal(RefusalMethodMismatch)
 	}
+	matchedDigest := 0
 	for _, item := range evList {
 		rec, ok := item.(map[string]any)
 		if !ok {
 			return newRefusal(RefusalMethodMismatch)
 		}
 		method, _ := rec["method"].(string)
-		fp, _ := rec["format_profile"].(map[string]any)
-		fpID, _ := fp["id"].(string)
-		if method != expectedMethod || fpID != expectedProfileID {
+		if method != expectedMethod || !checkProfilePinMap(rec["format_profile"], expectedProfileID, expectedRev) {
 			return newRefusal(RefusalMethodMismatch)
+		}
+		recDigest, _ := rec["digest"].(string)
+		if recDigest != payloadDigest {
+			return newRefusal(RefusalDigestMismatch)
+		}
+		matchedDigest++
+	}
+	if matchedDigest != 1 {
+		return newRefusal(RefusalDigestMismatch)
+	}
+
+	var expectedProcIdent *ObservedProcessIdentifier
+	switch expectedProfileID {
+	case HostIdentifierProfileID:
+		if err := ValidateHostIdentifierPayload(payload); err != nil {
+			return err
+		}
+		if err := verifyHostIdentifierBindings(report, payload); err != nil {
+			return err
+		}
+	case HostDeclarationProfileID:
+		props, err := ValidateHostDeclarationPayload(payload)
+		if err != nil {
+			return err
+		}
+		ns, _ := payload["namespace"].(string)
+		derived, _, err := DeriveHostDeclaration(ns, props)
+		if err != nil {
+			return err
+		}
+		if err := verifyDeclaredIdentifierBinding(report, payload, derived.Value, derived.Derivation); err != nil {
+			return err
+		}
+	case ProcessIdentifierProfileID:
+		var err error
+		expectedProcIdent, err = ValidateProcessIdentifierPayload(payload)
+		if err != nil {
+			return err
+		}
+		if err := verifyProcessIdentifierBindings(report, payload, expectedProcIdent); err != nil {
+			return err
+		}
+	case ProcessDeclarationProfileID:
+		props, err := ValidateProcessDeclarationPayload(payload)
+		if err != nil {
+			return err
+		}
+		ns, _ := payload["namespace"].(string)
+		derived, _, err := DeriveProcessDeclaration(ns, props)
+		if err != nil {
+			return err
+		}
+		if err := verifyDeclaredIdentifierBinding(report, payload, derived.Value, derived.Derivation); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func findReportIdentifier(report map[string]any, id string) map[string]any {
+	arr, ok := report["identifiers"].([]any)
+	if !ok {
+		return nil
+	}
+	for _, item := range arr {
+		m, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		if s, _ := m["id"].(string); s == id {
+			return m
+		}
+	}
+	return nil
+}
+
+func verifyDeclaredIdentifierBinding(report, payload map[string]any, expectedVal string, expectedDeriv ProfileRef) error {
+	iref, _ := payload["identifier_ref"].(string)
+	ident := findReportIdentifier(report, iref)
+	if ident == nil {
+		return newRefusal(RefusalIdentifierBindingMismatch)
+	}
+	ns, _ := payload["namespace"].(string)
+	idNS, _ := ident["namespace"].(string)
+	idVal, _ := ident["value"].(string)
+	if idNS != ns || idVal != expectedVal || !checkProfilePinMap(ident["derivation"], expectedDeriv.ID, expectedDeriv.Revision) {
+		return newRefusal(RefusalIdentifierBindingMismatch)
+	}
+	return nil
+}
+
+func verifyHostIdentifierBindings(report, payload map[string]any) error {
+	ns, _ := payload["namespace"].(string)
+	if sources, ok := payload["sources"].([]any); ok {
+		for _, item := range sources {
+			sp, _ := item.(map[string]any)
+			if status, _ := sp["status"].(string); status == "observed" {
+				iref, _ := sp["identifier_ref"].(string)
+				ident := findReportIdentifier(report, iref)
+				if ident == nil {
+					return newRefusal(RefusalIdentifierBindingMismatch)
+				}
+				idNS, _ := ident["namespace"].(string)
+				idVal, _ := ident["value"].(string)
+				if idNS != ns || !isSHA256Digest(idVal) {
+					return newRefusal(RefusalIdentifierBindingMismatch)
+				}
+			}
+		}
+	}
+	comp, _ := payload["composite"].(map[string]any)
+	if status, _ := comp["status"].(string); status == "observed" {
+		iref, _ := comp["identifier_ref"].(string)
+		ident := findReportIdentifier(report, iref)
+		if ident == nil {
+			return newRefusal(RefusalIdentifierBindingMismatch)
+		}
+		idNS, _ := ident["namespace"].(string)
+		idVal, _ := ident["value"].(string)
+		if idNS != ns || !isSHA256Digest(idVal) || !checkProfilePinMap(ident["derivation"], HostCompositeDerivationID, HostIdentifierProfileRevision) {
+			return newRefusal(RefusalIdentifierBindingMismatch)
+		}
+	}
+	return nil
+}
+
+func verifyProcessIdentifierBindings(report, payload map[string]any, expected *ObservedProcessIdentifier) error {
+	subjects := map[string]map[string]any{}
+	if arr, ok := report["subjects"].([]any); ok {
+		for _, item := range arr {
+			if m, ok := item.(map[string]any); ok {
+				if id, ok := m["id"].(string); ok {
+					subjects[id] = m
+				}
+			}
+		}
+	}
+	procObj, _ := payload["process"].(map[string]any)
+	procSubj, _ := procObj["subject_ref"].(string)
+	if sm, ok := subjects[procSubj]; !ok || sm["kind"] != "process" {
+		return newRefusal(RefusalIdentifierBindingMismatch)
+	}
+	hs, _ := payload["host_scope"].(map[string]any)
+	if hsRef, ok := hs["identifier_ref"].(string); ok && hsRef != "" {
+		hsIdent := findReportIdentifier(report, hsRef)
+		if hsIdent == nil {
+			return newRefusal(RefusalIdentifierBindingMismatch)
+		}
+		sr, _ := hsIdent["subject_ref"].(string)
+		sm := subjects[sr]
+		kind, _ := sm["kind"].(string)
+		if _, ok := identHostSubjectKinds[kind]; !ok {
+			return newRefusal(RefusalIdentifierBindingMismatch)
+		}
+		for _, k := range []string{"namespace", "value", "derivation", "stability", "clone_behavior"} {
+			if !JSONEqual(hsIdent[k], hs[k]) {
+				return newRefusal(RefusalIdentifierBindingMismatch)
+			}
+		}
+	}
+	if iref, ok := payload["identifier_ref"].(string); ok && expected != nil {
+		ident := findReportIdentifier(report, iref)
+		if ident == nil {
+			return newRefusal(RefusalIdentifierBindingMismatch)
+		}
+		if ident["namespace"] != expected.Namespace ||
+			ident["value"] != expected.Value ||
+			!checkProfilePinMap(ident["derivation"], expected.Derivation.ID, expected.Derivation.Revision) ||
+			ident["stability"] != "process" ||
+			ident["subject_ref"] != procSubj {
+			return newRefusal(RefusalIdentifierBindingMismatch)
 		}
 	}
 	return nil
 }
 
 // BuildObservationOnlyReportEnvelope builds an observation-only
-// identity-evidence/v0 report map (assessments: [], no evaluator).
+// identity-evidence/v0 report map conforming to report.schema.json
+// (always assessments: [], no evaluator).
 func BuildObservationOnlyReportEnvelope(
-	reportID, producedAt string,
+	reportID, createdAt string,
 	producer ReportProducer,
-	subject map[string]any,
+	subjects []any,
 	identifiers []any,
 	evidenceRecords []any,
 ) map[string]any {
+	if subjects == nil {
+		subjects = []any{}
+	}
 	if identifiers == nil {
 		identifiers = []any{}
 	}
@@ -902,18 +1852,21 @@ func BuildObservationOnlyReportEnvelope(
 		evidenceRecords = []any{}
 	}
 	return map[string]any{
-		"contract":    IdentityEvidenceContract,
-		"report_id":   reportID,
-		"produced_at": producedAt,
+		"contract":   IdentityEvidenceContract,
+		"report_id":  reportID,
+		"created_at": createdAt,
 		"producer": map[string]any{
 			"name":     producer.Name,
-			"version":  producer.Version,
 			"revision": producer.Revision,
 		},
-		"subject":     subject,
-		"identifiers": identifiers,
-		"evidence":    evidenceRecords,
-		"assessments": []any{},
+		"subjects":      subjects,
+		"identifiers":   identifiers,
+		"evidence":      evidenceRecords,
+		"assessments":   []any{},
+		"capabilities":  []any{},
+		"keys":          []any{},
+		"claims":        []any{},
+		"input_reports": []any{},
 	}
 }
 
@@ -1025,10 +1978,55 @@ func hexNibble(b byte) (byte, bool) {
 }
 
 func validateDeclaredString(s string) error {
-	if s == "" || !utf8.ValidString(s) || strings.ContainsRune(s, 0) || strings.TrimSpace(s) != s {
+	if s == "" || !utf8.ValidString(s) || utf8.RuneCountInString(s) > MaxDeclaredStringScalars || strings.ContainsRune(s, 0) || strings.TrimSpace(s) != s {
 		return newRefusal(RefusalInvalidDeclaredProperty)
 	}
 	return nil
+}
+
+func asciiToLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
+}
+
+func isJSONNull(raw json.RawMessage) bool {
+	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
+}
+
+func decodeStrictJSONObject(data []byte) (map[string]json.RawMessage, error) {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || trimmed[0] != '{' {
+		return nil, newRefusal(RefusalInvalidDeclaredProperty)
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &m); err != nil || m == nil {
+		return nil, newRefusal(RefusalInvalidDeclaredProperty)
+	}
+	return m, nil
+}
+
+func decodeStrictStringMap(raw json.RawMessage) (map[string]string, error) {
+	obj, err := decodeStrictJSONObject(raw)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(obj))
+	for k, v := range obj {
+		if isJSONNull(v) {
+			return nil, newRefusal(RefusalInvalidDeclaredProperty)
+		}
+		var s string
+		if err := json.Unmarshal(v, &s); err != nil {
+			return nil, newRefusal(RefusalInvalidDeclaredProperty)
+		}
+		out[k] = s
+	}
+	return out, nil
 }
 
 func validateDeclaredLabels(labels map[string]string) error {
@@ -1110,6 +2108,16 @@ func isDeclarationSide(side HostCompareSide) bool {
 		return true
 	}
 	return side.FormatProfile == HostDeclarationProfileID || side.FormatProfile == ProcessDeclarationProfileID
+}
+
+func isObservedHostSide(side HostCompareSide) bool {
+	if side.Method != "os-observation" {
+		return false
+	}
+	if side.FormatProfile != "" && side.FormatProfile != HostIdentifierProfileID {
+		return false
+	}
+	return true
 }
 
 func equalSortedStrings(a, b []string) bool {
