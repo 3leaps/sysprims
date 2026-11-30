@@ -965,16 +965,13 @@ pub fn derive_process_identifier(
     if input.derivation_id != PROCESS_IDENTIFIER_DERIVATION_ID {
         return Err(IdentifierRefusal::InvalidDerivationId);
     }
-    if !is_established_stability(&input.host_scope.stability)
-        || input.host_scope.derivation.id == HOST_DECLARATION_DERIVATION_ID
-        || input.host_scope.derivation.id == PROCESS_DECLARATION_DERIVATION_ID
-    {
-        return Err(IdentifierRefusal::UnestablishedHostScope);
-    }
     match input.platform_family.as_str() {
         "windows" => return Err(IdentifierRefusal::WindowsCollectorNotQualified),
         "linux" | "macos" => {}
         _ => return Err(IdentifierRefusal::UnsupportedPlatform),
+    }
+    if !is_valid_process_host_scope(&input.platform_family, &input.host_scope) {
+        return Err(IdentifierRefusal::UnestablishedHostScope);
     }
 
     if input.boot_id_status != "observed" {
@@ -1440,6 +1437,7 @@ pub fn validate_host_identifier_payload(payload: &Value) -> Result<(), Identifie
     }
     let mut seen_sources = std::collections::BTreeSet::new();
     let mut observed_sources = std::collections::BTreeSet::new();
+    let mut source_statuses: BTreeMap<HostSource, &str> = BTreeMap::new();
     for sp in sources {
         let sp_obj = sp.as_object().ok_or(IdentifierRefusal::InvalidPayload)?;
         if !check_closed_keys(
@@ -1471,9 +1469,16 @@ pub fn validate_host_identifier_payload(payload: &Value) -> Result<(), Identifie
         if !FACT_STATUSES.contains(&status) {
             return Err(IdentifierRefusal::InvalidPayload);
         }
-        if status == "observed" {
-            if platform == "windows"
-                || sp_obj.get("reason").is_some()
+        if platform == "windows" {
+            if status != "unsupported"
+                || sp_obj.get("identifier_ref").is_some()
+                || sp_obj.get("reason").and_then(Value::as_str)
+                    != Some("windows-collector-not-qualified")
+            {
+                return Err(IdentifierRefusal::InvalidPayload);
+            }
+        } else if status == "observed" {
+            if sp_obj.get("reason").is_some()
                 || !sp_obj
                     .get("identifier_ref")
                     .and_then(Value::as_str)
@@ -1490,6 +1495,7 @@ pub fn validate_host_identifier_payload(payload: &Value) -> Result<(), Identifie
         {
             return Err(IdentifierRefusal::InvalidPayload);
         }
+        source_statuses.insert(src, status);
     }
 
     let comp = obj
@@ -1523,9 +1529,16 @@ pub fn validate_host_identifier_payload(payload: &Value) -> Result<(), Identifie
         "macos" => &[HostSource::IoPlatformUuid],
         _ => &[],
     };
-    if comp_status == "observed" {
-        if expected_basis.is_empty()
-            || comp_sources.as_slice() != expected_basis
+    if platform == "windows" {
+        if comp_status != "unsupported"
+            || !comp_sources.is_empty()
+            || comp.get("identifier_ref").is_some()
+            || comp.get("reason").and_then(Value::as_str) != Some("windows-collector-not-qualified")
+        {
+            return Err(IdentifierRefusal::InvalidPayload);
+        }
+    } else if comp_status == "observed" {
+        if comp_sources.as_slice() != expected_basis
             || !comp_sources.iter().all(|s| observed_sources.contains(s))
             || comp.get("reason").is_some()
             || !comp
@@ -1535,14 +1548,20 @@ pub fn validate_host_identifier_payload(payload: &Value) -> Result<(), Identifie
         {
             return Err(IdentifierRefusal::InvalidPayload);
         }
-    } else if !comp_sources.iter().all(|s| expected_basis.contains(s))
-        || comp.get("identifier_ref").is_some()
-        || !comp
-            .get("reason")
-            .and_then(Value::as_str)
-            .is_some_and(is_nonempty_512)
-    {
-        return Err(IdentifierRefusal::InvalidPayload);
+    } else {
+        let blocking_status = expected_basis
+            .first()
+            .and_then(|s| source_statuses.get(s).copied());
+        if comp_sources.as_slice() != expected_basis
+            || blocking_status != Some(comp_status)
+            || comp.get("identifier_ref").is_some()
+            || !comp
+                .get("reason")
+                .and_then(Value::as_str)
+                .is_some_and(is_nonempty_512)
+        {
+            return Err(IdentifierRefusal::InvalidPayload);
+        }
     }
 
     let cont = obj
@@ -2123,6 +2142,72 @@ pub fn validate_identifier_report_admission(
     Ok(())
 }
 
+fn is_valid_process_host_scope(platform: &str, hs: &HostScopeDescriptor) -> bool {
+    if validate_namespace(&hs.namespace).is_err()
+        || !is_nonempty_512(&hs.value)
+        || hs.value.contains('\0')
+        || !is_nonempty_512(&hs.derivation.id)
+        || hs.derivation.id.contains('\0')
+        || !is_sha256_digest(&hs.derivation.revision)
+        || !is_established_stability(&hs.stability)
+        || !CLONE_BEHAVIORS.contains(&hs.clone_behavior.as_str())
+    {
+        return false;
+    }
+    if hs.derivation.id == HOST_DECLARATION_DERIVATION_ID
+        || hs.derivation.id == PROCESS_DECLARATION_DERIVATION_ID
+    {
+        return false;
+    }
+    if hs.derivation.id == HOST_COMPOSITE_DERIVATION_ID {
+        return matches!(platform, "linux" | "macos")
+            && matches!(
+                (hs.stability.as_str(), hs.clone_behavior.as_str()),
+                ("installation", "copyable") | ("device", "device-bound")
+            );
+    }
+    for src in [
+        HostSource::MachineId,
+        HostSource::DmiProductUuid,
+        HostSource::IoPlatformUuid,
+        HostSource::ContainerId,
+        HostSource::SmbiosUuid,
+        HostSource::MachineGuid,
+    ] {
+        if hs.derivation.id == src.derivation_id() {
+            if matches!(
+                src,
+                HostSource::ContainerId | HostSource::SmbiosUuid | HostSource::MachineGuid
+            ) || !source_allowed_on_platform(platform, src)
+            {
+                return false;
+            }
+            return hs.stability == src.stability() && hs.clone_behavior == src.clone_behavior();
+        }
+    }
+    true
+}
+
+fn other_evidence_identifier_refs<'a>(
+    report: &'a Value,
+    current_ev: &Map<String, Value>,
+) -> std::collections::BTreeSet<&'a str> {
+    let cur_id = current_ev.get("id").and_then(Value::as_str);
+    let mut refs = std::collections::BTreeSet::new();
+    if let Some(arr) = report.get("evidence").and_then(Value::as_array) {
+        for item in arr {
+            if let Some(m) = item.as_object() {
+                if m.get("id").and_then(Value::as_str) != cur_id {
+                    if let Some(ir) = m.get("identifier_ref").and_then(Value::as_str) {
+                        refs.insert(ir);
+                    }
+                }
+            }
+        }
+    }
+    refs
+}
+
 fn source_allowed_on_platform(platform: &str, src: HostSource) -> bool {
     match platform {
         "linux" => matches!(
@@ -2333,22 +2418,25 @@ fn verify_host_identifier_bindings(
         }
     }
 
-    // Reconcile report.identifiers for ev_subj: no unbacked host-source or
-    // host-composite identifier may be claimed for this subject.
+    // Reconcile report.identifiers for (ev_subj, payload.namespace): no unbacked
+    // host-source or host-composite identifier may be claimed for this subject
+    // and namespace (skipping identifiers explicitly referenced by other evidence).
+    let other_refs = other_evidence_identifier_refs(report, ev);
     if let Some(idents) = report.get("identifiers").and_then(Value::as_array) {
         for item in idents {
             if let Some(m) = item.as_object() {
+                let id = m.get("id").and_then(Value::as_str).unwrap_or("");
                 if m.get("subject_ref").and_then(Value::as_str) == Some(ev_subj)
+                    && m.get("namespace") == ns
+                    && !other_refs.contains(id)
                     && m.get("derivation")
                         .and_then(Value::as_object)
                         .and_then(|d| d.get("id"))
                         .and_then(Value::as_str)
                         .is_some_and(is_host_identifier_derivation)
+                    && !validated_refs.contains(id)
                 {
-                    let id = m.get("id").and_then(Value::as_str).unwrap_or("");
-                    if !validated_refs.contains(id) {
-                        return Err(IdentifierRefusal::IdentifierBindingMismatch);
-                    }
+                    return Err(IdentifierRefusal::IdentifierBindingMismatch);
                 }
             }
         }
@@ -2414,7 +2502,9 @@ fn verify_process_identifier_bindings(
         }
     }
 
-    if let (Some(iref), Some(expected)) = (
+    let other_refs = other_evidence_identifier_refs(report, ev);
+    let proc_ns = payload.get("namespace");
+    let claimed_ref = if let (Some(iref), Some(expected)) = (
         payload.get("identifier_ref").and_then(Value::as_str),
         expected_proc_ident,
     ) {
@@ -2438,23 +2528,32 @@ fn verify_process_identifier_bindings(
         {
             return Err(IdentifierRefusal::IdentifierBindingMismatch);
         }
+        Some(iref)
     } else {
-        // Probe-only path: refuse if descriptor or report.identifiers claims a process identifier.
+        // Probe-only path: refuse if descriptor claims a process identifier.
         if ev.get("identifier_ref").is_some() {
             return Err(IdentifierRefusal::IdentifierBindingMismatch);
         }
-        if let Some(idents) = report.get("identifiers").and_then(Value::as_array) {
-            for item in idents {
-                if let Some(m) = item.as_object() {
-                    if m.get("subject_ref").and_then(Value::as_str) == Some(proc_subj)
-                        && m.get("derivation")
-                            .and_then(Value::as_object)
-                            .and_then(|d| d.get("id"))
-                            .and_then(Value::as_str)
-                            == Some(PROCESS_IDENTIFIER_DERIVATION_ID)
-                    {
-                        return Err(IdentifierRefusal::IdentifierBindingMismatch);
-                    }
+        None
+    };
+
+    // Reconcile all process-incarnation identifiers for (proc_subj, payload.namespace):
+    // every such identifier (not claimed by another evidence descriptor) must match claimed_ref.
+    if let Some(idents) = report.get("identifiers").and_then(Value::as_array) {
+        for item in idents {
+            if let Some(m) = item.as_object() {
+                let id = m.get("id").and_then(Value::as_str).unwrap_or("");
+                if m.get("subject_ref").and_then(Value::as_str) == Some(proc_subj)
+                    && m.get("namespace") == proc_ns
+                    && !other_refs.contains(id)
+                    && m.get("derivation")
+                        .and_then(Value::as_object)
+                        .and_then(|d| d.get("id"))
+                        .and_then(Value::as_str)
+                        == Some(PROCESS_IDENTIFIER_DERIVATION_ID)
+                    && claimed_ref != Some(id)
+                {
+                    return Err(IdentifierRefusal::IdentifierBindingMismatch);
                 }
             }
         }

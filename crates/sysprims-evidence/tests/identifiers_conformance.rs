@@ -945,9 +945,33 @@ fn review_round2_examples_and_strict_binding() {
     }]);
     absent_host["composite"] = json!({
         "status": "inaccessible",
-        "sources": [],
+        "sources": ["machine-id"],
         "reason": "base-tier-source-unavailable"
     });
+    // Empty composite.sources or mismatched blocking status on Linux absence path refused (GR-20)
+    let mut bad_absent_empty = absent_host.clone();
+    bad_absent_empty["composite"]["sources"] = json!([]);
+    assert_eq!(
+        validate_host_identifier_payload(&bad_absent_empty).unwrap_err(),
+        IdentifierRefusal::InvalidPayload
+    );
+    let mut bad_absent_status = absent_host.clone();
+    bad_absent_status["composite"]["status"] = json!("not-present");
+    assert_eq!(
+        validate_host_identifier_payload(&bad_absent_status).unwrap_err(),
+        IdentifierRefusal::InvalidPayload
+    );
+
+    // Weak container-id host recipe relabeled as device/device-bound refused (GR-19)
+    let mut weak_relabeled = bad_proc_input.clone();
+    weak_relabeled.host_scope.derivation = ProfileRef::new(
+        HostSource::ContainerId.derivation_id(),
+        HOST_IDENTIFIER_PROFILE_REVISION,
+    );
+    assert_eq!(
+        derive_process_identifier(&weak_relabeled).unwrap_err(),
+        IdentifierRefusal::UnestablishedHostScope
+    );
     let absent_digest = canonical_sha256_value(&absent_host).unwrap();
     let smuggled_host_report = build_observation_only_report_envelope(
         "rep-absent-host",

@@ -885,17 +885,15 @@ func DeriveProcessIdentifier(input ProcessIdentifierInput) (ObservedProcessIdent
 	if input.DerivationID != ProcessIdentifierDerivationID {
 		return ObservedProcessIdentifier{}, newRefusal(RefusalInvalidDerivationID)
 	}
-	if !IsEstablishedStability(input.HostScope.Stability) ||
-		input.HostScope.Derivation.ID == HostDeclarationDerivationID ||
-		input.HostScope.Derivation.ID == ProcessDeclarationDerivationID {
-		return ObservedProcessIdentifier{}, newRefusal(RefusalUnestablishedHostScope)
-	}
 	switch input.PlatformFamily {
 	case "windows":
 		return ObservedProcessIdentifier{}, newRefusal(RefusalWindowsCollectorNotQualified)
 	case "linux", "macos":
 	default:
 		return ObservedProcessIdentifier{}, newRefusal(RefusalUnsupportedPlatform)
+	}
+	if !isValidProcessHostScope(input.PlatformFamily, input.HostScope) {
+		return ObservedProcessIdentifier{}, newRefusal(RefusalUnestablishedHostScope)
 	}
 	if input.BootIDStatus != "observed" || !isCanonicalLowerUUID(input.BootID) {
 		return ObservedProcessIdentifier{}, newRefusal(RefusalMissingBootID)
@@ -1238,6 +1236,7 @@ func ValidateHostIdentifierPayload(payload map[string]any) error {
 	}
 	seenSources := make(map[HostSource]struct{}, len(sources))
 	observedSources := make(map[HostSource]struct{}, len(sources))
+	sourceStatuses := make(map[HostSource]string, len(sources))
 	for _, item := range sources {
 		sp, ok := item.(map[string]any)
 		if !ok || !checkClosedMapKeys(sp, []string{"source", "tier", "status"}, []string{"identifier_ref", "reason"}) {
@@ -1263,10 +1262,17 @@ func ValidateHostIdentifierPayload(payload map[string]any) error {
 		if _, ok := identFactStatuses[statusStr]; !ok {
 			return newRefusal(RefusalInvalidPayload)
 		}
-		if statusStr == "observed" {
-			if pf == "windows" {
+		if pf == "windows" {
+			if statusStr != "unsupported" {
 				return newRefusal(RefusalInvalidPayload)
 			}
+			if _, hasRef := sp["identifier_ref"]; hasRef {
+				return newRefusal(RefusalInvalidPayload)
+			}
+			if reason, _ := sp["reason"].(string); reason != "windows-collector-not-qualified" {
+				return newRefusal(RefusalInvalidPayload)
+			}
+		} else if statusStr == "observed" {
 			if _, hasReason := sp["reason"]; hasReason {
 				return newRefusal(RefusalInvalidPayload)
 			}
@@ -1284,6 +1290,7 @@ func ValidateHostIdentifierPayload(payload map[string]any) error {
 				return newRefusal(RefusalInvalidPayload)
 			}
 		}
+		sourceStatuses[src] = statusStr
 	}
 	comp, ok := payload["composite"].(map[string]any)
 	if !ok || !checkClosedMapKeys(comp, []string{"status", "sources"}, []string{"identifier_ref", "reason"}) {
@@ -1316,8 +1323,18 @@ func ValidateHostIdentifierPayload(payload map[string]any) error {
 	case "macos":
 		expectedBasis = []HostSource{HostSourceIOPlatformUUID}
 	}
-	if compStatus == "observed" {
-		if len(expectedBasis) == 0 || len(compSources) != len(expectedBasis) {
+	if pf == "windows" {
+		if compStatus != "unsupported" || len(compSources) != 0 {
+			return newRefusal(RefusalInvalidPayload)
+		}
+		if _, hasRef := comp["identifier_ref"]; hasRef {
+			return newRefusal(RefusalInvalidPayload)
+		}
+		if reason, _ := comp["reason"].(string); reason != "windows-collector-not-qualified" {
+			return newRefusal(RefusalInvalidPayload)
+		}
+	} else if compStatus == "observed" {
+		if len(compSources) != len(expectedBasis) {
 			return newRefusal(RefusalInvalidPayload)
 		}
 		for i, src := range expectedBasis {
@@ -1336,17 +1353,16 @@ func ValidateHostIdentifierPayload(payload map[string]any) error {
 			return newRefusal(RefusalInvalidPayload)
 		}
 	} else {
-		for _, src := range compSources {
-			allowed := false
-			for _, b := range expectedBasis {
-				if src == b {
-					allowed = true
-					break
-				}
-			}
-			if !allowed {
+		if len(compSources) != len(expectedBasis) {
+			return newRefusal(RefusalInvalidPayload)
+		}
+		for i, src := range expectedBasis {
+			if compSources[i] != src {
 				return newRefusal(RefusalInvalidPayload)
 			}
+		}
+		if len(expectedBasis) > 0 && sourceStatuses[expectedBasis[0]] != compStatus {
+			return newRefusal(RefusalInvalidPayload)
 		}
 		if _, hasRef := comp["identifier_ref"]; hasRef {
 			return newRefusal(RefusalInvalidPayload)
@@ -1775,6 +1791,62 @@ func ValidateIdentifierReportAdmission(report, payload map[string]any, expectedP
 	return nil
 }
 
+func isValidProcessHostScope(platform string, hs HostScopeDescriptor) bool {
+	if err := ValidateNamespace(hs.Namespace); err != nil {
+		return false
+	}
+	if !isNonEmpty512(hs.Value) || strings.ContainsRune(hs.Value, 0) ||
+		!isNonEmpty512(hs.Derivation.ID) || strings.ContainsRune(hs.Derivation.ID, 0) ||
+		!isSHA256Digest(hs.Derivation.Revision) ||
+		!IsEstablishedStability(hs.Stability) {
+		return false
+	}
+	if _, ok := identCloneBehaviors[hs.CloneBehavior]; !ok {
+		return false
+	}
+	if hs.Derivation.ID == HostDeclarationDerivationID || hs.Derivation.ID == ProcessDeclarationDerivationID {
+		return false
+	}
+	if hs.Derivation.ID == HostCompositeDerivationID {
+		if platform != "linux" && platform != "macos" {
+			return false
+		}
+		return (hs.Stability == "installation" && hs.CloneBehavior == "copyable") ||
+			(hs.Stability == "device" && hs.CloneBehavior == "device-bound")
+	}
+	for _, src := range []HostSource{
+		HostSourceMachineID, HostSourceDMIProductUUID, HostSourceIOPlatformUUID,
+		HostSourceContainerID, HostSourceSMBIOSUUID, HostSourceMachineGUID,
+	} {
+		if hs.Derivation.ID == src.DerivationID() {
+			if src == HostSourceContainerID || src == HostSourceSMBIOSUUID || src == HostSourceMachineGUID || !sourceAllowedOnPlatform(platform, src) {
+				return false
+			}
+			return hs.Stability == src.Stability() && hs.CloneBehavior == src.CloneBehavior()
+		}
+	}
+	return true
+}
+
+func otherEvidenceIdentifierRefs(report, currentEv map[string]any) map[string]struct{} {
+	curID, _ := currentEv["id"].(string)
+	refs := map[string]struct{}{}
+	if arr, ok := report["evidence"].([]any); ok {
+		for _, item := range arr {
+			m, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			if id, _ := m["id"].(string); id != curID {
+				if ir, ok := m["identifier_ref"].(string); ok && ir != "" {
+					refs[ir] = struct{}{}
+				}
+			}
+		}
+	}
+	return refs
+}
+
 func sourceAllowedOnPlatform(platform string, src HostSource) bool {
 	switch platform {
 	case "linux":
@@ -1958,16 +2030,20 @@ func verifyHostIdentifierBindings(report, ev, payload map[string]any) error {
 		}
 	}
 
+	otherRefs := otherEvidenceIdentifierRefs(report, ev)
 	if arr, ok := report["identifiers"].([]any); ok {
 		for _, item := range arr {
 			m, ok := item.(map[string]any)
-			if !ok || m["subject_ref"] != evSubj {
+			if !ok || m["subject_ref"] != evSubj || m["namespace"] != ns {
+				continue
+			}
+			id, _ := m["id"].(string)
+			if _, claimedByOther := otherRefs[id]; claimedByOther {
 				continue
 			}
 			d, _ := m["derivation"].(map[string]any)
 			dID, _ := d["id"].(string)
 			if isHostIdentifierDerivation(dID) {
-				id, _ := m["id"].(string)
 				if _, ok := validatedRefs[id]; !ok {
 					return newRefusal(RefusalIdentifierBindingMismatch)
 				}
@@ -2017,6 +2093,9 @@ func verifyProcessIdentifierBindings(report, ev, payload map[string]any, expecte
 			}
 		}
 	}
+	otherRefs := otherEvidenceIdentifierRefs(report, ev)
+	procNS, _ := payload["namespace"].(string)
+	var claimedRef string
 	if iref, ok := payload["identifier_ref"].(string); ok && expected != nil {
 		if evIRef, has := ev["identifier_ref"].(string); has && evIRef != iref {
 			return newRefusal(RefusalIdentifierBindingMismatch)
@@ -2033,21 +2112,27 @@ func verifyProcessIdentifierBindings(report, ev, payload map[string]any, expecte
 			ident["subject_ref"] != procSubj {
 			return newRefusal(RefusalIdentifierBindingMismatch)
 		}
+		claimedRef = iref
 	} else {
-		// Probe-only path: refuse if descriptor or report.identifiers claims a process identifier.
+		// Probe-only path: refuse if descriptor claims a process identifier.
 		if _, hasIRef := ev["identifier_ref"]; hasIRef {
 			return newRefusal(RefusalIdentifierBindingMismatch)
 		}
-		if arr, ok := report["identifiers"].([]any); ok {
-			for _, item := range arr {
-				m, ok := item.(map[string]any)
-				if !ok {
-					continue
-				}
-				d, _ := m["derivation"].(map[string]any)
-				if m["subject_ref"] == procSubj && d["id"] == ProcessIdentifierDerivationID {
-					return newRefusal(RefusalIdentifierBindingMismatch)
-				}
+	}
+
+	if arr, ok := report["identifiers"].([]any); ok {
+		for _, item := range arr {
+			m, ok := item.(map[string]any)
+			if !ok || m["subject_ref"] != procSubj || m["namespace"] != procNS {
+				continue
+			}
+			id, _ := m["id"].(string)
+			if _, claimedByOther := otherRefs[id]; claimedByOther {
+				continue
+			}
+			d, _ := m["derivation"].(map[string]any)
+			if d["id"] == ProcessIdentifierDerivationID && id != claimedRef {
+				return newRefusal(RefusalIdentifierBindingMismatch)
 			}
 		}
 	}
