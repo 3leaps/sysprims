@@ -2,12 +2,13 @@
 # SPDX-License-Identifier: MIT OR Apache-2.0
 """Read one version's entry from a sparse registry index.
 
-Usage: release-index-entry.py [--allow-http] [--max-bytes N] [--max-line-bytes N] [--timeout SEC] INDEX_URL CRATE VERSION
+Usage: release-index-entry.py [--allow-http] [--distinguish-transient] [--max-bytes N] [--max-line-bytes N] [--timeout SEC] INDEX_URL CRATE VERSION
 INDEX_URL is a sparse index base such as https://index.crates.io/. Prints the
 cksum of the version's last index line (the one Cargo uses) and exits 0 when
 that line is not yanked; exits 1 when it is absent; exits 3 when that line is
-yanked; exits 2 on any other failure. Reads the index only: no
-crate is downloaded and nothing is authenticated.
+yanked; exits 4 on transient transport/timeout/5xx errors when
+--distinguish-transient is given; exits 2 on any other failure. Reads the index
+only: no crate is downloaded and nothing is authenticated.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ import http.client
 import json
 import re
 import socket
+import ssl
 import sys
 import threading
 import time
@@ -33,6 +35,10 @@ MAX_REDIRECTS = 5
 
 
 class IndexFetchError(Exception):
+    pass
+
+
+class TransientIndexFetchError(IndexFetchError):
     pass
 
 
@@ -76,20 +82,18 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         self._redirects += 1
         if self._redirects > MAX_REDIRECTS:
-            raise urllib.error.URLError("too many sparse-index redirects")
+            raise IndexFetchError("too many sparse-index redirects")
         src_scheme = urllib.parse.urlsplit(req.full_url).scheme
         resolved = urllib.parse.urljoin(req.full_url, newurl)
         dst = urllib.parse.urlsplit(resolved)
         if dst.scheme not in ("https", "http"):
-            raise urllib.error.URLError(
-                f"unsupported redirect URL scheme: {dst.scheme!r}"
-            )
+            raise IndexFetchError(f"unsupported redirect URL scheme: {dst.scheme!r}")
         if src_scheme == "https" and dst.scheme != "https":
-            raise urllib.error.URLError("refusing HTTPS-to-HTTP sparse-index redirect")
+            raise IndexFetchError("refusing HTTPS-to-HTTP sparse-index redirect")
         if dst.scheme == "http" and not self._allow_http:
-            raise urllib.error.URLError("refusing plain HTTP sparse-index redirect")
+            raise IndexFetchError("refusing plain HTTP sparse-index redirect")
         if dst.username is not None or dst.password is not None:
-            raise urllib.error.URLError("redirect URL must not include credentials")
+            raise IndexFetchError("redirect URL must not include credentials")
         return super().redirect_request(req, fp, code, msg, headers, resolved)
 
 
@@ -196,8 +200,9 @@ def read_bounded_lines(
     return lines
 
 
-def parse_args(argv: list[str]) -> tuple[bool, int, int, float, str, str, str]:
+def parse_args(argv: list[str]) -> tuple[bool, bool, int, int, float, str, str, str]:
     allow_http = False
+    distinguish_transient = False
     max_bytes = DEFAULT_MAX_BYTES
     max_line_bytes = DEFAULT_MAX_LINE_BYTES
     timeout_sec = DEFAULT_TIMEOUT_SEC
@@ -206,6 +211,9 @@ def parse_args(argv: list[str]) -> tuple[bool, int, int, float, str, str, str]:
         flag = argv[idx]
         if flag == "--allow-http":
             allow_http = True
+            idx += 1
+        elif flag == "--distinguish-transient":
+            distinguish_transient = True
             idx += 1
         elif flag == "--max-bytes" and idx + 1 < len(argv):
             max_bytes = int(argv[idx + 1])
@@ -218,17 +226,18 @@ def parse_args(argv: list[str]) -> tuple[bool, int, int, float, str, str, str]:
             idx += 2
         else:
             raise IndexFetchError(
-                "usage: release-index-entry.py [--allow-http] [--max-bytes N] "
-                "[--max-line-bytes N] [--timeout SEC] INDEX_URL CRATE VERSION"
+                "usage: release-index-entry.py [--allow-http] [--distinguish-transient] "
+                "[--max-bytes N] [--max-line-bytes N] [--timeout SEC] INDEX_URL CRATE VERSION"
             )
     rest = argv[idx:]
     if len(rest) != 3 or max_bytes < 1 or max_line_bytes < 1 or timeout_sec <= 0:
         raise IndexFetchError(
-            "usage: release-index-entry.py [--allow-http] [--max-bytes N] "
-            "[--max-line-bytes N] [--timeout SEC] INDEX_URL CRATE VERSION"
+            "usage: release-index-entry.py [--allow-http] [--distinguish-transient] "
+            "[--max-bytes N] [--max-line-bytes N] [--timeout SEC] INDEX_URL CRATE VERSION"
         )
     return (
         allow_http,
+        distinguish_transient,
         max_bytes,
         max_line_bytes,
         timeout_sec,
@@ -272,6 +281,8 @@ def _fetch_index_lines(
         except urllib.error.HTTPError as error:
             if error.code in (404, 410):
                 state["error"] = _AbsentEntry()
+            elif error.code in (408, 429) or 500 <= error.code < 600:
+                state["error"] = TransientIndexFetchError(f"HTTP {error.code}")
             else:
                 state["error"] = IndexFetchError(f"HTTP {error.code}")
         except BaseException as error:  # noqa: BLE001
@@ -306,6 +317,7 @@ def main() -> int:
     try:
         (
             allow_http,
+            distinguish_transient,
             max_bytes,
             max_line_bytes,
             timeout_sec,
@@ -332,14 +344,24 @@ def main() -> int:
         )
     except _AbsentEntry:
         return 1
+    except ssl.SSLError as error:
+        print(f"error: index request failed: {error}", file=sys.stderr)
+        return 2
+    except urllib.error.URLError as error:
+        print(f"error: index request failed: {error}", file=sys.stderr)
+        if isinstance(error.reason, ssl.SSLError):
+            return 2
+        return 4 if distinguish_transient else 2
     except (
-        IndexFetchError,
-        urllib.error.URLError,
-        http.client.HTTPException,
+        TransientIndexFetchError,
+        http.client.RemoteDisconnected,
+        http.client.IncompleteRead,
         TimeoutError,
         OSError,
-        UnicodeDecodeError,
     ) as error:
+        print(f"error: index request failed: {error}", file=sys.stderr)
+        return 4 if distinguish_transient else 2
+    except (IndexFetchError, http.client.HTTPException, UnicodeDecodeError) as error:
         print(f"error: index request failed: {error}", file=sys.stderr)
         return 2
 
@@ -358,6 +380,9 @@ def main() -> int:
             ):
                 raise ValueError("an index line is not a version entry")
             if entry["name"].lower() == crate.lower() and entry["vers"] == version:
+                if entry.get("yanked"):
+                    found = entry
+                    continue
                 if not isinstance(entry.get("cksum"), str):
                     raise ValueError("cksum is not a string")
                 found = entry

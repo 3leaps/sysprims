@@ -177,7 +177,7 @@ package)
 	mkdir -p "$out"
 	python3 "$FAKE_CRATE" "$PWD" "$out/sysprims-core-$(cat VERSION).crate" "$(cat VERSION)" tree
 	;;
-publish) echo "UPLOAD $PWD" >>"$UPLOAD_LOG" ;;
+publish) [[ -z "${UPLOAD_LOG:-}" ]] || echo "UPLOAD $PWD" >>"$UPLOAD_LOG" ;;
 *) exit 1 ;;
 esac
 SH
@@ -659,4 +659,144 @@ sed -i.bak -e 's/^    if status:$/    if False:/' -e 's/^    if attached:$/    i
 	"$variants/unverified-export.py"
 [[ "$(grep -c '^    if False:$' "$variants/unverified-export.py")" == 2 ]]
 expect_fail_with 'uncommitted|dirty' export_and_package tampered "$variants/unverified-export.py"
+
+# Post-upload sparse-index transient errors (e.g. socket timeout / 503) retry
+# with backoff instead of aborting after a successful upload; persistent
+# failures past SYSPRIMS_INDEX_WAIT_TRIES still fail with a resumable hint.
+flaky_token="$fixture_dir/flaky-token"
+printf 'dummy-token\n' >"$flaky_token"
+run_flaky_publish() {
+	local fail_count="$1" wait_tries="$2" mode="${3:-503}"
+	python3 - "$pub" "$bin" "$fixture_dir/fake-crate.py" "$fixture_dir/expected.crate" "$version" "$tag_sum" "$flaky_token" "$fail_count" "$wait_tries" "$mode" <<'PY'
+import fcntl, http.server, json, os, pty, select, subprocess, sys, termios, threading, time
+
+pub, bin_dir, fake_crate, expected_crate, version, tag_sum, token_file, fail_count, wait_tries, mode = sys.argv[1:]
+fail_count = int(fail_count)
+crate_bytes = open(expected_crate, "rb").read()
+state = {"index_calls": 0}
+
+class FlakyHandler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/sy/sp/sysprims-core":
+            state["index_calls"] += 1
+            n = state["index_calls"]
+            if n == 1:
+                self.send_response(404)
+                self.end_headers()
+            elif mode == "malformed-cksum":
+                body = (json.dumps({"name": "sysprims-core", "vers": version, "cksum": 12345}) + "\n").encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            elif n <= 1 + fail_count:
+                self.send_response(503)
+                self.end_headers()
+            else:
+                body = (json.dumps({"name": "sysprims-core", "vers": version, "cksum": tag_sum}) + "\n").encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+        elif self.path == f"/dl/sysprims-core/sysprims-core-{version}.crate":
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Length", str(len(crate_bytes)))
+            self.end_headers()
+            self.wfile.write(crate_bytes)
+        else:
+            self.send_response(404)
+            self.end_headers()
+    def log_message(self, fmt, *args):
+        pass
+
+srv = http.server.HTTPServer(("127.0.0.1", 0), FlakyHandler)
+port = srv.server_address[1]
+
+master, slave = pty.openpty()
+env = os.environ.copy()
+env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+env["FAKE_CRATE"] = fake_crate
+env["UPLOAD_LOG"] = os.path.join(os.path.dirname(token_file), "flaky-uploads")
+env["SYSPRIMS_RELEASE_TAG"] = f"v{version}"
+env["SYSPRIMS_CARGO_TOKEN_FILE"] = token_file
+env["SYSPRIMS_INDEX_WAIT_TRIES"] = wait_tries
+env["SYSPRIMS_INDEX_WAIT_SECONDS"] = "0.05"
+env["SYSPRIMS_INDEX_WAIT_MAX_SECONDS"] = "0.1"
+def attach_tty():
+    os.setsid()
+    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+proc = subprocess.Popen(
+    [
+        "./scripts/release-crates-dry-run.sh",
+        "--publish",
+        "--registry-index", f"sparse+http://127.0.0.1:{port}/",
+        "--registry-dl", f"http://127.0.0.1:{port}/dl",
+    ],
+    cwd=pub,
+    env=env,
+    stdin=slave,
+    stdout=slave,
+    stderr=slave,
+    preexec_fn=attach_tty,
+    close_fds=True,
+)
+os.close(slave)
+# Start the HTTP server thread only after Popen finishes forking.
+t = threading.Thread(target=srv.serve_forever, daemon=True)
+t.start()
+buf = b""
+confirmed = False
+deadline = time.monotonic() + 30.0
+try:
+    while time.monotonic() < deadline:
+        r, _, _ = select.select([master], [], [], 0.2)
+        if r:
+            try:
+                chunk = os.read(master, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            buf += chunk
+            if not confirmed and b"Type the crate name to continue:" in buf:
+                os.write(master, b"sysprims-core\n")
+                confirmed = True
+        elif proc.poll() is not None:
+            break
+    else:
+        proc.kill()
+        raise SystemExit("flaky publish test timed out after 30s")
+    rc = proc.wait(timeout=5)
+finally:
+    if proc.poll() is None:
+        proc.kill()
+        proc.wait(timeout=5)
+    os.close(master)
+    srv.shutdown()
+    srv.server_close()
+    t.join(timeout=5)
+text = buf.decode("utf-8", errors="replace")
+sys.stdout.write(text)
+sys.stdout.write(f"\nINDEX_CALLS={state['index_calls']}\n")
+sys.exit(rc)
+PY
+}
+out="$(run_flaky_publish 2 5)"
+[[ "$out" == *"transient sparse-index error"* && "$out" == *"published and verified"* ]]
+expect_fail_with 'upload already succeeded' run_flaky_publish 5 2
+# Malformed cksum type after upload is a permanent error (rc=2): fails on the
+# first post-upload query (INDEX_CALLS=2: 1 pre-upload 404 + 1 post-upload)
+# without retrying or sleeping.
+mal_out=""
+mal_rc=0
+mal_out="$(run_flaky_publish 5 5 malformed-cksum)" || mal_rc=$?
+[[ "$mal_rc" != 0 ]]
+[[ "$mal_out" == *"permanent error, rc=2"* && "$mal_out" == *"INDEX_CALLS=2"* ]]
+[[ "$mal_out" != *"transient sparse-index error"* ]]
+# Invalid SYSPRIMS_INDEX_WAIT_* settings fail fast before any upload.
+expect_fail_with 'SYSPRIMS_INDEX_WAIT_TRIES must be a positive integer' publish_run SYSPRIMS_INDEX_WAIT_TRIES=0
 echo '[ok] crate plan and publication guard controls passed'

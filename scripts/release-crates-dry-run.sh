@@ -47,6 +47,12 @@ done
 if [[ "$publish" == 1 ]]; then
 	[[ -z "${CARGO_REGISTRY_TOKEN+x}${CARGO_REGISTRIES_CRATES_IO_TOKEN+x}" ]] ||
 		die 'unset CARGO_REGISTRY_TOKEN: the token reaches Cargo only through the release provider'
+	wait_tries="${SYSPRIMS_INDEX_WAIT_TRIES:-60}"
+	wait_base="${SYSPRIMS_INDEX_WAIT_SECONDS:-10}"
+	wait_max="${SYSPRIMS_INDEX_WAIT_MAX_SECONDS:-60}"
+	[[ "$wait_tries" =~ ^[1-9][0-9]*$ ]] || die 'SYSPRIMS_INDEX_WAIT_TRIES must be a positive integer'
+	[[ "$wait_base" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die 'SYSPRIMS_INDEX_WAIT_SECONDS must be a non-negative number'
+	[[ "$wait_max" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die 'SYSPRIMS_INDEX_WAIT_MAX_SECONDS must be a non-negative number'
 fi
 
 # Commands resolve only from absolute directories outside the trusted checkout:
@@ -234,13 +240,53 @@ PY
 			cargo publish --no-verify --locked ${registry_args[@]+"${registry_args[@]}"} -p "$crate")
 		[[ -z "$(git status --porcelain --untracked-files=all)" ]] || die 'packaging changed the release source'
 		echo "[..] waiting for $crate@$version on the crates.io index"
-		for _ in $(seq 1 "${SYSPRIMS_INDEX_WAIT_TRIES:-60}"); do
-			published="$(registry_checksum "$crate")"
-			[[ "$published" != absent ]] && break
-			sleep "${SYSPRIMS_INDEX_WAIT_SECONDS:-10}"
+		published=absent
+		transient_errors=0
+		last_index_rc=1
+		for attempt in $(seq 1 "$wait_tries"); do
+			out=""
+			rc=0
+			out="$("$python_bin" -I "$root/scripts/release-index-entry.py" ${index_args[@]+"${index_args[@]}"} --distinguish-transient "$sparse_index" "$crate" "$version")" || rc=$?
+			last_index_rc="$rc"
+			case "$rc" in
+			0)
+				[[ "$out" =~ ^[0-9a-f]{64}$ ]] || die "malformed sparse-index checksum for $crate@$version"
+				published="$out"
+				break
+				;;
+			1)
+				published=absent
+				transient_errors=0
+				wait_sleep="$wait_base"
+				;;
+			3)
+				die "$crate@$version is yanked on crates.io; stop and investigate"
+				;;
+			4)
+				published=absent
+				transient_errors=$((transient_errors + 1))
+				wait_sleep="$(awk -v b="$wait_base" -v m="$wait_max" -v n="$transient_errors" 'BEGIN {
+					s = b;
+					for (i = 1; i < n; i++) { s = s * 2; if (s >= m) { s = m; break } }
+					if (s > m) s = m;
+					printf "%g\n", s
+				}')"
+				echo "[..] transient sparse-index error for $crate@$version (attempt $attempt/$wait_tries, rc=$rc); retrying in ${wait_sleep}s" >&2
+				;;
+			*)
+				die "cannot query sparse index for $crate@$version (permanent error, rc=$rc)"
+				;;
+			esac
+			if [[ "$attempt" -lt "$wait_tries" ]]; then
+				sleep "$wait_sleep"
+			fi
 		done
-		[[ "$published" != absent ]] ||
+		if [[ "$published" == absent ]]; then
+			if [[ "$last_index_rc" != 1 ]]; then
+				die "cannot query sparse index for $crate@$version after $wait_tries attempts; upload already succeeded — re-run make release-crates-publish to verify and continue"
+			fi
 			die "$crate@$version did not appear on the crates.io index; stop and investigate"
+		fi
 		[[ "$published" == "$expected_sum" ]] ||
 			die "the index checksum for $crate differs from the verified archive"
 		curl "${curl_proto[@]}" --fail --silent --show-error --location --retry 3 \

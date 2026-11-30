@@ -235,12 +235,12 @@ After every release tag is pushed (three when the Go binding is published and
 the recurrence module is present), keep release execution in this order:
 
 1. Verify the tag-triggered release workflow and optional validation workflow.
-2. From this detached tag checkout, fetch the CI payload and build the draft
-   GitHub release with every asset, in order: `make release-download`,
-   `release-stage` (`release-notes`, `release-stage-anchors`, the downloaded
-   payload check and `release-checksums`), `release-sign`,
-   `release-export-keys`, `release-verify`, `release-create-draft`. The
-   release stays a draft.
+2. From this detached tag checkout, clean any prior staging directory, fetch the
+   CI payload, and build the draft GitHub release with every asset, in order:
+   `make release-clean`, `make release-download`, `release-stage`
+   (`release-notes`, `release-stage-anchors`, the downloaded payload check and
+   `release-checksums`), `release-sign`, `release-export-keys`,
+   `release-verify`, `release-create-draft`. The release stays a draft.
 3. Promote the verified draft to an immutable public GitHub release with
    `make release-publish` (which re-verifies every uploaded asset digest against
    local `dist/release`, promotes the draft, and requires `.draft == false && .immutable == true`),
@@ -383,11 +383,12 @@ on HEAD.
    make release-download SYSPRIMS_RELEASE_RUN_ID=<run> SYSPRIMS_RELEASE_RUN_ATTEMPT=<attempt>
    ```
 
-   Verifies the pushed tags, requires the named attempt to be a successful
-   tag-push Release run on the tagged commit, binds to the single
-   `release-packages-vX.Y.Z` artifact by id and digest, and records each file's
-   SHA-256 in `dist/release.anchor`. Later phases check the staged CI files
-   against that record.
+   Verifies the pushed tags, refuses a non-empty `dist/release` or existing
+   `dist/release.anchor` (run `make release-clean` first), requires the named
+   attempt to be a successful tag-push Release run on the tagged commit, binds
+   to the single `release-packages-vX.Y.Z` artifact by id and digest, and
+   records each file's SHA-256 in `dist/release.anchor`. Later phases check the
+   staged CI files against that record.
 
 3. **Copy the tagged release notes, stage the fingerprint anchors, and
    generate exact checksum manifests**
@@ -502,8 +503,10 @@ and `publish-npm` (`environment: publish-npm`) jobs receive only the verified
 staged artifacts, re-verify their anchor digests against the tagged commit, and
 publish via Trusted Publishing OIDC (PEP 740 attestations on PyPI and Sigstore
 SLSA v1 provenance on npm). All seven native npm packages must be present and
-byte-identical before `@3leaps/sysprims` can publish (with a 180s CDN readiness
-poll window); a same-version mismatch is blocking.
+byte-identical before `@3leaps/sysprims` can publish (with a 300s CDN readiness
+poll window; if npm propagation exceeds the window, re-running
+`registry-publish.yml` safely verifies and skips already-published packages); a
+same-version mismatch is blocking.
 
 The workflow validates:
    - Running from a `v*` tag ref (required for OIDC and environment protection)
@@ -532,6 +535,41 @@ by `make release-verify-registries`).
    `make release-pack-npm-redirector` builds `dist/npm-redirector/sysprims-X.Y.Z.tgz`;
    if published, immediately deprecate `sysprims` so no consumer relies on the
    unscoped name across `0.x` minor bumps.
+
+#### Configuring npm Trusted Publishers (CLI)
+
+Manage npm OIDC trusted publishers from the `npm` CLI (`npm >= 11.15.0` for
+`npm trust` subcommands, distinct from the `npm >= 11.5.1` publishing runtime
+minimum; 2FA prompt per call) rather than the npm web UI. The web UI cannot edit
+an existing publisher (delete + re-add only) and rate-limits settings writes
+(`429`); pace calls if updating multiple packages.
+
+All eight `@3leaps/sysprims*` packages must point at `registry-publish.yml` and
+environment `publish-npm`:
+
+- `@3leaps/sysprims`
+- `@3leaps/sysprims-darwin-arm64`
+- `@3leaps/sysprims-linux-arm64-gnu`
+- `@3leaps/sysprims-linux-arm64-musl`
+- `@3leaps/sysprims-linux-x64-gnu`
+- `@3leaps/sysprims-linux-x64-musl`
+- `@3leaps/sysprims-win32-arm64-msvc`
+- `@3leaps/sysprims-win32-x64-msvc`
+
+```bash
+# Inspect current trusted publisher configuration for one package
+npm trust list <pkg>
+
+# Revoke an outdated publisher entry by id
+npm trust revoke --id <id> <pkg>
+
+# Register registry-publish.yml / publish-npm for one package
+npm trust github <pkg> \
+  --file registry-publish.yml \
+  --repo 3leaps/sysprims \
+  --env publish-npm \
+  --allow-publish -y
+```
 
 ## 3. Post-Release Verification
 
@@ -625,7 +663,8 @@ mkdir -p docs/releases
 
 1. Check GitHub Actions logs.
 2. If the failure is transient, re-run the failed jobs of the same Release
-   workflow run, then fetch with the new attempt number
+   workflow run, clean `dist/release` (`make release-clean`), then fetch with
+   the new attempt number
    (`make release-download SYSPRIMS_RELEASE_RUN_ID=<run> SYSPRIMS_RELEASE_RUN_ATTEMPT=<new>`).
 3. If the source needs a fix, fix it on main and release a new version. A
    pushed release tag is never deleted, moved, or reused.
