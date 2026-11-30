@@ -130,6 +130,117 @@ func TestLinuxFakeRootHostCollectionAndNegativeControls(t *testing.T) {
 	if zeroCollected.Composite != nil {
 		t.Fatal("all-zero machine-id must not produce composite")
 	}
+
+	// Fallback to /var/lib/dbus/machine-id when /etc/machine-id is missing + default DMI not-probed
+	fbRoot := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(fbRoot, "var/lib/dbus"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fbRoot, "var/lib/dbus/machine-id"), []byte(sentinel+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fbOpts := opts
+	fbOpts.RootDir = fbRoot
+	fbCollected, err := procobserve.CollectHostIdentifier(fbOpts)
+	if err != nil {
+		t.Fatalf("CollectHostIdentifier(dbus fallback): %v", err)
+	}
+	if fbCollected.Composite == nil || fbCollected.Composite.Value != collected.Composite.Value {
+		t.Fatalf("dbus fallback composite mismatch: got %+v, want %+v", fbCollected.Composite, collected.Composite)
+	}
+	sources, _ := fbCollected.Payload["sources"].([]any)
+	if len(sources) != 2 {
+		t.Fatalf("expected 2 Linux sources, got %d", len(sources))
+	}
+	dmiSrc, _ := sources[1].(map[string]any)
+	if dmiSrc["status"] != "not-probed" {
+		t.Fatalf("default DMI status: got %v, want not-probed", dmiSrc["status"])
+	}
+
+	// Opt-in DMI observed and inaccessible
+	dmiRoot := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dmiRoot, "etc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dmiRoot, "sys/class/dmi/id"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dmiRoot, "etc/machine-id"), []byte(sentinel+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dmiPath := filepath.Join(dmiRoot, "sys/class/dmi/id/product_uuid")
+	if err := os.WriteFile(dmiPath, []byte("550e8400-e29b-41d4-a716-446655440000\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dmiOpts := opts
+	dmiOpts.RootDir = dmiRoot
+	dmiOpts.ProbeDMIProductUUID = true
+	dmiObs, err := procobserve.CollectHostIdentifier(dmiOpts)
+	if err != nil {
+		t.Fatalf("CollectHostIdentifier(dmi observed): %v", err)
+	}
+	dmiSources, _ := dmiObs.Payload["sources"].([]any)
+	if dmiSources[1].(map[string]any)["status"] != "observed" {
+		t.Fatalf("expected observed DMI, got %v", dmiSources[1])
+	}
+	if os.Geteuid() != 0 {
+		if err := os.Chmod(dmiPath, 0o000); err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = os.Chmod(dmiPath, 0o600) }()
+		dmiInacc, err := procobserve.CollectHostIdentifier(dmiOpts)
+		if err != nil {
+			t.Fatalf("CollectHostIdentifier(dmi inaccessible): %v", err)
+		}
+		inaccSources, _ := dmiInacc.Payload["sources"].([]any)
+		if inaccSources[1].(map[string]any)["status"] != "inaccessible" {
+			t.Fatalf("expected inaccessible DMI, got %v", inaccSources[1])
+		}
+	}
+
+	// Symlinked ancestor (etc -> outside dir) refused (GR-02)
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "machine-id"), []byte(sentinel+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	escRoot := t.TempDir()
+	if err := os.Symlink(outside, filepath.Join(escRoot, "etc")); err != nil {
+		t.Fatal(err)
+	}
+	escOpts := opts
+	escOpts.RootDir = escRoot
+	escCollected, err := procobserve.CollectHostIdentifier(escOpts)
+	if err != nil {
+		t.Fatalf("CollectHostIdentifier(symlink ancestor): %v", err)
+	}
+	if escCollected.Composite != nil {
+		t.Fatal("symlinked etc ancestor must not produce composite")
+	}
+
+	// Double trailing LF in boot_id rejected as invalid-boot-id (GR-04)
+	dblRoot := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dblRoot, "etc"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dblRoot, "proc/sys/kernel/random"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dblRoot, "etc/machine-id"), []byte(sentinel+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dblRoot, "proc/sys/kernel/random/boot_id"), []byte("550e8400-e29b-41d4-a716-446655440000\n\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dblOpts := opts
+	dblOpts.RootDir = dblRoot
+	dblCollected, err := procobserve.CollectHostIdentifier(dblOpts)
+	if err != nil {
+		t.Fatalf("CollectHostIdentifier(double LF boot_id): %v", err)
+	}
+	cont := dblCollected.Payload["continuity"].(map[string]any)["boot_id"].(map[string]any)
+	if cont["status"] != "error" || cont["reason"] != "invalid-boot-id" {
+		t.Fatalf("double LF boot_id: got %v, want error/invalid-boot-id", cont)
+	}
 }
 
 func TestLiveHostIdentifierCollection(t *testing.T) {

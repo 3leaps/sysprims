@@ -6,7 +6,11 @@ package procobserve
 
 import "github.com/3leaps/sysprims/evidence"
 
-func readBoundedRegularFile(_ string, _ int) fileReadOutcome {
+func readBoundedRegularFileStrictAncestors(_ string, _ []string, _ string, _ int) fileReadOutcome {
+	return fileReadOutcome{kind: "error", err: "unsupported-platform"}
+}
+
+func readBoundedRegularFileConfinedDir(_, _, _ string, _ int) fileReadOutcome {
 	return fileReadOutcome{kind: "error", err: "unsupported-platform"}
 }
 

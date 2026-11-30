@@ -58,8 +58,13 @@ const VALID_HOST_SUBJECT_KINDS: &[&str] = &[
     "container",
 ];
 
-/// Deterministic, non-zero, build-pinned `producer.revision` for `sysprims` host
-/// identifier reports (`sha256("sysprims/host-identifier-collector/" + version)`).
+/// Deterministic, non-zero release-label `producer.revision` digest shared across
+/// Rust and pure-Go `sysprims` host collectors
+/// (`sha256("sysprims/host-identifier-collector/" + version)`).
+///
+/// This identifies the collector release version rather than an exact source
+/// commit; callers requiring commit-level provenance should set an explicit
+/// `producer_revision` on [`HostCollectionOptions`].
 pub fn default_host_producer_revision() -> String {
     let mut h = Sha256::new();
     h.update(b"sysprims/host-identifier-collector/");
@@ -224,10 +229,7 @@ pub fn collect_linux_host_from_root(
 
     let machine_id_probe = probe_linux_machine_id(root);
     let dmi_probe = if opts.probe_dmi_product_uuid {
-        probe_linux_regular_source(
-            &root.join("sys/class/dmi/id/product_uuid"),
-            HostSource::DmiProductUuid,
-        )
+        probe_linux_dmi_product_uuid(root)
     } else {
         ProbeOutcome::Unavailable {
             status: "not-probed",
@@ -329,15 +331,28 @@ pub fn parse_ioreg_io_platform_uuid(stdout: &str) -> Result<String, &'static str
 
 #[cfg(target_os = "macos")]
 fn probe_macos_io_platform_uuid() -> ProbeOutcome {
-    let mut child = match Command::new("/usr/sbin/ioreg")
-        .args(["-rd1", "-c", "IOPlatformExpertDevice"])
+    use std::os::unix::io::AsRawFd;
+    use std::os::unix::process::CommandExt;
+
+    let mut cmd = Command::new("/usr/sbin/ioreg");
+    cmd.args(["-rd1", "-c", "IOPlatformExpertDevice"])
         .env_clear()
         .env("LC_ALL", "C")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-    {
+        .stderr(Stdio::null());
+    // Place ioreg in its own process group so timeout/oversize cleanup kills
+    // any descendant holding the stdout pipe writer.
+    unsafe {
+        cmd.pre_exec(|| {
+            if libc::setpgid(0, 0) != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+
+    let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
             return match e.kind() {
@@ -357,72 +372,119 @@ fn probe_macos_io_platform_uuid() -> ProbeOutcome {
         }
     };
 
-    let Some(mut stdout) = child.stdout.take() else {
+    let kill_and_reap = |child: &mut std::process::Child| {
+        let pid = child.id() as libc::pid_t;
+        if pid > 0 {
+            unsafe {
+                libc::kill(-pid, libc::SIGKILL);
+            }
+        }
         let _ = child.kill();
         let _ = child.wait();
+    };
+
+    let Some(stdout) = child.stdout.take() else {
+        kill_and_reap(&mut child);
         return ProbeOutcome::Unavailable {
             status: "error",
             reason: "ioreg-stdout-unavailable".to_string(),
         };
     };
 
-    // Read bounded stdout on a helper thread so the parent can enforce the wall-clock timeout.
-    let reader = std::thread::spawn(move || -> Result<Vec<u8>, &'static str> {
-        use std::io::Read;
-        let mut buf = Vec::new();
-        let mut limited = (&mut stdout).take((MAX_IOREG_STDOUT_BYTES + 1) as u64);
-        limited
-            .read_to_end(&mut buf)
-            .map_err(|_| "ioreg-read-failed")?;
-        if buf.len() > MAX_IOREG_STDOUT_BYTES {
-            return Err("oversize");
+    let fd = stdout.as_raw_fd();
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFL);
+        if flags >= 0 {
+            libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
         }
-        Ok(buf)
-    });
+    }
 
     let deadline = Instant::now() + IOREG_TIMEOUT;
-    let status = loop {
+    let mut raw_bytes = Vec::new();
+    let mut tmp = [0u8; 4096];
+    let mut read_outcome: Result<(), &'static str> = Ok(());
+
+    loop {
+        let now = Instant::now();
+        if now >= deadline {
+            read_outcome = Err("ioreg-timeout");
+            break;
+        }
+        let remaining_ms = (deadline - now).as_millis().min(i32::MAX as u128) as libc::c_int;
+        let mut pfd = libc::pollfd {
+            fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let prc = unsafe { libc::poll(&mut pfd, 1, remaining_ms) };
+        if prc < 0 {
+            let err = std::io::Error::last_os_error();
+            if err.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            read_outcome = Err("ioreg-read-failed");
+            break;
+        }
+        if prc == 0 {
+            read_outcome = Err("ioreg-timeout");
+            break;
+        }
+        let n = unsafe { libc::read(fd, tmp.as_mut_ptr() as *mut libc::c_void, tmp.len()) };
+        if n > 0 {
+            raw_bytes.extend_from_slice(&tmp[..n as usize]);
+            if raw_bytes.len() > MAX_IOREG_STDOUT_BYTES {
+                read_outcome = Err("oversize");
+                break;
+            }
+        } else if n == 0 {
+            break;
+        } else {
+            let err = std::io::Error::last_os_error();
+            if matches!(
+                err.kind(),
+                std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted
+            ) {
+                continue;
+            }
+            read_outcome = Err("ioreg-read-failed");
+            break;
+        }
+    }
+
+    // Close our read endpoint before reaping so no writer can stall.
+    drop(stdout);
+
+    if let Err(reason) = read_outcome {
+        kill_and_reap(&mut child);
+        return ProbeOutcome::Unavailable {
+            status: "error",
+            reason: reason.to_string(),
+        };
+    }
+
+    let exit_status = loop {
         match child.try_wait() {
             Ok(Some(st)) => break Ok(st),
             Ok(None) => {
                 if Instant::now() >= deadline {
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    kill_and_reap(&mut child);
                     break Err("ioreg-timeout");
                 }
                 std::thread::sleep(Duration::from_millis(10));
             }
             Err(_) => {
-                let _ = child.kill();
-                let _ = child.wait();
+                kill_and_reap(&mut child);
                 break Err("ioreg-wait-failed");
             }
         }
     };
 
-    let exit_status = match status {
+    let exit_status = match exit_status {
         Ok(st) => st,
         Err(reason) => {
-            let _ = reader.join();
             return ProbeOutcome::Unavailable {
                 status: "error",
                 reason: reason.to_string(),
-            };
-        }
-    };
-
-    let raw_bytes = match reader.join() {
-        Ok(Ok(b)) => b,
-        Ok(Err(reason)) => {
-            return ProbeOutcome::Unavailable {
-                status: "error",
-                reason: reason.to_string(),
-            };
-        }
-        Err(_) => {
-            return ProbeOutcome::Unavailable {
-                status: "error",
-                reason: "ioreg-read-failed".to_string(),
             };
         }
     };
@@ -478,19 +540,33 @@ fn probe_macos_boot_id() -> BootIdOutcome {
 }
 
 fn probe_linux_machine_id(root: &Path) -> ProbeOutcome {
-    let primary = root.join("etc/machine-id");
-    match read_bounded_regular_file(&primary, HostSource::MachineId.max_bytes()) {
+    match read_bounded_regular_file_strict_ancestors(
+        root,
+        &["etc"],
+        "machine-id",
+        HostSource::MachineId.max_bytes(),
+    ) {
         FileReadOutcome::NotPresent => {
-            let fallback = root.join("var/lib/dbus/machine-id");
-            probe_linux_regular_source(&fallback, HostSource::MachineId)
+            let res = read_bounded_regular_file_strict_ancestors(
+                root,
+                &["var", "lib", "dbus"],
+                "machine-id",
+                HostSource::MachineId.max_bytes(),
+            );
+            outcome_to_source_probe(res, HostSource::MachineId)
         }
         other => outcome_to_source_probe(other, HostSource::MachineId),
     }
 }
 
-fn probe_linux_regular_source(path: &Path, source: HostSource) -> ProbeOutcome {
-    let res = read_bounded_regular_file(path, source.max_bytes());
-    outcome_to_source_probe(res, source)
+fn probe_linux_dmi_product_uuid(root: &Path) -> ProbeOutcome {
+    let res = read_bounded_regular_file_confined_dir(
+        root,
+        Path::new("sys/class/dmi/id"),
+        "product_uuid",
+        HostSource::DmiProductUuid.max_bytes(),
+    );
+    outcome_to_source_probe(res, HostSource::DmiProductUuid)
 }
 
 fn outcome_to_source_probe(res: FileReadOutcome, source: HostSource) -> ProbeOutcome {
@@ -536,8 +612,12 @@ fn outcome_to_source_probe(res: FileReadOutcome, source: HostSource) -> ProbeOut
 }
 
 fn probe_linux_boot_id(root: &Path) -> BootIdOutcome {
-    let path = root.join("proc/sys/kernel/random/boot_id");
-    match read_bounded_regular_file(&path, 128) {
+    match read_bounded_regular_file_strict_ancestors(
+        root,
+        &["proc", "sys", "kernel", "random"],
+        "boot_id",
+        128,
+    ) {
         FileReadOutcome::Ok(bytes) => {
             let Ok(text) = std::str::from_utf8(&bytes) else {
                 return BootIdOutcome::Unavailable {
@@ -545,7 +625,7 @@ fn probe_linux_boot_id(root: &Path) -> BootIdOutcome {
                     reason: "invalid-boot-id".to_string(),
                 };
             };
-            let trimmed = text.trim_end_matches('\n');
+            let trimmed = text.strip_suffix('\n').unwrap_or(text);
             if is_canonical_lower_uuid(trimmed) {
                 BootIdOutcome::Observed(trimmed.to_string())
             } else {
@@ -578,6 +658,7 @@ fn probe_linux_boot_id(root: &Path) -> BootIdOutcome {
     }
 }
 
+#[cfg_attr(not(unix), allow(dead_code))]
 enum FileReadOutcome {
     Ok(Vec<u8>),
     NotPresent,
@@ -588,31 +669,23 @@ enum FileReadOutcome {
 }
 
 #[cfg(unix)]
-fn read_bounded_regular_file(path: &Path, max_bytes: usize) -> FileReadOutcome {
-    use std::ffi::CString;
+fn map_open_errno(err: std::io::Error) -> FileReadOutcome {
+    match err.raw_os_error() {
+        Some(libc::ENOENT) | Some(libc::ENOTDIR) => FileReadOutcome::NotPresent,
+        Some(libc::EACCES) | Some(libc::EPERM) => FileReadOutcome::Inaccessible,
+        Some(libc::ELOOP) | Some(libc::EISDIR) | Some(libc::ENXIO) => {
+            FileReadOutcome::SymlinkOrNonRegular
+        }
+        _ => FileReadOutcome::Error("open-failed"),
+    }
+}
+
+#[cfg(unix)]
+fn read_open_regular_fd(fd: libc::c_int, max_bytes: usize) -> FileReadOutcome {
     use std::fs::File;
     use std::io::Read;
-    use std::os::unix::ffi::OsStrExt;
     use std::os::unix::io::FromRawFd;
 
-    let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
-        return FileReadOutcome::Error("invalid-path");
-    };
-    let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC;
-    let fd = unsafe { libc::open(c_path.as_ptr(), flags) };
-    if fd < 0 {
-        let err = std::io::Error::last_os_error();
-        return match err.raw_os_error() {
-            Some(libc::ENOENT) | Some(libc::ENOTDIR) => FileReadOutcome::NotPresent,
-            Some(libc::EACCES) | Some(libc::EPERM) => FileReadOutcome::Inaccessible,
-            Some(libc::ELOOP) | Some(libc::EISDIR) | Some(libc::ENXIO) => {
-                FileReadOutcome::SymlinkOrNonRegular
-            }
-            _ => FileReadOutcome::Error("open-failed"),
-        };
-    }
-
-    // Wrap immediately so fd is closed on all exit paths.
     let mut file = unsafe { File::from_raw_fd(fd) };
     let mut st: libc::stat = unsafe { std::mem::zeroed() };
     let rc = unsafe { libc::fstat(fd, &mut st) };
@@ -634,8 +707,143 @@ fn read_bounded_regular_file(path: &Path, max_bytes: usize) -> FileReadOutcome {
     FileReadOutcome::Ok(buf)
 }
 
+#[cfg(unix)]
+fn read_bounded_regular_file_strict_ancestors(
+    root: &Path,
+    dirs: &[&str],
+    filename: &str,
+    max_bytes: usize,
+) -> FileReadOutcome {
+    use std::ffi::CString;
+    use std::fs::File;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::io::{AsRawFd, FromRawFd};
+
+    let Ok(c_root) = CString::new(root.as_os_str().as_bytes()) else {
+        return FileReadOutcome::Error("invalid-path");
+    };
+    let root_fd = unsafe {
+        libc::open(
+            c_root.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if root_fd < 0 {
+        return map_open_errno(std::io::Error::last_os_error());
+    }
+    let mut cur_dir = unsafe { File::from_raw_fd(root_fd) };
+
+    for &comp in dirs {
+        let Ok(c_comp) = CString::new(comp) else {
+            return FileReadOutcome::Error("invalid-path");
+        };
+        let next_fd = unsafe {
+            libc::openat(
+                cur_dir.as_raw_fd(),
+                c_comp.as_ptr(),
+                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if next_fd < 0 {
+            return map_open_errno(std::io::Error::last_os_error());
+        }
+        let next_file = unsafe { File::from_raw_fd(next_fd) };
+        let mut st: libc::stat = unsafe { std::mem::zeroed() };
+        if unsafe { libc::fstat(next_fd, &mut st) } != 0 {
+            return FileReadOutcome::Error("fstat-failed");
+        }
+        if (st.st_mode & libc::S_IFMT) != libc::S_IFDIR {
+            return FileReadOutcome::SymlinkOrNonRegular;
+        }
+        cur_dir = next_file;
+    }
+
+    let Ok(c_file) = CString::new(filename) else {
+        return FileReadOutcome::Error("invalid-path");
+    };
+    let fd = unsafe {
+        libc::openat(
+            cur_dir.as_raw_fd(),
+            c_file.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return map_open_errno(std::io::Error::last_os_error());
+    }
+    read_open_regular_fd(fd, max_bytes)
+}
+
+#[cfg(unix)]
+fn read_bounded_regular_file_confined_dir(
+    root: &Path,
+    rel_dir: &Path,
+    filename: &str,
+    max_bytes: usize,
+) -> FileReadOutcome {
+    use std::ffi::CString;
+    use std::fs::File;
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::io::{AsRawFd, FromRawFd};
+
+    let Ok(canon_root) = std::fs::canonicalize(root) else {
+        return FileReadOutcome::NotPresent;
+    };
+    let target_dir = root.join(rel_dir);
+    let canon_dir = match std::fs::canonicalize(&target_dir) {
+        Ok(p) => p,
+        Err(e) => return map_open_errno(e),
+    };
+    if !canon_dir.starts_with(&canon_root) {
+        return FileReadOutcome::SymlinkOrNonRegular;
+    }
+
+    let Ok(c_dir) = CString::new(canon_dir.as_os_str().as_bytes()) else {
+        return FileReadOutcome::Error("invalid-path");
+    };
+    let dir_fd = unsafe {
+        libc::open(
+            c_dir.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if dir_fd < 0 {
+        return map_open_errno(std::io::Error::last_os_error());
+    }
+    let dir_file = unsafe { File::from_raw_fd(dir_fd) };
+    let Ok(c_file) = CString::new(filename) else {
+        return FileReadOutcome::Error("invalid-path");
+    };
+    let fd = unsafe {
+        libc::openat(
+            dir_file.as_raw_fd(),
+            c_file.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return map_open_errno(std::io::Error::last_os_error());
+    }
+    read_open_regular_fd(fd, max_bytes)
+}
+
 #[cfg(not(unix))]
-fn read_bounded_regular_file(_path: &Path, _max_bytes: usize) -> FileReadOutcome {
+fn read_bounded_regular_file_strict_ancestors(
+    _root: &Path,
+    _dirs: &[&str],
+    _filename: &str,
+    _max_bytes: usize,
+) -> FileReadOutcome {
+    FileReadOutcome::Error("unsupported-platform")
+}
+
+#[cfg(not(unix))]
+fn read_bounded_regular_file_confined_dir(
+    _root: &Path,
+    _rel_dir: &Path,
+    _filename: &str,
+    _max_bytes: usize,
+) -> FileReadOutcome {
     FileReadOutcome::Error("unsupported-platform")
 }
 
@@ -1075,6 +1283,53 @@ mod tests {
         assert_eq!(zero_collected.payload["sources"][0]["reason"], "all-zero");
         assert_eq!(zero_collected.payload["composite"]["status"], "error");
         let _ = fs::remove_dir_all(&zero_root);
+
+        // Symlinked ancestor (etc -> outside dir) refused (GR-02)
+        let outside = temp_root("linux-outside");
+        fs::write(outside.join("machine-id"), format!("{sentinel}\n")).unwrap();
+        let esc_root = temp_root("linux-symlink-ancestor");
+        symlink(&outside, esc_root.join("etc")).unwrap();
+        let esc_opts = HostCollectionOptions {
+            namespace: "example.test/hosts".to_string(),
+            observed_at: Some("2026-11-30T12:00:00Z".to_string()),
+            root_dir: Some(esc_root.clone()),
+            ..Default::default()
+        };
+        let esc_collected = collect_host_identifier(&esc_opts).unwrap();
+        assert!(esc_collected.composite.is_none());
+        assert_eq!(
+            esc_collected.payload["sources"][0]["reason"],
+            "symlink-or-non-regular"
+        );
+        let _ = fs::remove_dir_all(&esc_root);
+        let _ = fs::remove_dir_all(&outside);
+
+        // Double trailing LF in boot_id rejected as invalid-boot-id (GR-04 parity with Go)
+        let dbl_root = temp_root("linux-bootid-double-lf");
+        fs::create_dir_all(dbl_root.join("etc")).unwrap();
+        fs::create_dir_all(dbl_root.join("proc/sys/kernel/random")).unwrap();
+        fs::write(dbl_root.join("etc/machine-id"), format!("{sentinel}\n")).unwrap();
+        fs::write(
+            dbl_root.join("proc/sys/kernel/random/boot_id"),
+            "550e8400-e29b-41d4-a716-446655440000\n\n",
+        )
+        .unwrap();
+        let dbl_opts = HostCollectionOptions {
+            namespace: "example.test/hosts".to_string(),
+            observed_at: Some("2026-11-30T12:00:00Z".to_string()),
+            root_dir: Some(dbl_root.clone()),
+            ..Default::default()
+        };
+        let dbl_collected = collect_host_identifier(&dbl_opts).unwrap();
+        assert_eq!(
+            dbl_collected.payload["continuity"]["boot_id"]["status"],
+            "error"
+        );
+        assert_eq!(
+            dbl_collected.payload["continuity"]["boot_id"]["reason"],
+            "invalid-boot-id"
+        );
+        let _ = fs::remove_dir_all(&dbl_root);
     }
 
     #[cfg(target_os = "macos")]

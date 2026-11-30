@@ -9,7 +9,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
 	"os/exec"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -41,43 +43,96 @@ func probeMacOSIOPlatformUUID() hostProbeOutcome {
 	defer cancel()
 
 	// Strict minimal environment: LC_ALL=C ONLY (no inherited PATH, DYLD_*, or LD_PRELOAD).
-	cmd := exec.CommandContext(ctx, "/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice")
+	// Own process group so timeout/oversize cleanup terminates any descendant holding stdout.
+	cmd := exec.Command("/usr/sbin/ioreg", "-rd1", "-c", "IOPlatformExpertDevice")
 	cmd.Env = []string{"LC_ALL=C"}
 	cmd.Stdin = nil
 	cmd.Stderr = nil
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		return hostProbeOutcome{status: "error", reason: "ioreg-stdout-unavailable"}
 	}
 	if err := cmd.Start(); err != nil {
-		if errors.Is(err, exec.ErrNotFound) {
+		switch {
+		case errors.Is(err, os.ErrNotExist), errors.Is(err, exec.ErrNotFound):
 			return hostProbeOutcome{status: "not-present", reason: "ioreg-not-found"}
+		case errors.Is(err, os.ErrPermission):
+			return hostProbeOutcome{status: "inaccessible", reason: "ioreg-permission-denied"}
+		default:
+			return hostProbeOutcome{status: "error", reason: "ioreg-spawn-failed"}
 		}
-		return hostProbeOutcome{status: "error", reason: "ioreg-spawn-failed"}
 	}
 
-	var buf bytes.Buffer
-	_, readErr := io.Copy(&buf, io.LimitReader(stdout, int64(MaxIORegStdoutBytes+1)))
-	waitErr := cmd.Wait()
+	killGroupAndReap := func() {
+		if cmd.Process != nil && cmd.Process.Pid > 0 {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			_ = cmd.Process.Kill()
+		}
+		_ = stdout.Close()
+		_ = cmd.Wait()
+	}
 
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+	type readRes struct {
+		data []byte
+		err  error
+	}
+	readCh := make(chan readRes, 1)
+	go func() {
+		var buf bytes.Buffer
+		_, rErr := io.Copy(&buf, io.LimitReader(stdout, int64(MaxIORegStdoutBytes+1)))
+		readCh <- readRes{data: buf.Bytes(), err: rErr}
+	}()
+
+	var rawBytes []byte
+	select {
+	case <-ctx.Done():
+		killGroupAndReap()
 		return hostProbeOutcome{status: "error", reason: "ioreg-timeout"}
+	case res := <-readCh:
+		if len(res.data) > MaxIORegStdoutBytes {
+			killGroupAndReap()
+			return hostProbeOutcome{status: "error", reason: "oversize"}
+		}
+		if res.err != nil {
+			killGroupAndReap()
+			return hostProbeOutcome{status: "error", reason: "ioreg-read-failed"}
+		}
+		rawBytes = res.data
 	}
-	if readErr != nil {
-		return hostProbeOutcome{status: "error", reason: "ioreg-read-failed"}
+	_ = stdout.Close()
+
+	var waitErr error
+	waitDone := make(chan struct{})
+	go func() {
+		waitErr = cmd.Wait()
+		close(waitDone)
+	}()
+
+	select {
+	case <-ctx.Done():
+		if cmd.Process != nil && cmd.Process.Pid > 0 {
+			_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+			_ = cmd.Process.Kill()
+		}
+		<-waitDone
+		return hostProbeOutcome{status: "error", reason: "ioreg-timeout"}
+	case <-waitDone:
+		if waitErr != nil {
+			var exitErr *exec.ExitError
+			if errors.As(waitErr, &exitErr) {
+				return hostProbeOutcome{status: "error", reason: "ioreg-exit-nonzero"}
+			}
+			return hostProbeOutcome{status: "error", reason: "ioreg-wait-failed"}
+		}
 	}
-	if buf.Len() > MaxIORegStdoutBytes {
-		return hostProbeOutcome{status: "error", reason: "oversize"}
-	}
-	if waitErr != nil {
-		return hostProbeOutcome{status: "error", reason: "ioreg-exit-nonzero"}
-	}
-	if !utf8.Valid(buf.Bytes()) {
+
+	if !utf8.Valid(rawBytes) {
 		return hostProbeOutcome{status: "error", reason: "malformed"}
 	}
 
-	rawUUID, err := ParseIORegIOPlatformUUID(buf.String())
+	rawUUID, err := ParseIORegIOPlatformUUID(string(rawBytes))
 	if err != nil {
 		return hostProbeOutcome{status: "error", reason: err.Error()}
 	}
@@ -95,6 +150,10 @@ func probeMacOSIOPlatformUUID() hostProbeOutcome {
 func probeMacOSBootID() hostBootIDOutcome {
 	uuid, err := readBootSessionUUID()
 	if err != nil {
+		var refusal *CollectorRefusal
+		if errors.As(err, &refusal) && refusal.Code != "" {
+			return hostBootIDOutcome{status: "error", reason: refusal.Code}
+		}
 		return hostBootIDOutcome{status: "error", reason: "boot-id-unavailable"}
 	}
 	return hostBootIDOutcome{observed: true, value: uuid, status: "observed"}

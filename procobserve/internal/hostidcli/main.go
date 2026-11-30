@@ -10,6 +10,14 @@ import (
 	"github.com/3leaps/sysprims/procobserve"
 )
 
+func writeBytesLine(b []byte) error {
+	if _, err := os.Stdout.Write(b); err != nil {
+		return err
+	}
+	_, err := os.Stdout.WriteString("\n")
+	return err
+}
+
 func main() {
 	ns := flag.String("namespace", "local/host", "identifier namespace")
 	format := flag.String("format", "report", "output format: report, payload, or uuid-v8")
@@ -35,16 +43,20 @@ func main() {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
 		}
-		_, _ = os.Stdout.Write(b)
-		_, _ = os.Stdout.WriteString("\n")
+		if err := writeBytesLine(b); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
 	case "payload":
 		b, err := collected.CanonicalPayloadBytes()
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
 		}
-		_, _ = os.Stdout.Write(b)
-		_, _ = os.Stdout.WriteString("\n")
+		if err := writeBytesLine(b); err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
 	case "uuid-v8":
 		u, ok, err := collected.CompositeUUIDv8()
 		if err != nil || !ok {

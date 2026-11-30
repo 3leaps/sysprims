@@ -26,8 +26,10 @@ const (
 
 const allZeroSHA256 = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 
-// DefaultHostProducerRevision returns the deterministic, non-zero, build-pinned
-// sha256 producer revision shared across Rust and Go host collectors.
+// DefaultHostProducerRevision returns the deterministic, non-zero release-label
+// sha256 producer revision shared across Rust and pure-Go host collectors
+// (sha256("sysprims/host-identifier-collector/" + version)). Callers requiring
+// exact-commit provenance should supply an explicit ProducerRevision.
 func DefaultHostProducerRevision() string {
 	sum := sha256.Sum256([]byte("sysprims/host-identifier-collector/" + HostCollectorVersion))
 	return "sha256:" + hex.EncodeToString(sum[:])
@@ -134,7 +136,7 @@ func CollectLinuxHostFromRoot(root string, opts HostCollectionOptions, observedA
 	machineIDProbe := probeLinuxMachineID(root)
 	var dmiProbe hostProbeOutcome
 	if opts.ProbeDMIProductUUID {
-		dmiProbe = probeLinuxRegularSource(filepath.Join(root, "sys", "class", "dmi", "id", "product_uuid"), evidence.HostSourceDMIProductUUID)
+		dmiProbe = probeLinuxDMIProductUUID(root)
 	} else {
 		dmiProbe = hostProbeOutcome{
 			status: "not-probed",
@@ -193,18 +195,17 @@ func ParseIORegIOPlatformUUID(stdout string) (string, error) {
 }
 
 func probeLinuxMachineID(root string) hostProbeOutcome {
-	primary := filepath.Join(root, "etc", "machine-id")
-	res := readBoundedRegularFile(primary, evidence.HostSourceMachineID.MaxBytes())
+	res := readBoundedRegularFileStrictAncestors(root, []string{"etc"}, "machine-id", evidence.HostSourceMachineID.MaxBytes())
 	if res.kind == "not-present" {
-		fallback := filepath.Join(root, "var", "lib", "dbus", "machine-id")
-		return probeLinuxRegularSource(fallback, evidence.HostSourceMachineID)
+		fb := readBoundedRegularFileStrictAncestors(root, []string{"var", "lib", "dbus"}, "machine-id", evidence.HostSourceMachineID.MaxBytes())
+		return outcomeToSourceProbe(fb, evidence.HostSourceMachineID)
 	}
 	return outcomeToSourceProbe(res, evidence.HostSourceMachineID)
 }
 
-func probeLinuxRegularSource(path string, src evidence.HostSource) hostProbeOutcome {
-	res := readBoundedRegularFile(path, src.MaxBytes())
-	return outcomeToSourceProbe(res, src)
+func probeLinuxDMIProductUUID(root string) hostProbeOutcome {
+	res := readBoundedRegularFileConfinedDir(root, filepath.Join("sys", "class", "dmi", "id"), "product_uuid", evidence.HostSourceDMIProductUUID.MaxBytes())
+	return outcomeToSourceProbe(res, evidence.HostSourceDMIProductUUID)
 }
 
 func outcomeToSourceProbe(res fileReadOutcome, src evidence.HostSource) hostProbeOutcome {
@@ -237,7 +238,7 @@ func outcomeToSourceProbe(res fileReadOutcome, src evidence.HostSource) hostProb
 }
 
 func probeLinuxBootID(root string) hostBootIDOutcome {
-	res := readBoundedRegularFile(filepath.Join(root, "proc", "sys", "kernel", "random", "boot_id"), 128)
+	res := readBoundedRegularFileStrictAncestors(root, []string{"proc", "sys", "kernel", "random"}, "boot_id", 128)
 	switch res.kind {
 	case "ok":
 		trimmed := strings.TrimSuffix(string(res.bytes), "\n")
