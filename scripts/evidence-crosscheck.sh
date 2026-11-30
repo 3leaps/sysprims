@@ -128,11 +128,36 @@ Darwin | Linux)
 			diff -u "${work}/host-dmi-report-rust.json" "${work}/host-dmi-report-go.json" >&2
 			exit 1
 		fi
+		"${ROOT}/target/debug/sysprims" host-id \
+			--namespace "example.test/parity" \
+			--observed-at "$fixed_ts" \
+			--probe-dmi \
+			--format payload >"${work}/host-dmi-payload-rust.json"
+		"${work}/go-hostidcli" \
+			--namespace "example.test/parity" \
+			--observed-at "$fixed_ts" \
+			--probe-dmi \
+			--format payload >"${work}/host-dmi-payload-go.json"
+		if ! cmp -s "${work}/host-dmi-payload-rust.json" "${work}/host-dmi-payload-go.json"; then
+			echo "error: live host-identifier --probe-dmi payload differs between Rust and Go" >&2
+			diff -u "${work}/host-dmi-payload-rust.json" "${work}/host-dmi-payload-go.json" >&2
+			exit 1
+		fi
 		if [ -r /sys/class/dmi/id/product_uuid ]; then
-			if ! grep -q '"source":"dmi-product-uuid"' "${work}/host-dmi-report-rust.json"; then
-				echo "error: /sys/class/dmi/id/product_uuid is readable but --probe-dmi report did not observe dmi-product-uuid" >&2
-				exit 1
-			fi
+			python3 -c '
+import json, sys
+doc = json.load(open(sys.argv[1], encoding="utf-8"))
+sources = doc.get("sources") or []
+ok = any(
+    isinstance(s, dict)
+    and s.get("source") == "dmi-product-uuid"
+    and s.get("status") == "observed"
+    for s in sources
+)
+if not ok:
+    sys.stderr.write("error: /sys/class/dmi/id/product_uuid is readable but --probe-dmi payload did not record observed dmi-product-uuid\n")
+    sys.exit(1)
+' "${work}/host-dmi-payload-rust.json"
 		fi
 	fi
 	echo "[ok] live OS host-identifier report and payload canonical JSON identical between Rust and pure Go"
