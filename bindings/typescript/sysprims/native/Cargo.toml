@@ -15,8 +15,8 @@ description = "Node-API addon for @3leaps/sysprims (TypeScript bindings)"
 crate-type = ["cdylib"]
 
 [dependencies]
-napi = { version = "3", default-features = false, features = ["napi8"] }
-napi-derive = "3"
+napi = { version = "3.16.3", default-features = false, features = ["napi8"] }
+napi-derive = "3.7.2"
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 

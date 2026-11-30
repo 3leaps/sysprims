@@ -31,8 +31,8 @@ sysprims-evidence = { version = "0.5.1", path = "crates/sysprims-evidence" }
 sysprims-session = { version = "0.5.1", path = "crates/sysprims-session" }
 
 # Canonical Serialization
-canonprims-core = "=0.1.4"
-canonprims-json = "=0.1.4"
+canonprims-core = "=0.1.5"
+canonprims-json = "=0.1.5"
 
 # Fulmen Ecosystem
 # NOTE: Pinned to ensure stable semantics across bindings and avoid accidental
