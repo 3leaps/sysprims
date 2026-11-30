@@ -962,7 +962,7 @@ pub fn derive_process_identifier(
     input: &ProcessIdentifierInput,
 ) -> Result<ObservedProcessIdentifier, IdentifierRefusal> {
     validate_namespace(&input.namespace)?;
-    if input.derivation_id.is_empty() || input.derivation_id.contains('\0') {
+    if input.derivation_id != PROCESS_IDENTIFIER_DERIVATION_ID {
         return Err(IdentifierRefusal::InvalidDerivationId);
     }
     if !is_established_stability(&input.host_scope.stability)
@@ -1454,7 +1454,7 @@ pub fn validate_host_identifier_payload(payload: &Value) -> Result<(), Identifie
             .and_then(Value::as_str)
             .and_then(HostSource::from_slug)
             .ok_or(IdentifierRefusal::InvalidPayload)?;
-        if !seen_sources.insert(src) {
+        if !seen_sources.insert(src) || !source_allowed_on_platform(platform, src) {
             return Err(IdentifierRefusal::InvalidPayload);
         }
         let tier = sp_obj
@@ -1472,7 +1472,8 @@ pub fn validate_host_identifier_payload(payload: &Value) -> Result<(), Identifie
             return Err(IdentifierRefusal::InvalidPayload);
         }
         if status == "observed" {
-            if sp_obj.get("reason").is_some()
+            if platform == "windows"
+                || sp_obj.get("reason").is_some()
                 || !sp_obj
                     .get("identifier_ref")
                     .and_then(Value::as_str)
@@ -1517,13 +1518,14 @@ pub fn validate_host_identifier_payload(payload: &Value) -> Result<(), Identifie
             .ok_or(IdentifierRefusal::InvalidPayload)?;
         comp_sources.push(src);
     }
+    let expected_basis: &[HostSource] = match platform {
+        "linux" => &[HostSource::MachineId],
+        "macos" => &[HostSource::IoPlatformUuid],
+        _ => &[],
+    };
     if comp_status == "observed" {
-        let expected_basis: &[HostSource] = match platform {
-            "linux" => &[HostSource::MachineId],
-            "macos" => &[HostSource::IoPlatformUuid],
-            _ => return Err(IdentifierRefusal::InvalidPayload),
-        };
-        if comp_sources.as_slice() != expected_basis
+        if expected_basis.is_empty()
+            || comp_sources.as_slice() != expected_basis
             || !comp_sources.iter().all(|s| observed_sources.contains(s))
             || comp.get("reason").is_some()
             || !comp
@@ -1533,7 +1535,8 @@ pub fn validate_host_identifier_payload(payload: &Value) -> Result<(), Identifie
         {
             return Err(IdentifierRefusal::InvalidPayload);
         }
-    } else if comp.get("identifier_ref").is_some()
+    } else if !comp_sources.iter().all(|s| expected_basis.contains(s))
+        || comp.get("identifier_ref").is_some()
         || !comp
             .get("reason")
             .and_then(Value::as_str)
@@ -2033,8 +2036,8 @@ pub fn validate_identifier_report_admission(
     validate_report_shape(report).map_err(|_| IdentifierRefusal::InvalidPayload)?;
     necessary_conditions(report, None).map_err(|_| IdentifierRefusal::InvalidPayload)?;
 
-    // Match the unique evidence descriptor by format_profile or payload digest
-    // (mirrors bind_native_observation_report so multi-evidence reports work cleanly).
+    // Select evidence descriptor by payload digest so reports carrying multiple
+    // distinct observations of the same profile admit cleanly without collision.
     let payload_digest =
         canonical_sha256_value(payload).map_err(|_| IdentifierRefusal::CanonicalizationFailed)?;
     let expected_prof = serde_json::json!({
@@ -2053,27 +2056,28 @@ pub fn validate_identifier_report_admission(
         .iter()
         .filter_map(Value::as_object)
         .filter(|rec_obj| {
-            rec_obj.get("format_profile") == Some(&expected_prof)
-                || rec_obj
-                    .get("format_profile")
-                    .and_then(Value::as_object)
-                    .and_then(|p| p.get("id"))
-                    .and_then(Value::as_str)
-                    == Some(expected_profile_id)
-                || rec_obj.get("digest").and_then(Value::as_str) == Some(payload_digest.as_str())
+            rec_obj.get("digest").and_then(Value::as_str) == Some(payload_digest.as_str())
         })
         .collect();
-    if matched.len() != 1 {
-        return Err(IdentifierRefusal::MethodMismatch);
+    if matched.is_empty() {
+        let has_matching_profile = evidence.iter().filter_map(Value::as_object).any(|r| {
+            r.get("method").and_then(Value::as_str) == Some(expected_method)
+                && r.get("format_profile") == Some(&expected_prof)
+        });
+        return Err(if has_matching_profile {
+            IdentifierRefusal::DigestMismatch
+        } else {
+            IdentifierRefusal::MethodMismatch
+        });
+    }
+    if matched.len() > 1 {
+        return Err(IdentifierRefusal::DigestMismatch);
     }
     let ev = matched[0];
     if ev.get("method").and_then(Value::as_str) != Some(expected_method)
         || ev.get("format_profile") != Some(&expected_prof)
     {
         return Err(IdentifierRefusal::MethodMismatch);
-    }
-    if ev.get("digest").and_then(Value::as_str) != Some(payload_digest.as_str()) {
-        return Err(IdentifierRefusal::DigestMismatch);
     }
 
     // Validate payload against its closed schema, pinned revision, and semantics,
@@ -2093,6 +2097,7 @@ pub fn validate_identifier_report_admission(
                 payload,
                 &derived.value,
                 &derived.derivation,
+                true,
             )?;
         }
         PROCESS_IDENTIFIER_PROFILE_ID => {
@@ -2109,12 +2114,39 @@ pub fn validate_identifier_report_admission(
                 payload,
                 &derived.value,
                 &derived.derivation,
+                false,
             )?;
         }
         _ => return Err(IdentifierRefusal::MethodMismatch),
     }
 
     Ok(())
+}
+
+fn source_allowed_on_platform(platform: &str, src: HostSource) -> bool {
+    match platform {
+        "linux" => matches!(
+            src,
+            HostSource::MachineId | HostSource::DmiProductUuid | HostSource::ContainerId
+        ),
+        "macos" => matches!(src, HostSource::IoPlatformUuid),
+        "windows" => matches!(src, HostSource::SmbiosUuid | HostSource::MachineGuid),
+        _ => false,
+    }
+}
+
+fn is_host_identifier_derivation(id: &str) -> bool {
+    id == HOST_COMPOSITE_DERIVATION_ID
+        || [
+            HostSource::MachineId,
+            HostSource::DmiProductUuid,
+            HostSource::IoPlatformUuid,
+            HostSource::ContainerId,
+            HostSource::SmbiosUuid,
+            HostSource::MachineGuid,
+        ]
+        .iter()
+        .any(|s| s.derivation_id() == id)
 }
 
 fn find_report_identifier<'a>(report: &'a Value, id: &str) -> Option<&'a Map<String, Value>> {
@@ -2132,6 +2164,7 @@ fn verify_declared_identifier_binding(
     payload: &Value,
     expected_value: &str,
     expected_derivation: &ProfileRef,
+    is_host_declaration: bool,
 ) -> Result<(), IdentifierRefusal> {
     if ev.get("collected_at") != payload.get("declared_at") {
         return Err(IdentifierRefusal::IdentifierBindingMismatch);
@@ -2140,6 +2173,23 @@ fn verify_declared_identifier_binding(
         .get("subject_ref")
         .and_then(Value::as_str)
         .ok_or(IdentifierRefusal::IdentifierBindingMismatch)?;
+    let subj_kind = report
+        .get("subjects")
+        .and_then(Value::as_array)
+        .and_then(|arr| {
+            arr.iter()
+                .find(|s| s.get("id").and_then(Value::as_str) == Some(ev_subj))
+        })
+        .and_then(|s| s.get("kind"))
+        .and_then(Value::as_str);
+    let kind_ok = if is_host_declaration {
+        subj_kind.is_some_and(|k| HOST_SUBJECT_KINDS.contains(&k))
+    } else {
+        subj_kind == Some("process")
+    };
+    if !kind_ok {
+        return Err(IdentifierRefusal::IdentifierBindingMismatch);
+    }
     let ident_ref = payload
         .get("identifier_ref")
         .and_then(Value::as_str)
@@ -2196,6 +2246,7 @@ fn verify_host_identifier_bindings(
     }
 
     let ns = payload.get("namespace");
+    let mut validated_refs = std::collections::BTreeSet::new();
     if let Some(sources) = payload.get("sources").and_then(Value::as_array) {
         for sp in sources {
             if sp.get("status").and_then(Value::as_str) == Some("observed") {
@@ -2227,6 +2278,7 @@ fn verify_host_identifier_bindings(
                 {
                     return Err(IdentifierRefusal::IdentifierBindingMismatch);
                 }
+                validated_refs.insert(iref);
             }
         }
     }
@@ -2236,11 +2288,6 @@ fn verify_host_identifier_bindings(
             .get("identifier_ref")
             .and_then(Value::as_str)
             .ok_or(IdentifierRefusal::IdentifierBindingMismatch)?;
-        if let Some(ev_iref) = ev.get("identifier_ref").and_then(Value::as_str) {
-            if ev_iref != iref {
-                return Err(IdentifierRefusal::IdentifierBindingMismatch);
-            }
-        }
         let ident = find_report_identifier(report, iref)
             .ok_or(IdentifierRefusal::IdentifierBindingMismatch)?;
         let expected_deriv = serde_json::json!({
@@ -2275,8 +2322,36 @@ fn verify_host_identifier_bindings(
         {
             return Err(IdentifierRefusal::IdentifierBindingMismatch);
         }
-    } else if ev.get("identifier_ref").is_some() {
-        return Err(IdentifierRefusal::IdentifierBindingMismatch);
+        validated_refs.insert(iref);
+    }
+
+    // Descriptor identifier_ref (if present) must reference one of this payload's
+    // validated observed source or composite identifiers.
+    if let Some(ev_iref) = ev.get("identifier_ref").and_then(Value::as_str) {
+        if !validated_refs.contains(ev_iref) {
+            return Err(IdentifierRefusal::IdentifierBindingMismatch);
+        }
+    }
+
+    // Reconcile report.identifiers for ev_subj: no unbacked host-source or
+    // host-composite identifier may be claimed for this subject.
+    if let Some(idents) = report.get("identifiers").and_then(Value::as_array) {
+        for item in idents {
+            if let Some(m) = item.as_object() {
+                if m.get("subject_ref").and_then(Value::as_str) == Some(ev_subj)
+                    && m.get("derivation")
+                        .and_then(Value::as_object)
+                        .and_then(|d| d.get("id"))
+                        .and_then(Value::as_str)
+                        .is_some_and(is_host_identifier_derivation)
+                {
+                    let id = m.get("id").and_then(Value::as_str).unwrap_or("");
+                    if !validated_refs.contains(id) {
+                        return Err(IdentifierRefusal::IdentifierBindingMismatch);
+                    }
+                }
+            }
+        }
     }
     Ok(())
 }

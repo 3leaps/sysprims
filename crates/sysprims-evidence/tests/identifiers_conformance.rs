@@ -895,5 +895,245 @@ fn review_round2_examples_and_strict_binding() {
         .unwrap_err(),
         IdentifierRefusal::IdentifierBindingMismatch
     );
-    let _ = HOST_IDENTIFIER_PROFILE_REVISION;
+
+    // Round 3 regressions:
+    // (1) Windows observed reserved source and Linux cross-OS source refused (GR-17)
+    let mut win_obs = host_ex.clone();
+    win_obs["platform_family"] = json!("windows");
+    win_obs["sources"] = json!([{
+        "source": "machine-guid",
+        "tier": "reserved",
+        "status": "observed",
+        "identifier_ref": "id-win"
+    }]);
+    win_obs["composite"] = json!({
+        "status": "unsupported",
+        "sources": [],
+        "reason": "windows-collector-not-qualified"
+    });
+    assert_eq!(
+        validate_host_identifier_payload(&win_obs).unwrap_err(),
+        IdentifierRefusal::InvalidPayload
+    );
+    let mut linux_cross = host_ex.clone();
+    linux_cross["sources"] = json!([{
+        "source": "io-platform-uuid",
+        "tier": "base",
+        "status": "observed",
+        "identifier_ref": "id-mac"
+    }]);
+    assert_eq!(
+        validate_host_identifier_payload(&linux_cross).unwrap_err(),
+        IdentifierRefusal::InvalidPayload
+    );
+
+    // (2) Custom process derivation_id refused (devrev GR-15)
+    let mut custom_deriv = bad_proc_input.clone();
+    custom_deriv.derivation_id = "urn:example:custom:v0".to_string();
+    assert_eq!(
+        derive_process_identifier(&custom_deriv).unwrap_err(),
+        IdentifierRefusal::InvalidDerivationId
+    );
+
+    // (3) Host absence payload cannot smuggle an unbacked host-composite identifier (GR-01)
+    let mut absent_host = host_ex.clone();
+    absent_host["sources"] = json!([{
+        "source": "machine-id",
+        "tier": "base",
+        "status": "inaccessible",
+        "reason": "permission-denied"
+    }]);
+    absent_host["composite"] = json!({
+        "status": "inaccessible",
+        "sources": [],
+        "reason": "base-tier-source-unavailable"
+    });
+    let absent_digest = canonical_sha256_value(&absent_host).unwrap();
+    let smuggled_host_report = build_observation_only_report_envelope(
+        "rep-absent-host",
+        absent_host["observed_at"].as_str().unwrap(),
+        &ReportProducer {
+            name: "sysprims".to_string(),
+            revision: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                .to_string(),
+        },
+        vec![json!({"id": "host-1", "kind": absent_host["host_subject_kind"]})],
+        vec![json!({
+            "id": "id-smuggled-comp",
+            "subject_ref": "host-1",
+            "namespace": absent_host["namespace"],
+            "value": "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+            "derivation": {
+                "id": "urn:3leaps:identity-evidence:host-composite:v0",
+                "revision": HOST_IDENTIFIER_PROFILE_REVISION,
+            },
+            "stability": "installation",
+            "clone_behavior": "copyable",
+        })],
+        vec![json!({
+            "id": "ev-host",
+            "subject_ref": "host-1",
+            "method": "os-observation",
+            "source": "linux-host-observer",
+            "collector": "sysprims",
+            "collected_at": absent_host["observed_at"],
+            "format_profile": {
+                "id": HOST_IDENTIFIER_PROFILE_ID,
+                "revision": HOST_IDENTIFIER_PROFILE_REVISION,
+            },
+            "digest": absent_digest,
+        })],
+    );
+    assert_eq!(
+        validate_identifier_report_admission(
+            &smuggled_host_report,
+            &absent_host,
+            HOST_IDENTIFIER_PROFILE_ID
+        )
+        .unwrap_err(),
+        IdentifierRefusal::IdentifierBindingMismatch
+    );
+
+    // (4) Same-profile multi-evidence report admits both distinct payloads by digest (GR-15)
+    let mut proc_ex_2 = proc_ex.clone();
+    proc_ex_2["process"]["subject_ref"] = json!("subj-proc-2");
+    proc_ex_2["process"]["pid"] = json!("4243");
+    proc_ex_2["identifier_ref"] = json!("id-proc-2");
+    let derived_proc_2 = validate_process_identifier_payload(&proc_ex_2)
+        .unwrap()
+        .unwrap();
+    let d1 = canonical_sha256_value(&proc_ex).unwrap();
+    let d2 = canonical_sha256_value(&proc_ex_2).unwrap();
+    let multi_proc_report = build_observation_only_report_envelope(
+        "rep-multi-proc",
+        proc_ex["observed_at"].as_str().unwrap(),
+        &ReportProducer {
+            name: "sysprims".to_string(),
+            revision: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                .to_string(),
+        },
+        vec![
+            json!({"id": "subj-proc-1", "kind": "process"}),
+            json!({"id": "subj-proc-2", "kind": "process"}),
+        ],
+        vec![
+            json!({
+                "id": "id-proc-1",
+                "subject_ref": "subj-proc-1",
+                "namespace": proc_ex["namespace"],
+                "value": derived_proc.value,
+                "derivation": {
+                    "id": PROCESS_IDENTIFIER_DERIVATION_ID,
+                    "revision": PROCESS_IDENTIFIER_PROFILE_REVISION,
+                },
+                "stability": "process",
+                "clone_behavior": "unknown",
+            }),
+            json!({
+                "id": "id-proc-2",
+                "subject_ref": "subj-proc-2",
+                "namespace": proc_ex_2["namespace"],
+                "value": derived_proc_2.value,
+                "derivation": {
+                    "id": PROCESS_IDENTIFIER_DERIVATION_ID,
+                    "revision": PROCESS_IDENTIFIER_PROFILE_REVISION,
+                },
+                "stability": "process",
+                "clone_behavior": "unknown",
+            }),
+        ],
+        vec![
+            json!({
+                "id": "ev-proc-1",
+                "subject_ref": "subj-proc-1",
+                "identifier_ref": "id-proc-1",
+                "method": "os-observation",
+                "source": "linux-proc-observer",
+                "collector": "sysprims",
+                "collected_at": proc_ex["observed_at"],
+                "format_profile": {
+                    "id": PROCESS_IDENTIFIER_PROFILE_ID,
+                    "revision": PROCESS_IDENTIFIER_PROFILE_REVISION,
+                },
+                "digest": d1,
+            }),
+            json!({
+                "id": "ev-proc-2",
+                "subject_ref": "subj-proc-2",
+                "identifier_ref": "id-proc-2",
+                "method": "os-observation",
+                "source": "linux-proc-observer",
+                "collector": "sysprims",
+                "collected_at": proc_ex_2["observed_at"],
+                "format_profile": {
+                    "id": PROCESS_IDENTIFIER_PROFILE_ID,
+                    "revision": PROCESS_IDENTIFIER_PROFILE_REVISION,
+                },
+                "digest": d2,
+            }),
+        ],
+    );
+    validate_identifier_report_admission(
+        &multi_proc_report,
+        &proc_ex,
+        PROCESS_IDENTIFIER_PROFILE_ID,
+    )
+    .unwrap();
+    validate_identifier_report_admission(
+        &multi_proc_report,
+        &proc_ex_2,
+        PROCESS_IDENTIFIER_PROFILE_ID,
+    )
+    .unwrap();
+
+    // (5) Host declaration bound to a process subject refused (devrev GR-16)
+    let hd_props = validate_host_declaration_payload(&host_decl_ex).unwrap();
+    let (hd_ident, _) =
+        derive_host_declaration(host_decl_ex["namespace"].as_str().unwrap(), &hd_props).unwrap();
+    let hd_digest = canonical_sha256_value(&host_decl_ex).unwrap();
+    let wrong_subj_decl = build_observation_only_report_envelope(
+        "rep-wrong-subj",
+        host_decl_ex["declared_at"].as_str().unwrap(),
+        &ReportProducer {
+            name: "sysprims".to_string(),
+            revision: "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+                .to_string(),
+        },
+        vec![json!({"id": "subj-1", "kind": "process"})],
+        vec![json!({
+            "id": host_decl_ex["identifier_ref"],
+            "subject_ref": "subj-1",
+            "namespace": hd_ident.namespace,
+            "value": hd_ident.value,
+            "derivation": {
+                "id": hd_ident.derivation.id,
+                "revision": hd_ident.derivation.revision,
+            },
+            "stability": "unknown",
+            "clone_behavior": "copyable",
+        })],
+        vec![json!({
+            "id": "ev-decl",
+            "subject_ref": "subj-1",
+            "identifier_ref": host_decl_ex["identifier_ref"],
+            "method": "declaration",
+            "source": "operator-input",
+            "collector": "ops",
+            "collected_at": host_decl_ex["declared_at"],
+            "format_profile": {
+                "id": HOST_DECLARATION_PROFILE_ID,
+                "revision": HOST_DECLARATION_PROFILE_REVISION,
+            },
+            "digest": hd_digest,
+        })],
+    );
+    assert_eq!(
+        validate_identifier_report_admission(
+            &wrong_subj_decl,
+            &host_decl_ex,
+            HOST_DECLARATION_PROFILE_ID
+        )
+        .unwrap_err(),
+        IdentifierRefusal::IdentifierBindingMismatch
+    );
 }

@@ -763,4 +763,62 @@ func TestReviewRound2ExamplesAndStrictBinding(t *testing.T) {
 	if code, ok := evidence.RefusalCode(err); !ok || code != evidence.RefusalUnestablishedHostScope {
 		t.Fatalf("declaration host_scope: got err=%v, want unestablished-host-scope", err)
 	}
+
+	// Custom process derivation_id refused (devrev GR-15)
+	_, err = evidence.DeriveProcessIdentifier(evidence.ProcessIdentifierInput{
+		PlatformFamily: "linux",
+		Namespace:      "example.test/procs",
+		DerivationID:   "urn:example:custom:v0",
+		HostScope: evidence.HostScopeDescriptor{
+			Namespace: "example.test/hosts",
+			Value:     "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+			Derivation: evidence.ProfileRef{
+				ID:       evidence.HostCompositeDerivationID,
+				Revision: evidence.HostIdentifierProfileRevision,
+			},
+			Stability:     "installation",
+			CloneBehavior: "copyable",
+		},
+		BootIDStatus:               "observed",
+		BootID:                     "550e8400-e29b-41d4-a716-446655440000",
+		PIDNumberingNamespaceState: "observed",
+		PIDNumberingNamespace:      "pidns:0:4:4026531836",
+		PID:                        "1234",
+		ObserverTimeNSStatus:       "observed",
+		ObserverTimeNSValue:        "timens:0:4:4026531834",
+		StartIdentityStatus:        "observed",
+		StartIdentityProfile: evidence.ProfileRef{
+			ID:       evidence.LinuxProcfsStatTimensScopedProfileID,
+			Revision: evidence.StartIdentityProfileRevision,
+		},
+		RawStartTicks: "987654321",
+	})
+	if code, ok := evidence.RefusalCode(err); !ok || code != evidence.RefusalInvalidDerivationID {
+		t.Fatalf("custom derivation_id: got err=%v, want invalid-derivation-id", err)
+	}
+
+	// Windows observed reserved source refused (GR-17)
+	winObs := map[string]any{
+		"profile":           hostEx["profile"],
+		"observed_at":       hostEx["observed_at"],
+		"namespace":         hostEx["namespace"],
+		"platform_family":   "windows",
+		"host_subject_kind": hostEx["host_subject_kind"],
+		"sources": []any{map[string]any{
+			"source":         "machine-guid",
+			"tier":           "reserved",
+			"status":         "observed",
+			"identifier_ref": "id-win",
+		}},
+		"composite": map[string]any{
+			"status":  "unsupported",
+			"sources": []any{},
+			"reason":  "windows-collector-not-qualified",
+		},
+		"continuity": hostEx["continuity"],
+		"collector":  hostEx["collector"],
+	}
+	if err := evidence.ValidateHostIdentifierPayload(winObs); err == nil {
+		t.Fatal("expected Windows observed machine-guid to be refused")
+	}
 }

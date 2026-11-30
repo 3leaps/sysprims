@@ -882,7 +882,7 @@ func DeriveProcessIdentifier(input ProcessIdentifierInput) (ObservedProcessIdent
 	if err := ValidateNamespace(input.Namespace); err != nil {
 		return ObservedProcessIdentifier{}, err
 	}
-	if input.DerivationID == "" || strings.ContainsRune(input.DerivationID, 0) {
+	if input.DerivationID != ProcessIdentifierDerivationID {
 		return ObservedProcessIdentifier{}, newRefusal(RefusalInvalidDerivationID)
 	}
 	if !IsEstablishedStability(input.HostScope.Stability) ||
@@ -1253,7 +1253,7 @@ func ValidateHostIdentifierPayload(payload map[string]any) error {
 		if !ok {
 			return newRefusal(RefusalInvalidPayload)
 		}
-		if _, dup := seenSources[src]; dup {
+		if _, dup := seenSources[src]; dup || !sourceAllowedOnPlatform(pf, src) {
 			return newRefusal(RefusalInvalidPayload)
 		}
 		seenSources[src] = struct{}{}
@@ -1264,6 +1264,9 @@ func ValidateHostIdentifierPayload(payload map[string]any) error {
 			return newRefusal(RefusalInvalidPayload)
 		}
 		if statusStr == "observed" {
+			if pf == "windows" {
+				return newRefusal(RefusalInvalidPayload)
+			}
 			if _, hasReason := sp["reason"]; hasReason {
 				return newRefusal(RefusalInvalidPayload)
 			}
@@ -1306,17 +1309,15 @@ func ValidateHostIdentifierPayload(payload map[string]any) error {
 		}
 		compSources = append(compSources, src)
 	}
+	var expectedBasis []HostSource
+	switch pf {
+	case "linux":
+		expectedBasis = []HostSource{HostSourceMachineID}
+	case "macos":
+		expectedBasis = []HostSource{HostSourceIOPlatformUUID}
+	}
 	if compStatus == "observed" {
-		var expectedBasis []HostSource
-		switch pf {
-		case "linux":
-			expectedBasis = []HostSource{HostSourceMachineID}
-		case "macos":
-			expectedBasis = []HostSource{HostSourceIOPlatformUUID}
-		default:
-			return newRefusal(RefusalInvalidPayload)
-		}
-		if len(compSources) != len(expectedBasis) {
+		if len(expectedBasis) == 0 || len(compSources) != len(expectedBasis) {
 			return newRefusal(RefusalInvalidPayload)
 		}
 		for i, src := range expectedBasis {
@@ -1335,6 +1336,18 @@ func ValidateHostIdentifierPayload(payload map[string]any) error {
 			return newRefusal(RefusalInvalidPayload)
 		}
 	} else {
+		for _, src := range compSources {
+			allowed := false
+			for _, b := range expectedBasis {
+				if src == b {
+					allowed = true
+					break
+				}
+			}
+			if !allowed {
+				return newRefusal(RefusalInvalidPayload)
+			}
+		}
 		if _, hasRef := comp["identifier_ref"]; hasRef {
 			return newRefusal(RefusalInvalidPayload)
 		}
@@ -1690,26 +1703,30 @@ func ValidateIdentifierReportAdmission(report, payload map[string]any, expectedP
 		if !ok {
 			continue
 		}
-		fpObj, _ := rec["format_profile"].(map[string]any)
-		fpID, _ := fpObj["id"].(string)
-		recDigest, _ := rec["digest"].(string)
-		if checkProfilePinMap(rec["format_profile"], expectedProfileID, expectedRev) ||
-			fpID == expectedProfileID ||
-			recDigest == payloadDigest {
+		if recDigest, _ := rec["digest"].(string); recDigest == payloadDigest {
 			matched = append(matched, rec)
 		}
 	}
-	if len(matched) != 1 {
+	if len(matched) == 0 {
+		for _, item := range evList {
+			rec, ok := item.(map[string]any)
+			if !ok {
+				continue
+			}
+			if method, _ := rec["method"].(string); method == expectedMethod &&
+				checkProfilePinMap(rec["format_profile"], expectedProfileID, expectedRev) {
+				return newRefusal(RefusalDigestMismatch)
+			}
+		}
 		return newRefusal(RefusalMethodMismatch)
+	}
+	if len(matched) > 1 {
+		return newRefusal(RefusalDigestMismatch)
 	}
 	ev := matched[0]
 	method, _ := ev["method"].(string)
 	if method != expectedMethod || !checkProfilePinMap(ev["format_profile"], expectedProfileID, expectedRev) {
 		return newRefusal(RefusalMethodMismatch)
-	}
-	recDigest, _ := ev["digest"].(string)
-	if recDigest != payloadDigest {
-		return newRefusal(RefusalDigestMismatch)
 	}
 
 	switch expectedProfileID {
@@ -1730,7 +1747,7 @@ func ValidateIdentifierReportAdmission(report, payload map[string]any, expectedP
 		if err != nil {
 			return err
 		}
-		if err := verifyDeclaredIdentifierBinding(report, ev, payload, derived.Value, derived.Derivation); err != nil {
+		if err := verifyDeclaredIdentifierBinding(report, ev, payload, derived.Value, derived.Derivation, true); err != nil {
 			return err
 		}
 	case ProcessIdentifierProfileID:
@@ -1751,11 +1768,39 @@ func ValidateIdentifierReportAdmission(report, payload map[string]any, expectedP
 		if err != nil {
 			return err
 		}
-		if err := verifyDeclaredIdentifierBinding(report, ev, payload, derived.Value, derived.Derivation); err != nil {
+		if err := verifyDeclaredIdentifierBinding(report, ev, payload, derived.Value, derived.Derivation, false); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func sourceAllowedOnPlatform(platform string, src HostSource) bool {
+	switch platform {
+	case "linux":
+		return src == HostSourceMachineID || src == HostSourceDMIProductUUID || src == HostSourceContainerID
+	case "macos":
+		return src == HostSourceIOPlatformUUID
+	case "windows":
+		return src == HostSourceSMBIOSUUID || src == HostSourceMachineGUID
+	default:
+		return false
+	}
+}
+
+func isHostIdentifierDerivation(id string) bool {
+	if id == HostCompositeDerivationID {
+		return true
+	}
+	for _, s := range []HostSource{
+		HostSourceMachineID, HostSourceDMIProductUUID, HostSourceIOPlatformUUID,
+		HostSourceContainerID, HostSourceSMBIOSUUID, HostSourceMachineGUID,
+	} {
+		if s.DerivationID() == id {
+			return true
+		}
+	}
+	return false
 }
 
 func findReportIdentifier(report map[string]any, id string) map[string]any {
@@ -1775,12 +1820,28 @@ func findReportIdentifier(report map[string]any, id string) map[string]any {
 	return nil
 }
 
-func verifyDeclaredIdentifierBinding(report, ev, payload map[string]any, expectedVal string, expectedDeriv ProfileRef) error {
+func verifyDeclaredIdentifierBinding(report, ev, payload map[string]any, expectedVal string, expectedDeriv ProfileRef, isHostDeclaration bool) error {
 	if ev["collected_at"] != payload["declared_at"] {
 		return newRefusal(RefusalIdentifierBindingMismatch)
 	}
 	evSubj, ok := ev["subject_ref"].(string)
 	if !ok || evSubj == "" {
+		return newRefusal(RefusalIdentifierBindingMismatch)
+	}
+	var subjKind string
+	if arr, ok := report["subjects"].([]any); ok {
+		for _, item := range arr {
+			if m, ok := item.(map[string]any); ok && m["id"] == evSubj {
+				subjKind, _ = m["kind"].(string)
+				break
+			}
+		}
+	}
+	if isHostDeclaration {
+		if _, ok := identHostSubjectKinds[subjKind]; !ok {
+			return newRefusal(RefusalIdentifierBindingMismatch)
+		}
+	} else if subjKind != "process" {
 		return newRefusal(RefusalIdentifierBindingMismatch)
 	}
 	iref, _ := payload["identifier_ref"].(string)
@@ -1828,6 +1889,7 @@ func verifyHostIdentifierBindings(report, ev, payload map[string]any) error {
 	}
 
 	ns, _ := payload["namespace"].(string)
+	validatedRefs := map[string]struct{}{}
 	if sources, ok := payload["sources"].([]any); ok {
 		for _, item := range sources {
 			sp, _ := item.(map[string]any)
@@ -1852,15 +1914,13 @@ func verifyHostIdentifierBindings(report, ev, payload map[string]any) error {
 					ident["clone_behavior"] != src.CloneBehavior() {
 					return newRefusal(RefusalIdentifierBindingMismatch)
 				}
+				validatedRefs[iref] = struct{}{}
 			}
 		}
 	}
 	comp, _ := payload["composite"].(map[string]any)
 	if status, _ := comp["status"].(string); status == "observed" {
 		iref, _ := comp["identifier_ref"].(string)
-		if evIRef, has := ev["identifier_ref"].(string); has && evIRef != iref {
-			return newRefusal(RefusalIdentifierBindingMismatch)
-		}
 		ident := findReportIdentifier(report, iref)
 		if ident == nil {
 			return newRefusal(RefusalIdentifierBindingMismatch)
@@ -1889,8 +1949,30 @@ func verifyHostIdentifierBindings(report, ev, payload map[string]any) error {
 			ident["clone_behavior"] != expectedClone {
 			return newRefusal(RefusalIdentifierBindingMismatch)
 		}
-	} else if _, hasIRef := ev["identifier_ref"]; hasIRef {
-		return newRefusal(RefusalIdentifierBindingMismatch)
+		validatedRefs[iref] = struct{}{}
+	}
+
+	if evIRef, has := ev["identifier_ref"].(string); has {
+		if _, ok := validatedRefs[evIRef]; !ok {
+			return newRefusal(RefusalIdentifierBindingMismatch)
+		}
+	}
+
+	if arr, ok := report["identifiers"].([]any); ok {
+		for _, item := range arr {
+			m, ok := item.(map[string]any)
+			if !ok || m["subject_ref"] != evSubj {
+				continue
+			}
+			d, _ := m["derivation"].(map[string]any)
+			dID, _ := d["id"].(string)
+			if isHostIdentifierDerivation(dID) {
+				id, _ := m["id"].(string)
+				if _, ok := validatedRefs[id]; !ok {
+					return newRefusal(RefusalIdentifierBindingMismatch)
+				}
+			}
+		}
 	}
 	return nil
 }
