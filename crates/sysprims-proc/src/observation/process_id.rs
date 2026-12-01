@@ -448,14 +448,18 @@ mod tests {
         })
         .unwrap();
         if host.composite.is_none() {
-            // Minimal containers without /etc/machine-id must fail closed.
-            assert!(cfg!(target_os = "linux"));
-            let err = collect_process_identifier(pid, &opts).unwrap_err();
-            assert!(
-                matches!(err, ProcessCollectionError::ContractViolation(ref msg) if msg.contains("host-scope-unavailable")),
-                "expected fail-closed host-scope-unavailable, got {err:?}"
-            );
-            return;
+            #[cfg(target_os = "linux")]
+            {
+                // Minimal containers without /etc/machine-id must fail closed.
+                let err = collect_process_identifier(pid, &opts).unwrap_err();
+                assert!(
+                    matches!(err, ProcessCollectionError::ContractViolation(ref msg) if msg.contains("host-scope-unavailable")),
+                    "expected fail-closed host-scope-unavailable, got {err:?}"
+                );
+                return;
+            }
+            #[cfg(not(target_os = "linux"))]
+            panic!("expected established host composite on non-Linux Unix host");
         }
         let a1 = collect_process_identifier(pid, &opts).unwrap();
         let a2 = collect_process_identifier(pid, &opts).unwrap();
