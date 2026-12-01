@@ -29,10 +29,15 @@ use thiserror::Error;
 use time::OffsetDateTime;
 
 pub mod host;
+pub mod process_id;
 pub use host::{
     collect_host_identifier, collect_linux_host_from_root, default_host_producer_revision,
     CollectedHostEvidence, HostCollectionError, HostCollectionOptions, HOST_COLLECTOR_NAME,
     HOST_COLLECTOR_VERSION, MAX_IOREG_STDOUT_BYTES,
+};
+pub use process_id::{
+    collect_process_identifier, CollectedProcessEvidence, ProcessCollectionError,
+    ProcessCollectionOptions,
 };
 
 #[cfg(target_os = "linux")]

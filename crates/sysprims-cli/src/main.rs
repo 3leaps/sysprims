@@ -89,7 +89,7 @@ struct Cli {
     log_format: LogFormat,
 
     /// The minimum log level to display.
-    #[arg(long, value_name = "LEVEL", default_value = "info")]
+    #[arg(long, value_name = "LEVEL", default_value = "warn")]
     log_level: tracing::Level,
 
     #[command(subcommand)]
@@ -158,6 +158,10 @@ enum Command {
     /// Emit observation-only host identifier evidence (canonical JSON or UUIDv8).
     #[command(name = "host-id")]
     HostId(HostIdArgs),
+
+    /// Emit observation-only process identifier evidence (canonical JSON or UUIDv8).
+    #[command(name = "process-id")]
+    ProcessId(ProcessIdArgs),
 }
 
 #[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -184,6 +188,39 @@ struct HostIdArgs {
     /// Opt-in elevated Linux DMI product_uuid probe (/sys/class/dmi/id/product_uuid).
     #[arg(long)]
     probe_dmi: bool,
+
+    /// Optional explicit UTC observation timestamp (YYYY-MM-DDTHH:MM:SSZ).
+    #[arg(long)]
+    observed_at: Option<String>,
+}
+
+#[derive(Parser, Debug)]
+#[command(group(
+    clap::ArgGroup::new("target")
+        .required(true)
+        .multiple(false)
+        .args(["pid", "parent"])
+))]
+struct ProcessIdArgs {
+    /// Target numeric PID (1..=2147483647).
+    #[arg(long)]
+    pid: Option<u32>,
+
+    /// Observe the parent process (for example, the calling shell).
+    #[arg(long)]
+    parent: bool,
+
+    /// Target process identifier namespace (non-empty UTF-8, <= 512 scalars).
+    #[arg(long, default_value = "local/process")]
+    namespace: String,
+
+    /// Host scope identifier namespace (non-empty UTF-8, <= 512 scalars).
+    #[arg(long, default_value = "local/host")]
+    host_namespace: String,
+
+    /// Output format written to stdout (diagnostics remain on stderr).
+    #[arg(long, value_enum, default_value_t = HostIdFormat::Report)]
+    format: HostIdFormat,
 
     /// Optional explicit UTC observation timestamp (YYYY-MM-DDTHH:MM:SSZ).
     #[arg(long)]
@@ -856,6 +893,7 @@ fn run_command(command: Command) -> Result<i32, SysprimsError> {
         Command::Ports(args) => run_ports(args),
         Command::Help(args) => Ok(run_help(args)),
         Command::HostId(args) => run_host_id(args),
+        Command::ProcessId(args) => run_process_id(args),
     }
 }
 
@@ -897,6 +935,69 @@ fn run_host_id(args: HostIdArgs) -> Result<i32, SysprimsError> {
                 .ok_or_else(|| {
                     SysprimsError::invalid_argument("composite host identifier unavailable")
                 })?;
+            writeln!(out, "{uuid}").map_err(|e| SysprimsError::invalid_argument(e.to_string()))?;
+        }
+    }
+    Ok(0)
+}
+
+fn resolve_parent_pid() -> Result<u32, SysprimsError> {
+    #[cfg(unix)]
+    let ppid = std::os::unix::process::parent_id();
+    #[cfg(not(unix))]
+    let ppid = sysprims_proc::get_process(std::process::id())?.ppid;
+
+    if ppid == 0 || ppid > i32::MAX as u32 {
+        return Err(SysprimsError::invalid_argument(format!(
+            "parent PID unavailable ({ppid})"
+        )));
+    }
+    Ok(ppid)
+}
+
+fn run_process_id(args: ProcessIdArgs) -> Result<i32, SysprimsError> {
+    use std::io::Write;
+    use sysprims_proc::observation::{collect_process_identifier, ProcessCollectionOptions};
+
+    let target_pid = if args.parent {
+        resolve_parent_pid()?
+    } else {
+        args.pid.ok_or_else(|| {
+            SysprimsError::invalid_argument("either --pid or --parent is required")
+        })?
+    };
+
+    let opts = ProcessCollectionOptions {
+        namespace: args.namespace,
+        host_namespace: args.host_namespace,
+        observed_at: args.observed_at,
+        ..Default::default()
+    };
+    let collected = collect_process_identifier(target_pid, &opts)
+        .map_err(|e| SysprimsError::invalid_argument(e.to_string()))?;
+
+    let mut out = std::io::stdout().lock();
+    match args.format {
+        HostIdFormat::Report => {
+            let bytes = collected
+                .canonical_report_bytes()
+                .map_err(|e| SysprimsError::invalid_argument(e.to_string()))?;
+            out.write_all(&bytes)
+                .and_then(|_| out.write_all(b"\n"))
+                .map_err(|e| SysprimsError::invalid_argument(e.to_string()))?;
+        }
+        HostIdFormat::Payload => {
+            let bytes = collected
+                .canonical_payload_bytes()
+                .map_err(|e| SysprimsError::invalid_argument(e.to_string()))?;
+            out.write_all(&bytes)
+                .and_then(|_| out.write_all(b"\n"))
+                .map_err(|e| SysprimsError::invalid_argument(e.to_string()))?;
+        }
+        HostIdFormat::UuidV8 => {
+            let uuid = collected
+                .uuid_v8()
+                .map_err(|e| SysprimsError::invalid_argument(e.to_string()))?;
             writeln!(out, "{uuid}").map_err(|e| SysprimsError::invalid_argument(e.to_string()))?;
         }
     }
