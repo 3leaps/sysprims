@@ -161,6 +161,48 @@ if not ok:
 		fi
 	fi
 	echo "[ok] live OS host-identifier report and payload canonical JSON identical between Rust and pure Go"
+
+	GOWORK=off CGO_ENABLED=0 go build -o "${work}/go-procidcli" ./procobserve/internal/procidcli
+	sleep 30 &
+	child_pid=$!
+	"${ROOT}/target/debug/sysprims" process-id \
+		--pid "$child_pid" \
+		--namespace "example.test/processes" \
+		--host-namespace "example.test/hosts" \
+		--observed-at "$fixed_ts" \
+		--format report >"${work}/procid-report-rust.json"
+	"${work}/go-procidcli" \
+		--pid "$child_pid" \
+		--namespace "example.test/processes" \
+		--host-namespace "example.test/hosts" \
+		--observed-at "$fixed_ts" \
+		--format report >"${work}/procid-report-go.json"
+	if ! cmp -s "${work}/procid-report-rust.json" "${work}/procid-report-go.json"; then
+		echo "error: live process-identifier report canonical JSON differs between Rust and Go" >&2
+		diff -u "${work}/procid-report-rust.json" "${work}/procid-report-go.json" >&2
+		exit 1
+	fi
+	"${ROOT}/target/debug/sysprims" process-id \
+		--pid "$child_pid" \
+		--namespace "example.test/processes" \
+		--host-namespace "example.test/hosts" \
+		--observed-at "$fixed_ts" \
+		--format payload >"${work}/procid-payload-rust.json"
+	"${work}/go-procidcli" \
+		--pid "$child_pid" \
+		--namespace "example.test/processes" \
+		--host-namespace "example.test/hosts" \
+		--observed-at "$fixed_ts" \
+		--format payload >"${work}/procid-payload-go.json"
+	if ! cmp -s "${work}/procid-payload-rust.json" "${work}/procid-payload-go.json"; then
+		echo "error: live process-identifier payload canonical JSON differs between Rust and Go" >&2
+		diff -u "${work}/procid-payload-rust.json" "${work}/procid-payload-go.json" >&2
+		exit 1
+	fi
+	kill "$child_pid" 2>/dev/null || true
+	wait "$child_pid" 2>/dev/null || true
+	child_pid=""
+	echo "[ok] live OS process-identifier report and payload canonical JSON identical between Rust and pure Go"
 	;;
 esac
 
