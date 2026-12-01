@@ -17,7 +17,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use sysprims_core::{SysprimsError, SysprimsResult};
 use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER,
-    INVALID_HANDLE_VALUE, NO_ERROR,
+    ERROR_INVALID_PARAMETER, INVALID_HANDLE_VALUE, NO_ERROR,
 };
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, GetExtendedUdpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCP6TABLE_OWNER_PID,
@@ -698,10 +698,18 @@ pub(crate) fn memory_footprint_bytes_impl(pid: u32) -> SysprimsResult<u64> {
     unsafe {
         let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
         if handle.is_null() {
-            return Err(SysprimsError::permission_denied(
-                pid,
-                "memory_footprint_bytes",
-            ));
+            let err = GetLastError();
+            return match err {
+                ERROR_INVALID_PARAMETER => Err(SysprimsError::not_found(pid)),
+                ERROR_ACCESS_DENIED => Err(SysprimsError::permission_denied(
+                    pid,
+                    "memory_footprint_bytes",
+                )),
+                _ => Err(SysprimsError::internal(format!(
+                    "OpenProcess failed for PID {}: win32 error {}",
+                    pid, err
+                ))),
+            };
         }
 
         let mut counters: PROCESS_MEMORY_COUNTERS_EX = mem::zeroed();
@@ -712,11 +720,21 @@ pub(crate) fn memory_footprint_bytes_impl(pid: u32) -> SysprimsResult<u64> {
             (&mut counters as *mut PROCESS_MEMORY_COUNTERS_EX).cast::<PROCESS_MEMORY_COUNTERS>(),
             counters.cb,
         ) != 0;
+        let last_err = if ok { 0 } else { GetLastError() };
 
         CloseHandle(handle);
 
         if !ok {
-            return Err(SysprimsError::internal("GetProcessMemoryInfo failed"));
+            return match last_err {
+                ERROR_ACCESS_DENIED => Err(SysprimsError::permission_denied(
+                    pid,
+                    "memory_footprint_bytes",
+                )),
+                _ => Err(SysprimsError::internal(format!(
+                    "GetProcessMemoryInfo failed for PID {}: win32 error {}",
+                    pid, last_err
+                ))),
+            };
         }
 
         Ok(counters.PrivateUsage as u64)

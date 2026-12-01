@@ -659,28 +659,34 @@ pub fn cpu_total_time_ns(pid: u32) -> SysprimsResult<u64> {
     platform::cpu_total_time_ns_impl(pid)
 }
 
-/// Get physical memory footprint of a process in bytes.
+/// Get a process's memory footprint in bytes using each platform's native
+/// non-RSS footprint metric.
 ///
 /// Unlike [`ProcessInfo::memory_kb`] (which reports resident set size, RSS),
-/// this function returns the platform's physical memory footprint metric so
-/// callers never conflate compressed or clean shared pages with physical
-/// footprint:
+/// this function queries each platform's footprint/private-memory accounting
+/// metric without silently substituting RSS:
 ///
 /// - **macOS:** `proc_pid_rusage(pid, RUSAGE_INFO_V2)` → `ri_phys_footprint`
-///   (matches Activity Monitor's Memory column, including compressed memory).
+///   (physical memory footprint in bytes, matching Activity Monitor's Memory
+///   column and including compressed memory).
 /// - **Linux:** `RssAnon + VmSwap` from `/proc/[pid]/status` (private anonymous
-///   plus swapped memory in bytes, excluding clean shared file-backed pages).
-///   Returns [`SysprimsError::NotSupported`] if `RssAnon` is absent (for
-///   example on kernel threads).
+///   resident plus swapped-out memory in bytes, excluding clean shared
+///   file-backed pages). Returns [`SysprimsError::NotSupported`] if `RssAnon`
+///   is absent (for example on kernel threads) or accounting lines are malformed.
 /// - **Windows:** `GetProcessMemoryInfo` (`PROCESS_MEMORY_COUNTERS_EX.PrivateUsage`,
-///   private committed bytes).
+///   private committed memory in bytes, which includes committed private pages
+///   whether currently resident or paged out).
+///
+/// Note that these platform metrics are not identical across operating systems
+/// (for example, Linux includes swapped-out anonymous memory and Windows reports
+/// private committed bytes rather than strictly resident physical RAM).
 ///
 /// # Examples
 ///
 /// ```rust,no_run
 /// let pid = std::process::id();
 /// let bytes = sysprims_proc::memory_footprint_bytes(pid).unwrap();
-/// println!("physical memory footprint: {} bytes", bytes);
+/// println!("memory footprint: {} bytes", bytes);
 /// ```
 pub fn memory_footprint_bytes(pid: u32) -> SysprimsResult<u64> {
     const MAX_SAFE_PID: u32 = i32::MAX as u32;
