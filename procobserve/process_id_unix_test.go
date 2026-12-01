@@ -6,6 +6,8 @@ package procobserve_test
 
 import (
 	"os"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/3leaps/sysprims/procobserve"
@@ -24,7 +26,25 @@ func TestCollectProcessIdentifierLiveSelfAndUnsafePIDs(t *testing.T) {
 		t.Fatal("expected error for u32::MAX PID")
 	}
 
+	hostOpts := procobserve.DefaultHostCollectionOptions()
+	hostOpts.Namespace = opts.HostNamespace
+	hostOpts.ObservedAt = opts.ObservedAt
+	host, err := procobserve.CollectHostIdentifier(hostOpts)
+	if err != nil {
+		t.Fatalf("CollectHostIdentifier failed: %v", err)
+	}
+
 	selfPID := uint32(os.Getpid())
+	if host.Composite == nil {
+		if runtime.GOOS != "linux" {
+			t.Fatalf("expected established host composite on %s", runtime.GOOS)
+		}
+		if _, err := procobserve.CollectProcessIdentifier(selfPID, opts); err == nil || !strings.Contains(err.Error(), "host-scope-unavailable") {
+			t.Fatalf("expected fail-closed host-scope-unavailable in container without machine-id, got %v", err)
+		}
+		return
+	}
+
 	a1, err := procobserve.CollectProcessIdentifier(selfPID, opts)
 	if err != nil {
 		t.Fatalf("CollectProcessIdentifier(self) pass 1 failed: %v", err)
