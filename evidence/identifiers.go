@@ -701,7 +701,7 @@ func DeriveHostComposite(namespace, platformFamily string, observedSources map[H
 	writeLP(&buf, HostCompositeDerivationID)
 	writeLP(&buf, platformFamily)
 	var cnt [4]byte
-	binary.BigEndian.PutUint32(cnt[:], uint32(len(pairs)))
+	binary.BigEndian.PutUint32(cnt[:], checkedUint32Len(len(pairs)))
 	buf.Write(cnt[:])
 
 	stability := "device"
@@ -2214,9 +2214,16 @@ func writeLP(buf *bytes.Buffer, s string) {
 	writeLPBytes(buf, []byte(s))
 }
 
+func checkedUint32Len(n int) uint32 {
+	if n < 0 || n > math.MaxUint32 {
+		panic("evidence: length exceeds uint32")
+	}
+	return uint32(n)
+}
+
 func writeLPBytes(buf *bytes.Buffer, b []byte) {
 	var lenBuf [4]byte
-	binary.BigEndian.PutUint32(lenBuf[:], uint32(len(b)))
+	binary.BigEndian.PutUint32(lenBuf[:], checkedUint32Len(len(b)))
 	buf.Write(lenBuf[:])
 	buf.Write(b)
 }
