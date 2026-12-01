@@ -659,6 +659,50 @@ pub fn cpu_total_time_ns(pid: u32) -> SysprimsResult<u64> {
     platform::cpu_total_time_ns_impl(pid)
 }
 
+/// Get a process's memory footprint in bytes using each platform's native
+/// non-RSS footprint metric.
+///
+/// Unlike [`ProcessInfo::memory_kb`] (which reports resident set size, RSS),
+/// this function queries each platform's footprint/private-memory accounting
+/// metric without silently substituting RSS:
+///
+/// - **macOS:** `proc_pid_rusage(pid, RUSAGE_INFO_V2)` → `ri_phys_footprint`
+///   (physical memory footprint in bytes, matching Activity Monitor's Memory
+///   column and including compressed memory).
+/// - **Linux:** `RssAnon + VmSwap` from `/proc/[pid]/status` (private anonymous
+///   resident plus swapped-out memory in bytes, excluding clean shared
+///   file-backed pages). Returns [`SysprimsError::NotSupported`] if `RssAnon`
+///   is absent (for example on kernel threads) or accounting lines are malformed.
+/// - **Windows:** `GetProcessMemoryInfo` (`PROCESS_MEMORY_COUNTERS_EX.PrivateUsage`,
+///   private committed memory in bytes, which includes committed private pages
+///   whether currently resident or paged out).
+///
+/// Note that these platform metrics are not identical across operating systems
+/// (for example, Linux includes swapped-out anonymous memory and Windows reports
+/// private committed bytes rather than strictly resident physical RAM).
+///
+/// # Examples
+///
+/// ```rust,no_run
+/// let pid = std::process::id();
+/// let bytes = sysprims_proc::memory_footprint_bytes(pid).unwrap();
+/// println!("memory footprint: {} bytes", bytes);
+/// ```
+pub fn memory_footprint_bytes(pid: u32) -> SysprimsResult<u64> {
+    const MAX_SAFE_PID: u32 = i32::MAX as u32;
+
+    if pid == 0 {
+        return Err(SysprimsError::invalid_argument("PID 0 is not valid"));
+    }
+    if pid > MAX_SAFE_PID {
+        return Err(SysprimsError::invalid_argument(format!(
+            "PID {} exceeds maximum safe value {}",
+            pid, MAX_SAFE_PID
+        )));
+    }
+    platform::memory_footprint_bytes_impl(pid)
+}
+
 /// Get a snapshot of listening ports.
 ///
 /// # Examples
@@ -2305,7 +2349,33 @@ mod tests {
                 ),
                 "cpu_total_time_ns must reject unsafe PID {pid}"
             );
+            assert!(
+                matches!(
+                    memory_footprint_bytes(pid),
+                    Err(SysprimsError::InvalidArgument { .. })
+                ),
+                "memory_footprint_bytes must reject unsafe PID {pid}"
+            );
         }
+    }
+
+    #[test]
+    fn test_memory_footprint_bytes_self() {
+        let pid = std::process::id();
+        let footprint = memory_footprint_bytes(pid).unwrap();
+        assert!(footprint > 0, "self physical footprint must be > 0");
+    }
+
+    #[test]
+    fn test_memory_footprint_bytes_nonexistent_pid() {
+        let result = memory_footprint_bytes(99_999_999);
+        assert!(
+            matches!(
+                result,
+                Err(SysprimsError::NotFound { .. } | SysprimsError::PermissionDenied { .. })
+            ),
+            "unexpected result for nonexistent PID: {result:?}"
+        );
     }
 
     #[test]

@@ -287,6 +287,8 @@ extern "C" {
 
     fn proc_pidpath(pid: c_int, buffer: *mut c_void, buffersize: u32) -> c_int;
 
+    fn proc_pid_rusage(pid: c_int, flavor: c_int, buffer: *mut c_void) -> c_int;
+
     fn mach_timebase_info(info: *mut MachTimebaseInfo) -> c_int;
 }
 
@@ -1330,6 +1332,32 @@ pub(crate) fn cpu_total_time_ns_impl(pid: u32) -> SysprimsResult<u64> {
     Ok(mach_time_to_ns(total_mach_time))
 }
 
+pub(crate) fn memory_footprint_bytes_impl(pid: u32) -> SysprimsResult<u64> {
+    let mut info: libc::rusage_info_v2 = unsafe { mem::zeroed() };
+    let ret = unsafe {
+        proc_pid_rusage(
+            pid as c_int,
+            libc::RUSAGE_INFO_V2,
+            (&mut info as *mut libc::rusage_info_v2).cast::<c_void>(),
+        )
+    };
+    if ret == 0 {
+        return Ok(info.ri_phys_footprint);
+    }
+    let err = std::io::Error::last_os_error();
+    match err.raw_os_error() {
+        Some(libc::ESRCH) => Err(SysprimsError::not_found(pid)),
+        Some(libc::EPERM) | Some(libc::EACCES) => Err(SysprimsError::permission_denied(
+            pid,
+            "memory_footprint_bytes",
+        )),
+        _ => Err(SysprimsError::internal(format!(
+            "proc_pid_rusage(RUSAGE_INFO_V2) failed for PID {}: {}",
+            pid, err
+        ))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1379,5 +1407,15 @@ mod tests {
         let uid = unsafe { libc::geteuid() };
         let name = get_username(uid);
         assert!(name.is_some());
+    }
+
+    #[test]
+    fn test_memory_footprint_bytes_self_and_nonexistent() {
+        let pid = std::process::id();
+        let bytes = memory_footprint_bytes_impl(pid).unwrap();
+        assert!(bytes > 0, "self ri_phys_footprint must be > 0");
+
+        let missing = memory_footprint_bytes_impl(99_999_999);
+        assert!(matches!(missing, Err(SysprimsError::NotFound { .. })));
     }
 }

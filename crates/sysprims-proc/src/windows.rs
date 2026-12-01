@@ -17,7 +17,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use sysprims_core::{SysprimsError, SysprimsResult};
 use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER,
-    INVALID_HANDLE_VALUE, NO_ERROR,
+    ERROR_INVALID_PARAMETER, INVALID_HANDLE_VALUE, NO_ERROR,
 };
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, GetExtendedUdpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCP6TABLE_OWNER_PID,
@@ -33,7 +33,9 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, Thread32First, Thread32Next,
     PROCESSENTRY32W, TH32CS_SNAPPROCESS, TH32CS_SNAPTHREAD, THREADENTRY32,
 };
-use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+use windows_sys::Win32::System::ProcessStatus::{
+    GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+};
 use windows_sys::Win32::System::Threading::{
     GetExitCodeProcess, GetProcessTimes, OpenProcess, QueryFullProcessImageNameW,
     WaitForSingleObject, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -689,6 +691,53 @@ pub(crate) fn cpu_total_time_ns_impl(pid: u32) -> SysprimsResult<u64> {
         let total_100ns = kernel_100ns.saturating_add(user_100ns);
 
         Ok(total_100ns.saturating_mul(100))
+    }
+}
+
+pub(crate) fn memory_footprint_bytes_impl(pid: u32) -> SysprimsResult<u64> {
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            let err = GetLastError();
+            return match err {
+                ERROR_INVALID_PARAMETER => Err(SysprimsError::not_found(pid)),
+                ERROR_ACCESS_DENIED => Err(SysprimsError::permission_denied(
+                    pid,
+                    "memory_footprint_bytes",
+                )),
+                _ => Err(SysprimsError::internal(format!(
+                    "OpenProcess failed for PID {}: win32 error {}",
+                    pid, err
+                ))),
+            };
+        }
+
+        let mut counters: PROCESS_MEMORY_COUNTERS_EX = mem::zeroed();
+        counters.cb = mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+
+        let ok = GetProcessMemoryInfo(
+            handle,
+            (&mut counters as *mut PROCESS_MEMORY_COUNTERS_EX).cast::<PROCESS_MEMORY_COUNTERS>(),
+            counters.cb,
+        ) != 0;
+        let last_err = if ok { 0 } else { GetLastError() };
+
+        CloseHandle(handle);
+
+        if !ok {
+            return match last_err {
+                ERROR_ACCESS_DENIED => Err(SysprimsError::permission_denied(
+                    pid,
+                    "memory_footprint_bytes",
+                )),
+                _ => Err(SysprimsError::internal(format!(
+                    "GetProcessMemoryInfo failed for PID {}: win32 error {}",
+                    pid, last_err
+                ))),
+            };
+        }
+
+        Ok(counters.PrivateUsage as u64)
     }
 }
 
