@@ -204,6 +204,7 @@ func main() {
 		parityPath = filepath.Join(testRoot, "parity-cases.json")
 	}
 	runAll(corpusDir, parityPath)
+	runV0215IdentifierVectors(corpusDir)
 }
 
 func runAll(corpusDir, parityPath string) {
@@ -838,5 +839,211 @@ func runExtraDerivationPack(path string) {
 		default:
 			panic("unsupported derivation vector kind " + kind + " on " + id)
 		}
+	}
+}
+
+func runV0215IdentifierVectors(corpusDir string) {
+	// 10. Crucible v0.2.15 host/process identifiers, UUIDv8, declarations, and comparator
+	profilesDir := filepath.Join(corpusDir, "profiles")
+	var hostVecs struct {
+		DerivationVectors []struct {
+			ID             string `json:"id"`
+			Namespace      string `json:"namespace"`
+			DerivationID   string `json:"derivation_id"`
+			Source         string `json:"source"`
+			CanonicalValue string `json:"canonical_value"`
+		} `json:"derivation_vectors"`
+		CompositeVectors []struct {
+			ID              string            `json:"id"`
+			Namespace       string            `json:"namespace"`
+			PlatformFamily  string            `json:"platform_family"`
+			ObservedSources map[string]string `json:"observed_sources"`
+		} `json:"composite_vectors"`
+		UUIDv8Vectors []struct {
+			ID          string `json:"id"`
+			SHA256Value string `json:"sha256_value"`
+		} `json:"uuid_v8_vectors"`
+		SourceValidationVectors []struct {
+			ID       string `json:"id"`
+			Source   string `json:"source"`
+			Raw      string `json:"raw"`
+			FileKind string `json:"file_kind"`
+		} `json:"source_validation_vectors"`
+		NamespaceValidationVectors []struct {
+			ID        string `json:"id"`
+			Namespace string `json:"namespace"`
+		} `json:"namespace_validation_vectors"`
+	}
+	if err := json.Unmarshal(readFixtureBytes(filepath.Join(profilesDir, "host-identifier", "vectors.json")), &hostVecs); err != nil {
+		panic(err)
+	}
+	for _, v := range hostVecs.DerivationVectors {
+		got, err := evidence.DeriveHostSourceToken(v.Namespace, v.DerivationID, v.Source, v.CanonicalValue)
+		if err != nil {
+			panic(err)
+		}
+		emitLine(map[string]any{"suite": "host-id-derive", "id": v.ID, "outcome": got})
+	}
+	for _, v := range hostVecs.CompositeVectors {
+		obs := make(map[evidence.HostSource]string, len(v.ObservedSources))
+		for k, val := range v.ObservedSources {
+			src, ok := evidence.ParseHostSource(k)
+			if !ok {
+				panic("unknown source " + k)
+			}
+			obs[src] = val
+		}
+		ident, err := evidence.DeriveHostComposite(v.Namespace, v.PlatformFamily, obs)
+		var out string
+		if err != nil {
+			out, _ = evidence.RefusalCode(err)
+		} else {
+			out = ident.Value + "|" + ident.Stability + "|" + ident.CloneBehavior
+		}
+		emitLine(map[string]any{"suite": "host-id-composite", "id": v.ID, "outcome": out})
+	}
+	for _, v := range hostVecs.UUIDv8Vectors {
+		got, err := evidence.ToUUIDv8(v.SHA256Value)
+		if err != nil {
+			panic(err)
+		}
+		emitLine(map[string]any{"suite": "host-id-uuidv8", "id": v.ID, "outcome": got})
+	}
+	for _, v := range hostVecs.SourceValidationVectors {
+		src, ok := evidence.ParseHostSource(v.Source)
+		if !ok {
+			panic("unknown source " + v.Source)
+		}
+		canon, err := evidence.ValidateHostSourceValue(src, v.Raw, evidence.SourceFileKind(v.FileKind))
+		var out string
+		if err != nil {
+			code, _ := evidence.RefusalCode(err)
+			out = "err:" + code
+		} else {
+			out = "ok:" + canon
+		}
+		emitLine(map[string]any{"suite": "host-id-source", "id": v.ID, "outcome": out})
+	}
+	for _, v := range hostVecs.NamespaceValidationVectors {
+		err := evidence.ValidateNamespace(v.Namespace)
+		out := "ok"
+		if err != nil {
+			out, _ = evidence.RefusalCode(err)
+		}
+		emitLine(map[string]any{"suite": "host-id-namespace", "id": v.ID, "outcome": out})
+	}
+
+	var hostCmp struct {
+		Cases []struct {
+			ID        string                     `json:"id"`
+			Baseline  evidence.HostCompareSide   `json:"baseline"`
+			Candidate evidence.HostCompareSide   `json:"candidate"`
+			Policy    evidence.HostComparePolicy `json:"policy"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(readFixtureBytes(filepath.Join(profilesDir, "host-identifier", "comparison-cases.json")), &hostCmp); err != nil {
+		panic(err)
+	}
+	for _, c := range hostCmp.Cases {
+		verdict := evidence.CompareHostIdentifiers(c.Baseline, c.Candidate, c.Policy)
+		emitLine(map[string]any{"suite": "host-compare", "id": c.ID, "outcome": verdict.QualifiedSlug()})
+	}
+
+	var hostDecl struct {
+		DerivationVectors []struct {
+			ID                 string                             `json:"id"`
+			Namespace          string                             `json:"namespace"`
+			DeclaredProperties evidence.HostDeclarationProperties `json:"declared_properties"`
+		} `json:"derivation_vectors"`
+	}
+	if err := json.Unmarshal(readFixtureBytes(filepath.Join(profilesDir, "host-declaration", "vectors.json")), &hostDecl); err != nil {
+		panic(err)
+	}
+	for _, v := range hostDecl.DerivationVectors {
+		ident, _, err := evidence.DeriveHostDeclaration(v.Namespace, v.DeclaredProperties)
+		var out string
+		if err != nil {
+			out, _ = evidence.RefusalCode(err)
+		} else {
+			out = ident.Value
+		}
+		emitLine(map[string]any{"suite": "host-declaration", "id": v.ID, "outcome": out})
+	}
+
+	var procID struct {
+		DerivationVectors []struct {
+			ID                     string                       `json:"id"`
+			PlatformFamily         string                       `json:"platform_family"`
+			Namespace              string                       `json:"namespace"`
+			DerivationID           string                       `json:"derivation_id"`
+			HostScope              evidence.HostScopeDescriptor `json:"host_scope"`
+			BootID                 string                       `json:"boot_id"`
+			PIDNumberingNamespace  string                       `json:"pid_numbering_namespace"`
+			PID                    string                       `json:"pid"`
+			ObserverTimeNSStatus   string                       `json:"observer_time_namespace_status"`
+			ObserverTimeNSValue    *string                      `json:"observer_time_namespace_value"`
+			RawStartTicks          string                       `json:"raw_start_ticks"`
+			StartIdentityProfileID string                       `json:"start_identity_profile_id"`
+		} `json:"derivation_vectors"`
+	}
+	if err := json.Unmarshal(readFixtureBytes(filepath.Join(profilesDir, "process-identifier", "vectors.json")), &procID); err != nil {
+		panic(err)
+	}
+	for _, v := range procID.DerivationVectors {
+		pidNSState := "observed"
+		if v.PlatformFamily == "macos" || v.PlatformFamily == "windows" {
+			pidNSState = "unsupported"
+		}
+		var obsTimeVal string
+		if v.ObserverTimeNSValue != nil {
+			obsTimeVal = *v.ObserverTimeNSValue
+		}
+		ident, err := evidence.DeriveProcessIdentifier(evidence.ProcessIdentifierInput{
+			PlatformFamily:             v.PlatformFamily,
+			Namespace:                  v.Namespace,
+			DerivationID:               v.DerivationID,
+			HostScope:                  v.HostScope,
+			BootIDStatus:               "observed",
+			BootID:                     v.BootID,
+			PIDNumberingNamespaceState: pidNSState,
+			PIDNumberingNamespace:      v.PIDNumberingNamespace,
+			PID:                        v.PID,
+			ObserverTimeNSStatus:       v.ObserverTimeNSStatus,
+			ObserverTimeNSValue:        obsTimeVal,
+			StartIdentityStatus:        "observed",
+			StartIdentityProfile: evidence.ProfileRef{
+				ID:       v.StartIdentityProfileID,
+				Revision: evidence.StartIdentityProfileRevision,
+			},
+			RawStartTicks: v.RawStartTicks,
+		})
+		var out string
+		if err != nil {
+			out, _ = evidence.RefusalCode(err)
+		} else {
+			out = ident.Value + "|" + ident.ProjectedStartIdentity
+		}
+		emitLine(map[string]any{"suite": "process-identifier", "id": v.ID, "outcome": out})
+	}
+
+	var procDecl struct {
+		DerivationVectors []struct {
+			ID                 string                                `json:"id"`
+			Namespace          string                                `json:"namespace"`
+			DeclaredProperties evidence.ProcessDeclarationProperties `json:"declared_properties"`
+		} `json:"derivation_vectors"`
+	}
+	if err := json.Unmarshal(readFixtureBytes(filepath.Join(profilesDir, "process-declaration", "vectors.json")), &procDecl); err != nil {
+		panic(err)
+	}
+	for _, v := range procDecl.DerivationVectors {
+		ident, _, err := evidence.DeriveProcessDeclaration(v.Namespace, v.DeclaredProperties)
+		var out string
+		if err != nil {
+			out, _ = evidence.RefusalCode(err)
+		} else {
+			out = ident.Value
+		}
+		emitLine(map[string]any{"suite": "process-declaration", "id": v.ID, "outcome": out})
 	}
 }

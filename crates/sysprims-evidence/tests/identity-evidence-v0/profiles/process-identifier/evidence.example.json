@@ -1,7 +1,7 @@
 {
   "profile": {
     "id": "urn:3leaps:identity-evidence:process-identifier:v0",
-    "revision": "sha256:5eb580be9d25f03f1b2fa30da5f728ec2f3a14f608830cd9263ce86ee9e66077"
+    "revision": "sha256:b59ff0da2d9cb416ece8249845512140e68055f9ad0fc49eff45957f1d144a5f"
   },
   "observed_at": "2026-11-29T12:00:00Z",
   "namespace": "example.test/processes",

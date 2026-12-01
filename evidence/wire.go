@@ -99,20 +99,33 @@ func AdmitReportReader(r io.Reader) (AdmittedWire, error) {
 	return AdmitReportBytes(buf)
 }
 
-// CanonicalSHA256Value computes sha256:<lowercase hex> over the RFC 8785
-// canonical JSON form of a validated JSON value.
-func CanonicalSHA256Value(v any) (string, error) {
+// MarshalCanonicalJSON serializes a validated Go value to deterministic RFC 8785
+// canonical JSON bytes via github.com/3leaps/canonprims/canon.
+func MarshalCanonicalJSON(v any) ([]byte, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
-		return "", &WireRefusal{Code: "invalid_json"}
+		return nil, &WireRefusal{Code: "invalid_json"}
 	}
-	dig, err := canon.Digest(canon.JCS, raw, canon.DefaultLimits(), "sha256")
+	canonicalBytes, err := canon.Canonicalize(canon.JCS, raw, canon.DefaultLimits())
 	if err != nil {
 		var ref canon.Refusal
 		if errors.As(err, &ref) {
-			return "", &WireRefusal{Code: string(ref.Code)}
+			return nil, &WireRefusal{Code: string(ref.Code)}
 		}
-		return "", &WireRefusal{Code: "invalid_json"}
+		return nil, &WireRefusal{Code: "invalid_json"}
 	}
-	return dig, nil
+	if len(canonicalBytes) > MaxCanonicalBytes {
+		return nil, &WireRefusal{Code: "canonical-report-too-large"}
+	}
+	return canonicalBytes, nil
+}
+
+// CanonicalSHA256Value computes sha256:<lowercase hex> over the RFC 8785
+// canonical JSON form of a validated JSON value.
+func CanonicalSHA256Value(v any) (string, error) {
+	canonicalBytes, err := MarshalCanonicalJSON(v)
+	if err != nil {
+		return "", err
+	}
+	return sha256Prefixed(canonicalBytes), nil
 }

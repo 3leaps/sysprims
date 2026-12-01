@@ -14,14 +14,19 @@ use serde_json::{json, Value};
 use sysprims_evidence::{
     admit_and_validate_report, admit_live_observation, admit_report_bytes,
     bind_native_observation_report, canonical_sha256_value, check_import_collisions,
-    compare_native_observations_json, derive_arguments_digest, derive_executable_digest,
-    derive_linux_namespace_context_digest, derive_linux_security_context_digest, json_equal,
-    linux_id_is_unambiguously_mapped, necessary_conditions, process_session_fit,
-    project_host_scope_urn, project_to_local_process_session_process_json,
-    validate_observation_shape, validate_provenance_dag, validate_report_shape,
-    validate_session_bundle_shape, ProfileRef, LOCAL_PROCESS_SESSION_PROFILE_ID,
-    LOCAL_PROCESS_SESSION_PROFILE_REVISION, NATIVE_PROCESS_OBSERVATION_PROFILE_ID,
-    NATIVE_PROCESS_OBSERVATION_PROFILE_REVISION,
+    compare_host_identifiers, compare_native_observations_json, derive_arguments_digest,
+    derive_executable_digest, derive_host_composite, derive_host_declaration,
+    derive_host_source_token, derive_linux_namespace_context_digest,
+    derive_linux_security_context_digest, derive_process_declaration, derive_process_identifier,
+    json_equal, linux_id_is_unambiguously_mapped, necessary_conditions, process_session_fit,
+    project_host_scope_urn, project_to_local_process_session_process_json, to_uuid_v8,
+    validate_host_source_value, validate_namespace, validate_observation_shape,
+    validate_provenance_dag, validate_report_shape, validate_session_bundle_shape,
+    HostComparePolicy, HostCompareSide, HostDeclarationProperties, HostScopeDescriptor, HostSource,
+    ProcessDeclarationProperties, ProcessIdentifierInput, ProfileRef, SourceFileKind,
+    LOCAL_PROCESS_SESSION_PROFILE_ID, LOCAL_PROCESS_SESSION_PROFILE_REVISION,
+    NATIVE_PROCESS_OBSERVATION_PROFILE_ID, NATIVE_PROCESS_OBSERVATION_PROFILE_REVISION,
+    START_IDENTITY_PROFILE_REVISION,
 };
 
 fn emit_line(record: &Value) {
@@ -116,6 +121,7 @@ fn main() {
         .unwrap_or_else(|_| manifest_dir.join("tests/parity-cases.json"));
 
     run_all(&corpus_dir, &parity_path);
+    run_v0215_identifier_vectors(&corpus_dir);
 }
 
 fn run_all(corpus_dir: &Path, parity_path: &Path) {
@@ -740,5 +746,164 @@ fn run_extra_derivation_pack(path: &Path) {
             }
             other => panic!("unsupported derivation vector kind {other} on {id}"),
         }
+    }
+}
+
+fn run_v0215_identifier_vectors(corpus_dir: &Path) {
+    // 10. Crucible v0.2.15 host/process identifiers, UUIDv8, declarations, and comparator
+    let profiles_dir = corpus_dir.join("profiles");
+    let host_vecs: Value = serde_json::from_slice(
+        &fs::read(profiles_dir.join("host-identifier/vectors.json")).unwrap(),
+    )
+    .unwrap();
+    for v in host_vecs["derivation_vectors"].as_array().unwrap() {
+        let id = v["id"].as_str().unwrap();
+        let got = derive_host_source_token(
+            v["namespace"].as_str().unwrap(),
+            v["derivation_id"].as_str().unwrap(),
+            v["source"].as_str().unwrap(),
+            v["canonical_value"].as_str().unwrap(),
+        )
+        .unwrap();
+        emit_line(&json!({ "suite": "host-id-derive", "id": id, "outcome": got }));
+    }
+    for v in host_vecs["composite_vectors"].as_array().unwrap() {
+        let id = v["id"].as_str().unwrap();
+        let mut obs = BTreeMap::new();
+        for (k, val) in v["observed_sources"].as_object().unwrap() {
+            obs.insert(
+                HostSource::from_slug(k).unwrap(),
+                val.as_str().unwrap().to_string(),
+            );
+        }
+        let out = match derive_host_composite(
+            v["namespace"].as_str().unwrap(),
+            v["platform_family"].as_str().unwrap(),
+            &obs,
+        ) {
+            Ok(ident) => format!(
+                "{}|{}|{}",
+                ident.value, ident.stability, ident.clone_behavior
+            ),
+            Err(e) => e.as_str().to_string(),
+        };
+        emit_line(&json!({ "suite": "host-id-composite", "id": id, "outcome": out }));
+    }
+    for v in host_vecs["uuid_v8_vectors"].as_array().unwrap() {
+        let id = v["id"].as_str().unwrap();
+        let got = to_uuid_v8(v["sha256_value"].as_str().unwrap()).unwrap();
+        emit_line(&json!({ "suite": "host-id-uuidv8", "id": id, "outcome": got }));
+    }
+    for v in host_vecs["source_validation_vectors"].as_array().unwrap() {
+        let id = v["id"].as_str().unwrap();
+        let src = HostSource::from_slug(v["source"].as_str().unwrap()).unwrap();
+        let fk = SourceFileKind::from_slug(v["file_kind"].as_str().unwrap());
+        let out = match validate_host_source_value(src, v["raw"].as_str().unwrap(), fk) {
+            Ok(c) => format!("ok:{c}"),
+            Err(e) => format!("err:{}", e.as_str()),
+        };
+        emit_line(&json!({ "suite": "host-id-source", "id": id, "outcome": out }));
+    }
+    for v in host_vecs["namespace_validation_vectors"]
+        .as_array()
+        .unwrap()
+    {
+        let id = v["id"].as_str().unwrap();
+        let out = match validate_namespace(v["namespace"].as_str().unwrap()) {
+            Ok(()) => "ok".to_string(),
+            Err(e) => e.as_str().to_string(),
+        };
+        emit_line(&json!({ "suite": "host-id-namespace", "id": id, "outcome": out }));
+    }
+
+    let host_cmp: Value = serde_json::from_slice(
+        &fs::read(profiles_dir.join("host-identifier/comparison-cases.json")).unwrap(),
+    )
+    .unwrap();
+    for c in host_cmp["cases"].as_array().unwrap() {
+        let id = c["id"].as_str().unwrap();
+        let b: HostCompareSide = serde_json::from_value(c["baseline"].clone()).unwrap();
+        let cand: HostCompareSide = serde_json::from_value(c["candidate"].clone()).unwrap();
+        let pol: HostComparePolicy = serde_json::from_value(c["policy"].clone()).unwrap();
+        let v = compare_host_identifiers(&b, &cand, &pol);
+        emit_line(&json!({ "suite": "host-compare", "id": id, "outcome": v.qualified_slug() }));
+    }
+
+    let host_decl: Value = serde_json::from_slice(
+        &fs::read(profiles_dir.join("host-declaration/vectors.json")).unwrap(),
+    )
+    .unwrap();
+    for v in host_decl["derivation_vectors"].as_array().unwrap() {
+        let id = v["id"].as_str().unwrap();
+        let props: HostDeclarationProperties =
+            serde_json::from_value(v["declared_properties"].clone()).unwrap();
+        let out = match derive_host_declaration(v["namespace"].as_str().unwrap(), &props) {
+            Ok((ident, _)) => ident.value,
+            Err(e) => e.as_str().to_string(),
+        };
+        emit_line(&json!({ "suite": "host-declaration", "id": id, "outcome": out }));
+    }
+
+    let proc_id: Value = serde_json::from_slice(
+        &fs::read(profiles_dir.join("process-identifier/vectors.json")).unwrap(),
+    )
+    .unwrap();
+    for v in proc_id["derivation_vectors"].as_array().unwrap() {
+        let id = v["id"].as_str().unwrap();
+        let pf = v["platform_family"].as_str().unwrap();
+        let host_scope: HostScopeDescriptor =
+            serde_json::from_value(v["host_scope"].clone()).unwrap();
+        let (pid_ns_status, pid_ns_val) = if pf == "macos" || pf == "windows" {
+            ("unsupported".to_string(), None)
+        } else {
+            (
+                "observed".to_string(),
+                Some(v["pid_numbering_namespace"].as_str().unwrap().to_string()),
+            )
+        };
+        let input = ProcessIdentifierInput {
+            platform_family: pf.to_string(),
+            namespace: v["namespace"].as_str().unwrap().to_string(),
+            derivation_id: v["derivation_id"].as_str().unwrap().to_string(),
+            host_scope,
+            boot_id_status: "observed".to_string(),
+            boot_id: Some(v["boot_id"].as_str().unwrap().to_string()),
+            pid_numbering_namespace_status: pid_ns_status,
+            pid_numbering_namespace: pid_ns_val,
+            pid: v["pid"].as_str().unwrap().to_string(),
+            observer_time_namespace_status: v["observer_time_namespace_status"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+            observer_time_namespace_value: v["observer_time_namespace_value"]
+                .as_str()
+                .map(ToString::to_string),
+            start_identity_status: "observed".to_string(),
+            start_identity_profile: ProfileRef::new(
+                v["start_identity_profile_id"].as_str().unwrap(),
+                START_IDENTITY_PROFILE_REVISION,
+            ),
+            raw_start_ticks: Some(v["raw_start_ticks"].as_str().unwrap().to_string()),
+        };
+        let out = match derive_process_identifier(&input) {
+            Ok(ident) => format!("{}|{}", ident.value, ident.projected_start_identity),
+            Err(e) => e.as_str().to_string(),
+        };
+        emit_line(&json!({ "suite": "process-identifier", "id": id, "outcome": out }));
+    }
+
+    let proc_decl: Value = serde_json::from_slice(
+        &fs::read(profiles_dir.join("process-declaration/vectors.json")).unwrap(),
+    )
+    .unwrap();
+    for v in proc_decl["derivation_vectors"].as_array().unwrap() {
+        let id = v["id"].as_str().unwrap();
+        let props: ProcessDeclarationProperties =
+            serde_json::from_value(v["declared_properties"].clone()).unwrap();
+        let out = match derive_process_declaration(v["namespace"].as_str().unwrap(), &props) {
+            Ok((ident, _)) => ident.value,
+            Err(e) => e.as_str().to_string(),
+        };
+        emit_line(&json!({ "suite": "process-declaration", "id": id, "outcome": out }));
     }
 }

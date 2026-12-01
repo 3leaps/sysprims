@@ -104,11 +104,21 @@ pub fn admit_report_reader(reader: impl Read) -> Result<AdmittedWire, WireRefusa
     admit_report_bytes(&buf)
 }
 
-/// Compute `sha256:<lowercase hex>` over the RFC 8785 canonical JSON form of a
-/// validated [`serde_json::Value`].
-pub fn canonical_sha256_value(value: &Value) -> Result<String, WireRefusal> {
+/// Serialize a validated [`serde_json::Value`] to deterministic RFC 8785
+/// canonical JSON bytes via `canonprims_json`.
+pub fn to_canonical_json_bytes(value: &Value) -> Result<Vec<u8>, WireRefusal> {
     let raw = serde_json::to_vec(value).map_err(|_| WireRefusal::new("invalid_json"))?;
     let canonical = canonprims_json::canonicalize(&raw, &Limits::default())
         .map_err(|r| WireRefusal::new(r.code.as_str()))?;
+    if canonical.len() > MAX_CANONICAL_BYTES {
+        return Err(WireRefusal::new("canonical-report-too-large"));
+    }
+    Ok(canonical)
+}
+
+/// Compute `sha256:<lowercase hex>` over the RFC 8785 canonical JSON form of a
+/// validated [`serde_json::Value`].
+pub fn canonical_sha256_value(value: &Value) -> Result<String, WireRefusal> {
+    let canonical = to_canonical_json_bytes(value)?;
     Ok(DigestAlg::Sha256.format(&canonical))
 }
