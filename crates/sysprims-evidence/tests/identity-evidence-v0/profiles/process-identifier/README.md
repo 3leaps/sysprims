@@ -70,8 +70,13 @@ directly and does **not** include `host_scope.derivation.revision`.
 for `local-process-session:v0`.
 
 `host_scope.stability` MUST be established (`boot`, `installation`,
-`enrollment`, or `device`). A `host-declaration:v0` identifier (`stability:
-"unknown"`) MUST NOT be supplied as `host_scope` for a derived process token.
+`enrollment`, or `device`), and any built-in `urn:3leaps:identity-evidence:*`
+`host_scope.derivation.id` MUST be an established host-identifier derivation
+matching the platform's normative lifecycle metadata and `sha256:` token format.
+A `host-declaration:v0` identifier (`stability: "unknown"`), a weak/reserved
+host source (`container-id`, `smbios-uuid`, `machine-guid`), or a
+process-scoped derivation (`process-incarnation:v0`, `process-declaration:v0`)
+MUST NOT be supplied as `host_scope` for a derived process token.
 
 ## Semantic admission rules for `identifier_ref`
 
@@ -80,8 +85,27 @@ payloads that omit `identifier_ref`. Before admitting any payload that carries
 `identifier_ref`, a reader MUST enforce all of the following semantic checks
 and refuse otherwise:
 
-1. `host_scope.stability` is in `{boot, installation, enrollment, device}`
-   (`unestablished-host-scope`).
+1. `host_scope` is an established host identifier for `observer.platform_family`
+   (`unestablished-host-scope`):
+   - `host_scope.stability` is in `{boot, installation, enrollment, device}`.
+   - If `host_scope.derivation.id` is `urn:3leaps:identity-evidence:host-composite:v0`,
+     `host_scope.value` MUST match `^sha256:[0-9a-f]{64}$` and
+     `(host_scope.stability, host_scope.clone_behavior)` MUST match the platform's
+     normative composite lifecycle (`("installation", "copyable")` on `linux`;
+     `("device", "unknown")` on `macos`).
+   - If `host_scope.derivation.id` has prefix
+     `urn:3leaps:identity-evidence:host-source:`, it MUST name an established
+     built-in host source valid for `observer.platform_family` with matching
+     lifecycle metadata and `host_scope.value` matching `^sha256:[0-9a-f]{64}$`:
+     - `linux`: `machine-id:v0` (`("installation", "copyable")`) or
+       `dmi-product-uuid:v0` (`("device", "unknown")`).
+     - `macos`: `io-platform-uuid:v0` (`("device", "unknown")`).
+     - Weak or reserved sources (`container-id:v0`, `smbios-uuid:v0`,
+       `machine-guid:v0`) and cross-platform or unknown `host-source:*`
+       derivations MUST be refused.
+   - Any other built-in `urn:3leaps:identity-evidence:*` derivation ID
+     (including `process-incarnation:v0`, `host-declaration:v0`, and
+     `process-declaration:v0`) MUST be refused.
 2. `observer.platform_family` is `"linux"` or `"macos"` (Windows MUST refuse
    with `windows-collector-not-qualified`).
 3. `process.boot_id.status == "observed"` (`missing-boot-id`).

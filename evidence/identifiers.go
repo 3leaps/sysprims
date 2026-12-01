@@ -25,7 +25,7 @@ const (
 	HostDeclarationDerivationID    = "urn:3leaps:identity-evidence:host-declaration-token:v0"
 
 	ProcessIdentifierProfileID       = "urn:3leaps:identity-evidence:process-identifier:v0"
-	ProcessIdentifierProfileRevision = "sha256:5eb580be9d25f03f1b2fa30da5f728ec2f3a14f608830cd9263ce86ee9e66077"
+	ProcessIdentifierProfileRevision = "sha256:b59ff0da2d9cb416ece8249845512140e68055f9ad0fc49eff45957f1d144a5f"
 	ProcessIdentifierDerivationID    = "urn:3leaps:identity-evidence:process-incarnation:v0"
 
 	ProcessDeclarationProfileID       = "urn:3leaps:identity-evidence:process-declaration:v0"
@@ -1900,8 +1900,7 @@ func isValidProcessHostScope(platform string, hs HostScopeDescriptor) bool {
 		case "linux":
 			return hs.Stability == "installation" && hs.CloneBehavior == "copyable"
 		case "macos":
-			return (hs.Stability == "device" && hs.CloneBehavior == "unknown") ||
-				(hs.Stability == "installation" && hs.CloneBehavior == "copyable")
+			return hs.Stability == "device" && hs.CloneBehavior == "unknown"
 		default:
 			return false
 		}
@@ -1917,7 +1916,7 @@ func isValidProcessHostScope(platform string, hs HostScopeDescriptor) bool {
 			return hs.Stability == src.Stability() && hs.CloneBehavior == src.CloneBehavior()
 		}
 	}
-	return true
+	return !strings.HasPrefix(hs.Derivation.ID, "urn:3leaps:identity-evidence:")
 }
 
 func sourceAllowedOnPlatform(platform string, src HostSource) bool {

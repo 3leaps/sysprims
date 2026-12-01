@@ -40,9 +40,9 @@ pub const HOST_DECLARATION_DERIVATION_ID: &str =
 /// `process-identifier:v0` profile identifier.
 pub const PROCESS_IDENTIFIER_PROFILE_ID: &str =
     "urn:3leaps:identity-evidence:process-identifier:v0";
-/// `process-identifier:v0` pinned specification revision (`crucible` `v0.2.15`).
+/// `process-identifier:v0` pinned specification revision (`crucible` `v0.2.16`).
 pub const PROCESS_IDENTIFIER_PROFILE_REVISION: &str =
-    "sha256:5eb580be9d25f03f1b2fa30da5f728ec2f3a14f608830cd9263ce86ee9e66077";
+    "sha256:b59ff0da2d9cb416ece8249845512140e68055f9ad0fc49eff45957f1d144a5f";
 /// `process-identifier:v0` derivation identifier.
 pub const PROCESS_IDENTIFIER_DERIVATION_ID: &str =
     "urn:3leaps:identity-evidence:process-incarnation:v0";
@@ -2240,10 +2240,7 @@ fn is_valid_process_host_scope(platform: &str, hs: &HostScopeDescriptor) -> bool
         }
         return match platform {
             "linux" => hs.stability == "installation" && hs.clone_behavior == "copyable",
-            "macos" => matches!(
-                (hs.stability.as_str(), hs.clone_behavior.as_str()),
-                ("device", "unknown") | ("installation", "copyable")
-            ),
+            "macos" => hs.stability == "device" && hs.clone_behavior == "unknown",
             _ => false,
         };
     }
@@ -2267,6 +2264,13 @@ fn is_valid_process_host_scope(platform: &str, hs: &HostScopeDescriptor) -> bool
             }
             return hs.stability == src.stability() && hs.clone_behavior == src.clone_behavior();
         }
+    }
+    if hs
+        .derivation
+        .id
+        .starts_with("urn:3leaps:identity-evidence:")
+    {
+        return false;
     }
     true
 }

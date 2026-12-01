@@ -137,6 +137,32 @@
       "derivation_id": "urn:3leaps:identity-evidence:process-incarnation:v0",
       "host_scope": {
         "namespace": "example.test/hosts",
+        "value": "sha256:6a9f51a05292b32eb1c50209793e72fd68e035d013d95e406dc45acd6f774178",
+        "derivation": {
+          "id": "urn:3leaps:identity-evidence:host-composite:v0",
+          "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+        },
+        "stability": "device",
+        "clone_behavior": "unknown"
+      },
+      "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+      "pid_numbering_namespace": "",
+      "pid": "4242",
+      "observer_time_namespace_status": "unsupported",
+      "observer_time_namespace_value": null,
+      "raw_start_ticks": "1732881600.123456",
+      "start_identity_profile_id": "urn:3leaps:identity-evidence:start-identity:macos-kinfo-starttime:v0",
+      "expected_projected_start_identity": "1732881600.123456",
+      "expected_ok": true,
+      "expected_value": "sha256:f8d0c1701d834a6eb91863ea11b7e7b5e7459b01a8729651405ca55758b307d7"
+    },
+    {
+      "id": "macos-kinfo-starttime-mismatched-host-scope",
+      "platform_family": "macos",
+      "namespace": "example.test/processes",
+      "derivation_id": "urn:3leaps:identity-evidence:process-incarnation:v0",
+      "host_scope": {
+        "namespace": "example.test/hosts",
         "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
         "derivation": {
           "id": "urn:3leaps:identity-evidence:host-composite:v0",
@@ -152,9 +178,58 @@
       "observer_time_namespace_value": null,
       "raw_start_ticks": "1732881600.123456",
       "start_identity_profile_id": "urn:3leaps:identity-evidence:start-identity:macos-kinfo-starttime:v0",
-      "expected_projected_start_identity": "1732881600.123456",
-      "expected_ok": true,
-      "expected_value": "sha256:444c7b1254857f7703f109c486d02c580e55a7e5837dfcb576ec5fa4f35210d1"
+      "expected_ok": false,
+      "expected_reason": "unestablished-host-scope"
+    },
+    {
+      "id": "linux-container-id-host-scope-refused",
+      "platform_family": "linux",
+      "namespace": "example.test/processes",
+      "derivation_id": "urn:3leaps:identity-evidence:process-incarnation:v0",
+      "host_scope": {
+        "namespace": "example.test/hosts",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "derivation": {
+          "id": "urn:3leaps:identity-evidence:host-source:container-id:v0",
+          "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+        },
+        "stability": "boot",
+        "clone_behavior": "unknown"
+      },
+      "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+      "pid_numbering_namespace": "pidns:0:4:4026531836",
+      "pid": "4242",
+      "observer_time_namespace_status": "observed",
+      "observer_time_namespace_value": "timens:0:4:4026531834",
+      "raw_start_ticks": "987654321",
+      "start_identity_profile_id": "urn:3leaps:identity-evidence:start-identity:linux-procfs-stat-timens-scoped:v0",
+      "expected_ok": false,
+      "expected_reason": "unestablished-host-scope"
+    },
+    {
+      "id": "linux-process-incarnation-host-scope-refused",
+      "platform_family": "linux",
+      "namespace": "example.test/processes",
+      "derivation_id": "urn:3leaps:identity-evidence:process-incarnation:v0",
+      "host_scope": {
+        "namespace": "example.test/hosts",
+        "value": "sha256:51de5b5990a6c8ed0a0a041ef6598281ec21ea2d4e5d3c8aab56c6e681e106d2",
+        "derivation": {
+          "id": "urn:3leaps:identity-evidence:process-incarnation:v0",
+          "revision": "sha256:b59ff0da2d9cb416ece8249845512140e68055f9ad0fc49eff45957f1d144a5f"
+        },
+        "stability": "installation",
+        "clone_behavior": "copyable"
+      },
+      "boot_id": "4b9c1a10-2d73-4f88-9b31-8f936a1b2c3d",
+      "pid_numbering_namespace": "pidns:0:4:4026531836",
+      "pid": "4242",
+      "observer_time_namespace_status": "observed",
+      "observer_time_namespace_value": "timens:0:4:4026531834",
+      "raw_start_ticks": "987654321",
+      "start_identity_profile_id": "urn:3leaps:identity-evidence:start-identity:linux-procfs-stat-timens-scoped:v0",
+      "expected_ok": false,
+      "expected_reason": "unestablished-host-scope"
     },
     {
       "id": "windows-reserved-unsupported",
