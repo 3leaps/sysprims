@@ -33,7 +33,9 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, Thread32First, Thread32Next,
     PROCESSENTRY32W, TH32CS_SNAPPROCESS, TH32CS_SNAPTHREAD, THREADENTRY32,
 };
-use windows_sys::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS};
+use windows_sys::Win32::System::ProcessStatus::{
+    GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+};
 use windows_sys::Win32::System::Threading::{
     GetExitCodeProcess, GetProcessTimes, OpenProcess, QueryFullProcessImageNameW,
     WaitForSingleObject, PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -689,6 +691,35 @@ pub(crate) fn cpu_total_time_ns_impl(pid: u32) -> SysprimsResult<u64> {
         let total_100ns = kernel_100ns.saturating_add(user_100ns);
 
         Ok(total_100ns.saturating_mul(100))
+    }
+}
+
+pub(crate) fn memory_footprint_bytes_impl(pid: u32) -> SysprimsResult<u64> {
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return Err(SysprimsError::permission_denied(
+                pid,
+                "memory_footprint_bytes",
+            ));
+        }
+
+        let mut counters: PROCESS_MEMORY_COUNTERS_EX = mem::zeroed();
+        counters.cb = mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+
+        let ok = GetProcessMemoryInfo(
+            handle,
+            (&mut counters as *mut PROCESS_MEMORY_COUNTERS_EX).cast::<PROCESS_MEMORY_COUNTERS>(),
+            counters.cb,
+        ) != 0;
+
+        CloseHandle(handle);
+
+        if !ok {
+            return Err(SysprimsError::internal("GetProcessMemoryInfo failed"));
+        }
+
+        Ok(counters.PrivateUsage as u64)
     }
 }
 

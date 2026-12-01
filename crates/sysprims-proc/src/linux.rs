@@ -379,6 +379,45 @@ pub(crate) fn cpu_total_time_ns_impl(pid: u32) -> SysprimsResult<u64> {
     Ok(ns as u64)
 }
 
+/// Parse physical footprint bytes (`RssAnon + VmSwap`) from `/proc/[pid]/status`.
+///
+/// Returns `None` when `RssAnon` is absent (for example on kernel threads or
+/// kernels that do not expose `RssAnon`), so callers never conflate missing
+/// accounting with zero bytes or RSS.
+fn parse_proc_status_footprint_bytes(status: &str) -> Option<u64> {
+    let mut rss_anon_kb: Option<u64> = None;
+    let mut vm_swap_kb: u64 = 0;
+
+    for line in status.lines() {
+        if let Some(rest) = line.strip_prefix("RssAnon:") {
+            let kb = rest.split_whitespace().next()?.parse::<u64>().ok()?;
+            rss_anon_kb = Some(kb);
+        } else if let Some(rest) = line.strip_prefix("VmSwap:") {
+            if let Some(kb) = rest
+                .split_whitespace()
+                .next()
+                .and_then(|v| v.parse::<u64>().ok())
+            {
+                vm_swap_kb = kb;
+            }
+        }
+    }
+
+    let anon = rss_anon_kb?;
+    Some(anon.saturating_add(vm_swap_kb).saturating_mul(1024))
+}
+
+pub(crate) fn memory_footprint_bytes_impl(pid: u32) -> SysprimsResult<u64> {
+    let proc_path = Path::new("/proc").join(pid.to_string());
+    if !proc_path.exists() {
+        return Err(SysprimsError::not_found(pid));
+    }
+
+    let status_content = read_file(&proc_path.join("status")).map_err(|e| map_io_error(e, pid))?;
+    parse_proc_status_footprint_bytes(&status_content)
+        .ok_or_else(|| SysprimsError::not_supported("memory_footprint_bytes", "linux"))
+}
+
 fn collect_socket_bindings() -> SysprimsResult<Vec<PortBinding>> {
     let mut bindings = Vec::new();
 
@@ -901,5 +940,26 @@ mod tests {
             parse_local_socket("00000000000000000000000001000000:1F90").expect("parse ipv6:8080");
         assert_eq!(addr6, Some(IpAddr::V6(Ipv6Addr::LOCALHOST)));
         assert_eq!(port6, 8080);
+    }
+
+    #[test]
+    fn test_parse_proc_status_footprint_bytes() {
+        let with_swap = "Name:\tworker\nVmRSS:\t10000 kB\nRssAnon:\t4096 kB\nRssFile:\t5904 kB\nVmSwap:\t1024 kB\n";
+        assert_eq!(
+            parse_proc_status_footprint_bytes(with_swap),
+            Some((4096 + 1024) * 1024)
+        );
+
+        let no_swap = "Name:\tworker\nRssAnon:\t2048 kB\n";
+        assert_eq!(
+            parse_proc_status_footprint_bytes(no_swap),
+            Some(2048 * 1024)
+        );
+
+        let kernel_thread = "Name:\tkthreadd\nState:\tS (sleeping)\n";
+        assert_eq!(parse_proc_status_footprint_bytes(kernel_thread), None);
+
+        let malformed = "Name:\tworker\nRssAnon:\tnotanumber kB\n";
+        assert_eq!(parse_proc_status_footprint_bytes(malformed), None);
     }
 }
