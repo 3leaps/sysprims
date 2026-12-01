@@ -161,6 +161,10 @@ func CollectProcessIdentifier(pid uint32, opts ProcessCollectionOptions) (Collec
 		ID:       strField(startProfMap, "id"),
 		Revision: strField(startProfMap, "revision"),
 	}
+	if platformFamily == "linux" &&
+		startProf.ID == "urn:3leaps:identity-evidence:start-identity:linux-procfs-stat:v0" {
+		startProf.ID = "urn:3leaps:identity-evidence:start-identity:linux-procfs-stat-timens-scoped:v0"
+	}
 
 	pidStr := strconv.FormatUint(uint64(pid), 10)
 	input := evidence.ProcessIdentifierInput{

@@ -201,7 +201,7 @@ pub fn collect_process_identifier(
         .cloned()
         .unwrap_or(Value::Null);
 
-    let start_profile = ProfileRef {
+    let mut start_profile = ProfileRef {
         id: start_id
             .get("profile")
             .and_then(|p| p.get("id"))
@@ -215,6 +215,13 @@ pub fn collect_process_identifier(
             .unwrap_or_default()
             .to_string(),
     };
+    if platform_family == "linux"
+        && start_profile.id == "urn:3leaps:identity-evidence:start-identity:linux-procfs-stat:v0"
+    {
+        start_profile.id =
+            "urn:3leaps:identity-evidence:start-identity:linux-procfs-stat-timens-scoped:v0"
+                .to_string();
+    }
 
     let pid_str = pid.to_string();
     let input = ProcessIdentifierInput {
