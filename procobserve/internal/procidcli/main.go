@@ -20,6 +20,13 @@ func writeBytesLine(b []byte) error {
 	return err
 }
 
+func intToSafePID(n int) (uint32, bool) {
+	if n <= 0 || n > math.MaxInt32 {
+		return 0, false
+	}
+	return uint32(n), true
+}
+
 func main() {
 	pidStr := flag.String("pid", "", "target numeric PID (1..=2147483647)")
 	parentFlag := flag.Bool("parent", false, "observe parent process PID")
@@ -60,11 +67,12 @@ func main() {
 	var targetPID uint32
 	if *parentFlag {
 		ppid := os.Getppid()
-		if ppid <= 0 || ppid > math.MaxInt32 {
+		u, ok := intToSafePID(ppid)
+		if !ok {
 			fmt.Fprintf(os.Stderr, "error: parent pid unavailable (%d)\n", ppid)
 			os.Exit(1)
 		}
-		targetPID = uint32(ppid)
+		targetPID = u
 	} else {
 		v, err := strconv.ParseUint(*pidStr, 10, 32)
 		if err != nil || v == 0 || v > math.MaxInt32 {
