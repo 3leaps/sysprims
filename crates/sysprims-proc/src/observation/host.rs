@@ -1177,10 +1177,12 @@ fn is_canonical_lower_uuid(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(unix)]
     use std::fs;
     #[cfg(unix)]
     use std::os::unix::fs::{symlink, PermissionsExt};
 
+    #[cfg(unix)]
     fn temp_root(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "sysprims-host-test-{tag}-{}-{}",
