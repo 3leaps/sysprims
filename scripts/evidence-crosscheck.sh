@@ -80,6 +80,87 @@ Darwin | Linux)
 	wait "$child_pid" 2>/dev/null || true
 	child_pid=""
 	echo "[ok] live OS child observation canonical JSON identical between Rust and pure Go"
+
+	cargo build --quiet -p sysprims-cli --bin sysprims
+	GOWORK=off CGO_ENABLED=0 go build -o "${work}/go-hostidcli" ./procobserve/internal/hostidcli
+
+	"${ROOT}/target/debug/sysprims" host-id \
+		--namespace "example.test/parity" \
+		--observed-at "$fixed_ts" \
+		--format report >"${work}/host-report-rust.json"
+	"${work}/go-hostidcli" \
+		--namespace "example.test/parity" \
+		--observed-at "$fixed_ts" \
+		--format report >"${work}/host-report-go.json"
+	if ! cmp -s "${work}/host-report-rust.json" "${work}/host-report-go.json"; then
+		echo "error: live host-identifier report canonical JSON differs between Rust and Go" >&2
+		diff -u "${work}/host-report-rust.json" "${work}/host-report-go.json" >&2
+		exit 1
+	fi
+
+	"${ROOT}/target/debug/sysprims" host-id \
+		--namespace "example.test/parity" \
+		--observed-at "$fixed_ts" \
+		--format payload >"${work}/host-payload-rust.json"
+	"${work}/go-hostidcli" \
+		--namespace "example.test/parity" \
+		--observed-at "$fixed_ts" \
+		--format payload >"${work}/host-payload-go.json"
+	if ! cmp -s "${work}/host-payload-rust.json" "${work}/host-payload-go.json"; then
+		echo "error: live host-identifier payload canonical JSON differs between Rust and Go" >&2
+		diff -u "${work}/host-payload-rust.json" "${work}/host-payload-go.json" >&2
+		exit 1
+	fi
+
+	if [ "$(uname -s)" = "Linux" ]; then
+		"${ROOT}/target/debug/sysprims" host-id \
+			--namespace "example.test/parity" \
+			--observed-at "$fixed_ts" \
+			--probe-dmi \
+			--format report >"${work}/host-dmi-report-rust.json"
+		"${work}/go-hostidcli" \
+			--namespace "example.test/parity" \
+			--observed-at "$fixed_ts" \
+			--probe-dmi \
+			--format report >"${work}/host-dmi-report-go.json"
+		if ! cmp -s "${work}/host-dmi-report-rust.json" "${work}/host-dmi-report-go.json"; then
+			echo "error: live host-identifier --probe-dmi report differs between Rust and Go" >&2
+			diff -u "${work}/host-dmi-report-rust.json" "${work}/host-dmi-report-go.json" >&2
+			exit 1
+		fi
+		"${ROOT}/target/debug/sysprims" host-id \
+			--namespace "example.test/parity" \
+			--observed-at "$fixed_ts" \
+			--probe-dmi \
+			--format payload >"${work}/host-dmi-payload-rust.json"
+		"${work}/go-hostidcli" \
+			--namespace "example.test/parity" \
+			--observed-at "$fixed_ts" \
+			--probe-dmi \
+			--format payload >"${work}/host-dmi-payload-go.json"
+		if ! cmp -s "${work}/host-dmi-payload-rust.json" "${work}/host-dmi-payload-go.json"; then
+			echo "error: live host-identifier --probe-dmi payload differs between Rust and Go" >&2
+			diff -u "${work}/host-dmi-payload-rust.json" "${work}/host-dmi-payload-go.json" >&2
+			exit 1
+		fi
+		if [ -r /sys/class/dmi/id/product_uuid ]; then
+			python3 -c '
+import json, sys
+doc = json.load(open(sys.argv[1], encoding="utf-8"))
+sources = doc.get("sources") or []
+ok = any(
+    isinstance(s, dict)
+    and s.get("source") == "dmi-product-uuid"
+    and s.get("status") == "observed"
+    for s in sources
+)
+if not ok:
+    sys.stderr.write("error: /sys/class/dmi/id/product_uuid is readable but --probe-dmi payload did not record observed dmi-product-uuid\n")
+    sys.exit(1)
+' "${work}/host-dmi-payload-rust.json"
+		fi
+	fi
+	echo "[ok] live OS host-identifier report and payload canonical JSON identical between Rust and pure Go"
 	;;
 esac
 

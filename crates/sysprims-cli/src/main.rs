@@ -154,6 +154,40 @@ enum Command {
 
     /// Explain concepts and safety guidance.
     Help(HelpArgs),
+
+    /// Emit observation-only host identifier evidence (canonical JSON or UUIDv8).
+    #[command(name = "host-id")]
+    HostId(HostIdArgs),
+}
+
+#[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
+enum HostIdFormat {
+    /// Full observation-only identity-evidence/v0 report envelope (canonical JSON).
+    Report,
+    /// Standalone host-identifier:v0 evidence payload (canonical JSON).
+    Payload,
+    /// One-way RFC 9562 UUIDv8 display projection of the composite host identifier.
+    #[value(name = "uuid-v8")]
+    UuidV8,
+}
+
+#[derive(Parser, Debug)]
+struct HostIdArgs {
+    /// Target identifier namespace (non-empty UTF-8, <= 512 scalars).
+    #[arg(long, default_value = "local/host")]
+    namespace: String,
+
+    /// Output format written to stdout (diagnostics remain on stderr).
+    #[arg(long, value_enum, default_value_t = HostIdFormat::Report)]
+    format: HostIdFormat,
+
+    /// Opt-in elevated Linux DMI product_uuid probe (/sys/class/dmi/id/product_uuid).
+    #[arg(long)]
+    probe_dmi: bool,
+
+    /// Optional explicit UTC observation timestamp (YYYY-MM-DDTHH:MM:SSZ).
+    #[arg(long)]
+    observed_at: Option<String>,
 }
 
 #[derive(Parser, Debug)]
@@ -821,7 +855,52 @@ fn run_command(command: Command) -> Result<i32, SysprimsError> {
         Command::Fds(args) => run_fds(args),
         Command::Ports(args) => run_ports(args),
         Command::Help(args) => Ok(run_help(args)),
+        Command::HostId(args) => run_host_id(args),
     }
+}
+
+fn run_host_id(args: HostIdArgs) -> Result<i32, SysprimsError> {
+    use std::io::Write;
+    use sysprims_proc::observation::{collect_host_identifier, HostCollectionOptions};
+
+    let opts = HostCollectionOptions {
+        namespace: args.namespace,
+        probe_dmi_product_uuid: args.probe_dmi,
+        observed_at: args.observed_at,
+        ..Default::default()
+    };
+    let collected = collect_host_identifier(&opts)
+        .map_err(|e| SysprimsError::invalid_argument(e.to_string()))?;
+
+    let mut out = std::io::stdout().lock();
+    match args.format {
+        HostIdFormat::Report => {
+            let bytes = collected
+                .to_canonical_report_bytes()
+                .map_err(|e| SysprimsError::invalid_argument(e.to_string()))?;
+            out.write_all(&bytes)
+                .and_then(|_| out.write_all(b"\n"))
+                .map_err(|e| SysprimsError::invalid_argument(e.to_string()))?;
+        }
+        HostIdFormat::Payload => {
+            let bytes = collected
+                .to_canonical_payload_bytes()
+                .map_err(|e| SysprimsError::invalid_argument(e.to_string()))?;
+            out.write_all(&bytes)
+                .and_then(|_| out.write_all(b"\n"))
+                .map_err(|e| SysprimsError::invalid_argument(e.to_string()))?;
+        }
+        HostIdFormat::UuidV8 => {
+            let uuid = collected
+                .composite_uuid_v8()
+                .map_err(|e| SysprimsError::invalid_argument(e.to_string()))?
+                .ok_or_else(|| {
+                    SysprimsError::invalid_argument("composite host identifier unavailable")
+                })?;
+            writeln!(out, "{uuid}").map_err(|e| SysprimsError::invalid_argument(e.to_string()))?;
+        }
+    }
+    Ok(0)
 }
 
 enum SignalTarget {
