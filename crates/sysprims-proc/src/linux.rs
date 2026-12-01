@@ -980,5 +980,8 @@ mod tests {
 
         let bad_swap_unit = b"Name:\tworker\nRssAnon:\t2048 kB\nVmSwap:\t512 garbage\n";
         assert_eq!(parse_proc_status_footprint_bytes(bad_swap_unit), None);
+
+        let trailing_swap_token = b"Name:\tworker\nRssAnon:\t2048 kB\nVmSwap:\t512 kB garbage\n";
+        assert_eq!(parse_proc_status_footprint_bytes(trailing_swap_token), None);
     }
 }
