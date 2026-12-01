@@ -390,7 +390,12 @@ pub(crate) fn cpu_total_time_ns_impl(pid: u32) -> SysprimsResult<u64> {
 fn parse_proc_status_footprint_bytes(status: &[u8]) -> Option<u64> {
     fn parse_kb_field(rest: &[u8]) -> Option<u64> {
         let s = std::str::from_utf8(rest).ok()?;
-        s.split_whitespace().next()?.parse::<u64>().ok()
+        let mut tokens = s.split_whitespace();
+        let val = tokens.next()?.parse::<u64>().ok()?;
+        if tokens.next() != Some("kB") || tokens.next().is_some() {
+            return None;
+        }
+        Some(val)
     }
 
     let mut rss_anon_kb: Option<u64> = None;
@@ -972,5 +977,8 @@ mod tests {
 
         let malformed_swap = b"Name:\tworker\nRssAnon:\t2048 kB\nVmSwap:\tcorrupt kB\n";
         assert_eq!(parse_proc_status_footprint_bytes(malformed_swap), None);
+
+        let bad_swap_unit = b"Name:\tworker\nRssAnon:\t2048 kB\nVmSwap:\t512 garbage\n";
+        assert_eq!(parse_proc_status_footprint_bytes(bad_swap_unit), None);
     }
 }
