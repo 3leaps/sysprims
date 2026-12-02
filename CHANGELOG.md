@@ -10,6 +10,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-01
+
+### Added
+
+- Host and process identifier evidence profiles (`host-identifier:v0`,
+  `host-declaration:v0`, `process-identifier:v0`, `process-declaration:v0`)
+  across Rust (`sysprims-evidence`) and pure Go (`evidence`, `CGO_ENABLED=0`),
+  aligned with the vendored `3leaps/crucible` `v0.2.16` `identity-evidence/v0`
+  corpus and `ADR-0020`:
+  - Typed source validation, composite and process-incarnation derivation,
+    RFC 9562 `to_uuid_v8` / `ToUUIDv8` display projection, explicit
+    policy-driven host comparison, declaration separation, strict canonical JSON
+    admission (`canonprims`), observation-only report envelopes, and
+    report-bundle admission.
+- Live OS host-identifier and process-identifier collectors across Rust
+  (`sysprims-proc::observation::{collect_host_identifier, collect_process_identifier}`)
+  and pure Go (`procobserve.{CollectHostIdentifier, CollectProcessIdentifier}`,
+  `CGO_ENABLED=0`) on Linux (`/etc/machine-id`, `/proc/sys/kernel/random/boot_id`,
+  opt-in descriptor-anchored `--probe-dmi`, `timens`-scoped process start
+  identity) and macOS (`/usr/sbin/ioreg` with minimal `LC_ALL=C` environment and
+  bounded stdout, `kern.bootsessionuuid`, `kinfo_proc` start identity), with
+  explicit `unsupported` outcomes on Windows.
+- `sysprims host-id` and `sysprims process-id` (`--pid <PID> | --parent`) CLI
+  subcommands supporting `--format report|payload|uuid-v8`, `--namespace`,
+  `--host-namespace`, `--probe-dmi`, and `--observed-at`.
+- `sysprims_proc::memory_footprint_bytes(pid)` querying each platform's native
+  non-RSS memory footprint metric: macOS `proc_pid_rusage(RUSAGE_INFO_V2)`
+  `ri_phys_footprint`, Linux raw-byte `/proc/[pid]/status` `RssAnon + VmSwap`,
+  and Windows `GetProcessMemoryInfo` `PROCESS_MEMORY_COUNTERS_EX.PrivateUsage`.
+- Cross-language live Rust vs pure-Go host-identifier and process-identifier
+  canonical JSON parity checks in `scripts/evidence-crosscheck.sh`, and
+  `procobserve/host.go` `HostCollectorVersion` sync/drift checks in
+  `scripts/version-pack.mjs`.
+
+### Changed
+
+- Updated `napi` to `3.16.3`, `napi-derive` to `3.7.2`, paired Rust/Go
+  `canonprims` to `0.1.5`, and `golang.org/x/sys` to `v0.50.0`.
+- Default `sysprims` CLI `--log-level` is now `warn` (suppressing `INFO`
+  diagnostics on stderr unless `--log-level info` or `debug` is passed).
+
+### Fixed
+
+- Hardened release ceremony tooling (`scripts/release-index-entry.py`
+  `--distinguish-transient`, `scripts/release-crates-dry-run.sh`,
+  `scripts/npm-release.mjs` CDN visibility window, and `RELEASE_CHECKLIST.md`).
+
 ## [0.5.1] - 2026-11-20
 
 ### Fixed
@@ -990,7 +1037,8 @@ TypeScript bindings parity release for proc/ports/signals. Node.js developers no
   - Signal tests now use deterministic patterns: reject pid=0, spawn-and-kill for terminate/forceKill
   - Eliminates flakiness from arbitrary PIDs that may exist on CI runners
 
-[Unreleased]: https://github.com/3leaps/sysprims/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/3leaps/sysprims/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/3leaps/sysprims/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/3leaps/sysprims/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/3leaps/sysprims/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/3leaps/sysprims/compare/v0.3.0...v0.4.0
