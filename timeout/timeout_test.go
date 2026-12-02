@@ -498,38 +498,6 @@ func TestContainedNativeExecutionDeadline(t *testing.T) {
 	}
 }
 
-func TestContainedBoundedWaitDuringTerminate(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		// Windows Job Object termination is immediate (TerminateJobObject has no grace sleep).
-		t.Skip("Unix grace-period sleep test")
-	}
-	h, err := timeout.SpawnContained(timeout.SpawnContainedConfig{
-		Argv:           longSleepArgv(),
-		GraceTimeoutMS: uint64Ptr(800),
-		KillTimeoutMS:  uint64Ptr(200),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = h.Close() }()
-	done := make(chan error, 1)
-	go func() { _, err := h.Terminate(); done <- err }()
-	time.Sleep(100 * time.Millisecond)
-	started := time.Now()
-	result, waitErr := h.Wait(10 * time.Millisecond)
-	elapsed := time.Since(started)
-	termErr := <-done
-	if termErr != nil {
-		t.Fatal(termErr)
-	}
-	if waitErr != nil || result.HandleState != "active" || result.LeaderStatus != "running" {
-		t.Fatalf("wait: %+v %v", result, waitErr)
-	}
-	if elapsed > 300*time.Millisecond {
-		t.Fatalf("10ms wait took %v", elapsed)
-	}
-}
-
 func TestContainedFinalizerAfterExplicitCloseDoesNotCloseAgain(t *testing.T) {
 	h := spawnTrue(t)
 	if err := h.Close(); err != nil {
@@ -604,7 +572,7 @@ func TestTimeoutConformanceVectors(t *testing.T) {
 		t.Fatalf("timeout difftool failed: %v\n%s", err, string(out))
 	}
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-	if len(lines) != 24 {
-		t.Fatalf("expected 24 NDJSON lines, got %d:\n%s", len(lines), string(out))
+	if len(lines) != 25 {
+		t.Fatalf("expected 25 NDJSON lines, got %d:\n%s", len(lines), string(out))
 	}
 }

@@ -14,7 +14,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, DuplicateHandle, DUPLICATE_SAME_ACCESS, ERROR_FILE_NOT_FOUND,
+    CloseHandle, DuplicateHandle, DUPLICATE_SAME_ACCESS, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND,
     ERROR_INSUFFICIENT_BUFFER, ERROR_MORE_DATA, ERROR_PATH_NOT_FOUND, GENERIC_READ, GENERIC_WRITE,
     HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
@@ -701,6 +701,9 @@ pub fn spawn_contained_spec_impl(
                 if code == ERROR_FILE_NOT_FOUND as i32 || code == ERROR_PATH_NOT_FOUND as i32 =>
             {
                 SysprimsError::not_found_command(&program_label)
+            }
+            Some(code) if code == ERROR_ACCESS_DENIED as i32 => {
+                SysprimsError::permission_denied_command(&program_label)
             }
             _ => SysprimsError::spawn_failed(&program_label, io_err.to_string()),
         };

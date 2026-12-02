@@ -27,6 +27,7 @@ const (
 	winWindowsEpochDiff100Ns    uint64 = 116444736000000000
 	initialJobProcessIDCapacity        = 64
 	winSuspendCountError        uint32 = ^uint32(0)
+	suspendedCleanupWaitMS      uint32 = 5_000
 )
 
 var (
@@ -222,12 +223,12 @@ func terminateAndReapSuspended(proc windows.Handle) error {
 			return err
 		}
 	}
-	ev, err := windows.WaitForSingleObject(proc, windows.INFINITE)
+	ev, err := windows.WaitForSingleObject(proc, suspendedCleanupWaitMS)
 	if err != nil {
 		return err
 	}
 	if ev != windows.WAIT_OBJECT_0 {
-		return fmt.Errorf("WaitForSingleObject returned %d", ev)
+		return fmt.Errorf("WaitForSingleObject timed out or returned %d while reaping suspended child", ev)
 	}
 	return nil
 }
@@ -267,15 +268,6 @@ func parentEnvPairsWindows() [][2]string {
 	return out
 }
 
-func effectivePathWindows(overrides map[string]string) string {
-	for k, v := range overrides {
-		if strings.EqualFold(k, "PATH") {
-			return v
-		}
-	}
-	return os.Getenv("PATH")
-}
-
 type jobObjectBasicProcessIDListHeader struct {
 	NumberOfAssignedProcesses uint32
 	NumberOfProcessIdsInList  uint32
@@ -293,10 +285,14 @@ func queryJobProcessSnapshot(job windows.Handle, capacity int) (assigned int, pi
 	words := make([]uintptr, headerWords+capacity)
 	byteLen := uint32(len(words) * wordSize) // #nosec G115 -- bounded by MaxCompletionObservedPIDs
 
+	var pinner runtime.Pinner
+	pinner.Pin(&words[0])
+	defer pinner.Unpin()
+
 	err := windows.QueryInformationJobObject(
 		job,
 		windows.JobObjectBasicProcessIdList,
-		uintptr(unsafe.Pointer(&words[0])), // #nosec G103 -- JOBOBJECT_BASIC_PROCESS_ID_LIST buffer
+		uintptr(unsafe.Pointer(&words[0])), // #nosec G103 -- pinned JOBOBJECT_BASIC_PROCESS_ID_LIST buffer
 		byteLen,
 		nil,
 	)
@@ -520,8 +516,7 @@ func managedSpawn(req SpawnContainedConfig) (uint64, error) {
 		}
 	}
 
-	effectivePath := effectivePathWindows(req.Env)
-	envBlock, err := buildWindowsEnvBlockUTF16(parentEnvPairsWindows(), req.Env)
+	envBlock, effectivePath, err := buildWindowsEnvBlockUTF16(parentEnvPairsWindows(), req.Env)
 	if err != nil {
 		recycleUnusedSlot(slotIndex, generation)
 		return 0, err
@@ -655,33 +650,36 @@ func managedSpawn(req SpawnContainedConfig) (uint64, error) {
 		return 0, createErr
 	}
 
-	cleanupSuspended := func() {
-		_ = terminateAndReapSuspended(pi.Process)
+	cleanupSuspended := func(cause error) error {
+		reapErr := terminateAndReapSuspended(pi.Process)
 		_ = windows.CloseHandle(pi.Thread)
 		_ = windows.CloseHandle(pi.Process)
 		_ = windows.CloseHandle(job)
 		recycleUnusedSlot(slotIndex, generation)
+		if reapErr != nil {
+			return syserror.System(
+				fmt.Sprintf("%v (suspended child cleanup unconfirmed: %v)", cause, reapErr),
+				errnoCode(reapErr),
+			)
+		}
+		return cause
 	}
 
 	if pi.ProcessId == 0 || pi.ProcessId > MaxSafePID {
-		cleanupSuspended()
-		return 0, syserror.SpawnFailed("child_pid is outside [1, MaxSafePID]")
+		return 0, cleanupSuspended(syserror.SpawnFailed("child_pid is outside [1, MaxSafePID]"))
 	}
 
 	// Assign suspended process to the prepared Job and verify membership
 	// before resuming the primary thread.
 	if err := windows.AssignProcessToJobObject(job, pi.Process); err != nil {
-		cleanupSuspended()
-		return 0, syserror.GroupCreationFailed("AssignProcessToJobObject failed: " + err.Error())
+		return 0, cleanupSuspended(syserror.GroupCreationFailed("AssignProcessToJobObject failed: " + err.Error()))
 	}
 	inJob, err := isProcessInJob(pi.Process, job)
 	if err != nil {
-		cleanupSuspended()
-		return 0, syserror.GroupCreationFailed("IsProcessInJob failed: " + err.Error())
+		return 0, cleanupSuspended(syserror.GroupCreationFailed("IsProcessInJob failed: " + err.Error()))
 	}
 	if !inJob {
-		cleanupSuspended()
-		return 0, syserror.GroupCreationFailed("exact suspended child is not a member of the prepared Job")
+		return 0, cleanupSuspended(syserror.GroupCreationFailed("exact suspended child is not a member of the prepared Job"))
 	}
 
 	id := captureWindowsContainmentIdentity(pi.Process, pi.ProcessId)
@@ -689,16 +687,25 @@ func managedSpawn(req SpawnContainedConfig) (uint64, error) {
 	// Resume the primary thread exactly once now that containment is verified.
 	prevSuspend, err := windows.ResumeThread(pi.Thread)
 	if err != nil || prevSuspend == winSuspendCountError {
-		cleanupSuspended()
-		return 0, syserror.System("ResumeThread failed for suspended child: "+err.Error(), errnoCode(err))
+		cause := syserror.System("ResumeThread failed for suspended child", errnoCode(err))
+		if err != nil {
+			cause = syserror.System("ResumeThread failed for suspended child: "+err.Error(), errnoCode(err))
+		}
+		return 0, cleanupSuspended(cause)
 	}
 	if prevSuspend != 1 {
 		_ = windows.TerminateJobObject(job, 1)
-		_, _ = windows.WaitForSingleObject(pi.Process, 2000)
+		ev, wErr := windows.WaitForSingleObject(pi.Process, suspendedCleanupWaitMS)
 		_ = windows.CloseHandle(pi.Thread)
 		_ = windows.CloseHandle(pi.Process)
 		_ = windows.CloseHandle(job)
 		recycleUnusedSlot(slotIndex, generation)
+		if wErr != nil || ev != windows.WAIT_OBJECT_0 {
+			return 0, syserror.System(
+				fmt.Sprintf("unexpected suspend count %d when resuming contained child (cleanup unconfirmed)", prevSuspend),
+				errnoCode(wErr),
+			)
+		}
 		return 0, syserror.System(fmt.Sprintf("unexpected suspend count %d when resuming contained child", prevSuspend), 0)
 	}
 	_ = windows.CloseHandle(pi.Thread)
@@ -751,10 +758,13 @@ func createKillOnCloseJob() (windows.Handle, error) {
 	}
 	var info windows.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 	info.BasicLimitInformation.LimitFlags = windows.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	var pinner runtime.Pinner
+	pinner.Pin(&info)
+	defer pinner.Unpin()
 	_, err = windows.SetInformationJobObject(
 		job,
 		windows.JobObjectExtendedLimitInformation,
-		uintptr(unsafe.Pointer(&info)), // #nosec G103 -- required by SetInformationJobObject syscall signature
+		uintptr(unsafe.Pointer(&info)), // #nosec G103 -- pinned buffer required by SetInformationJobObject syscall signature
 		uint32(unsafe.Sizeof(info)),
 	)
 	if err != nil {

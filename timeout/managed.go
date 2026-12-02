@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"runtime"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -123,6 +124,9 @@ func validateSpawnRequest(req SpawnContainedConfig) (resolvedTerminateConfig, er
 		for k, v := range req.Env {
 			if k == "" {
 				return zero, syserror.InvalidArgument("env keys must not be empty")
+			}
+			if strings.ContainsRune(k, '=') {
+				return zero, syserror.InvalidArgument("env keys must not contain '='")
 			}
 			if indexByteZero(k) || indexByteZero(v) {
 				return zero, syserror.InvalidArgument("env keys and values must not contain NUL bytes")

@@ -108,7 +108,7 @@ func TestWindowsBatCommandLineCVE202424576(t *testing.T) {
 }
 
 func TestWindowsEnvBlockUTF16(t *testing.T) {
-	block, err := buildWindowsEnvBlockUTF16(
+	block, effectivePath, err := buildWindowsEnvBlockUTF16(
 		[][2]string{
 			{"PATH", `C:\old`},
 			{"KEEP", "1"},
@@ -122,6 +122,9 @@ func TestWindowsEnvBlockUTF16(t *testing.T) {
 	)
 	if err != nil {
 		t.Fatalf("buildWindowsEnvBlockUTF16 failed: %v", err)
+	}
+	if effectivePath != `C:\new` {
+		t.Fatalf("effectivePath = %q, want %q", effectivePath, `C:\new`)
 	}
 	if len(block) < 2 || block[len(block)-1] != 0 || block[len(block)-2] != 0 {
 		t.Fatalf("expected double-NUL-terminated env block")
@@ -140,10 +143,27 @@ func TestWindowsEnvBlockUTF16(t *testing.T) {
 		t.Fatalf("entries = %v, want %v", entries, want)
 	}
 
-	if _, err := buildWindowsEnvBlockUTF16(nil, map[string]string{"A=B": "1"}); !syserror.IsCode(err, syserror.ErrInvalidArgument) {
+	// Conflicting PATH spellings must deterministically agree with the emitted env block.
+	for i := 0; i < 50; i++ {
+		_, gotPath, pErr := buildWindowsEnvBlockUTF16(
+			[][2]string{{"PATH", `C:\base`}},
+			map[string]string{
+				"PATH": `C:\untrusted`,
+				"path": `C:\trusted`,
+			},
+		)
+		if pErr != nil {
+			t.Fatalf("iter %d failed: %v", i, pErr)
+		}
+		if gotPath != `C:\trusted` {
+			t.Fatalf("iter %d effectivePath = %q, want %q", i, gotPath, `C:\trusted`)
+		}
+	}
+
+	if _, _, err := buildWindowsEnvBlockUTF16(nil, map[string]string{"A=B": "1"}); !syserror.IsCode(err, syserror.ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for '=' in key, got %v", err)
 	}
-	if _, err := buildWindowsEnvBlockUTF16(nil, map[string]string{"": "1"}); !syserror.IsCode(err, syserror.ErrInvalidArgument) {
+	if _, _, err := buildWindowsEnvBlockUTF16(nil, map[string]string{"": "1"}); !syserror.IsCode(err, syserror.ErrInvalidArgument) {
 		t.Fatalf("expected ErrInvalidArgument for empty key, got %v", err)
 	}
 }

@@ -421,6 +421,7 @@ test("timeout conformance vectors (4-language parity)", async () => {
 		try {
 			const h = await spawnContained(c.argv, {
 				cwd: c.cwd,
+				env: c.env,
 				executionTimeoutMs: c.execution_timeout_ms,
 				graceTimeoutMs: c.grace_timeout_ms,
 				killTimeoutMs: c.kill_timeout_ms,

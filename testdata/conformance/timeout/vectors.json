@@ -125,6 +125,14 @@
       "argv": ["true"],
       "kill_signal": 99,
       "expected": "invalid_argument"
+    },
+    {
+      "id": "env-key-with-equals",
+      "argv": ["true"],
+      "env": {
+        "BAD=NAME": "1"
+      },
+      "expected": "invalid_argument"
     }
   ],
   "containment_lifecycle_cases": [

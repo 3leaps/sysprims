@@ -773,6 +773,7 @@ class SysprimsProcessAndControlTests(unittest.TestCase):
             kwargs: dict[str, object] = {}
             for field in (
                 "cwd",
+                "env",
                 "execution_timeout_ms",
                 "grace_timeout_ms",
                 "kill_timeout_ms",

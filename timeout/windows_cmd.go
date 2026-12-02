@@ -216,10 +216,16 @@ func compareUTF16(a, b []uint16) int {
 }
 
 // buildWindowsEnvBlockUTF16 builds a sorted, double-NUL-terminated UTF-16
-// Windows environment block. Overrides merge case-insensitively (using Unicode
-// uppercase folding) on top of base, preserving the override's key casing.
-func buildWindowsEnvBlockUTF16(base [][2]string, overrides map[string]string) ([]uint16, error) {
-	merged := make(map[string]winEnvEntry, len(base)+len(overrides))
+// Windows environment block and returns the canonical effective PATH value from
+// that exact same merged environment. Overrides merge case-insensitively (using
+// Unicode uppercase folding) on top of base, preserving the override's key
+// casing.
+func buildWindowsEnvBlockUTF16(base [][2]string, overrides map[string]string) ([]uint16, string, error) {
+	type mergedEntry struct {
+		entry  winEnvEntry
+		rawVal string
+	}
+	merged := make(map[string]mergedEntry, len(base)+len(overrides))
 
 	for _, kv := range base {
 		k, v := kv[0], kv[1]
@@ -227,10 +233,13 @@ func buildWindowsEnvBlockUTF16(base [][2]string, overrides map[string]string) ([
 			continue
 		}
 		foldedStr := strings.ToUpper(k)
-		merged[foldedStr] = winEnvEntry{
-			folded: foldWinEnvKeyUTF16(k),
-			key:    encodeUTF16(k),
-			val:    encodeUTF16(v),
+		merged[foldedStr] = mergedEntry{
+			entry: winEnvEntry{
+				folded: foldWinEnvKeyUTF16(k),
+				key:    encodeUTF16(k),
+				val:    encodeUTF16(v),
+			},
+			rawVal: v,
 		}
 	}
 
@@ -244,25 +253,33 @@ func buildWindowsEnvBlockUTF16(base [][2]string, overrides map[string]string) ([
 	for _, k := range overrideKeys {
 		v := overrides[k]
 		if k == "" {
-			return nil, syserror.InvalidArgument("environment variable name must not be empty")
+			return nil, "", syserror.InvalidArgument("environment variable name must not be empty")
 		}
 		if strings.ContainsRune(k, '=') {
-			return nil, syserror.InvalidArgument("environment variable name must not contain '='")
+			return nil, "", syserror.InvalidArgument("environment variable name must not contain '='")
 		}
 		if indexByteZero(k) || indexByteZero(v) {
-			return nil, syserror.InvalidArgument("environment variable name and value must not contain NUL")
+			return nil, "", syserror.InvalidArgument("environment variable name and value must not contain NUL")
 		}
 		foldedStr := strings.ToUpper(k)
-		merged[foldedStr] = winEnvEntry{
-			folded: foldWinEnvKeyUTF16(k),
-			key:    encodeUTF16(k),
-			val:    encodeUTF16(v),
+		merged[foldedStr] = mergedEntry{
+			entry: winEnvEntry{
+				folded: foldWinEnvKeyUTF16(k),
+				key:    encodeUTF16(k),
+				val:    encodeUTF16(v),
+			},
+			rawVal: v,
 		}
 	}
 
+	effectivePath := ""
+	if pathEntry, ok := merged["PATH"]; ok {
+		effectivePath = pathEntry.rawVal
+	}
+
 	entries := make([]winEnvEntry, 0, len(merged))
-	for _, e := range merged {
-		entries = append(entries, e)
+	for _, m := range merged {
+		entries = append(entries, m.entry)
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		return compareUTF16(entries[i].folded, entries[j].folded) < 0
@@ -279,5 +296,5 @@ func buildWindowsEnvBlockUTF16(base [][2]string, overrides map[string]string) ([
 		block = append(block, 0)
 	}
 	block = append(block, 0)
-	return block, nil
+	return block, effectivePath, nil
 }
