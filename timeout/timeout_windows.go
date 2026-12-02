@@ -7,14 +7,38 @@ package timeout
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 	"unsafe"
 
 	"github.com/3leaps/sysprims/signal"
 	"github.com/3leaps/sysprims/syserror"
 	"golang.org/x/sys/windows"
+)
+
+const (
+	winWindowsEpochDiff100Ns    uint64 = 116444736000000000
+	initialJobProcessIDCapacity        = 64
+	winSuspendCountError        uint32 = ^uint32(0)
+)
+
+var (
+	modkernel32        = windows.NewLazySystemDLL("kernel32.dll")
+	procIsProcessInJob = modkernel32.NewProc("IsProcessInJob")
+	procSearchPathW    = modkernel32.NewProc("SearchPathW")
+
+	// windowsSpawnInheritLock serializes the brief window where temporary NUL
+	// stdio handles are marked inheritable for CreateProcessW with
+	// PROC_THREAD_ATTRIBUTE_HANDLE_LIST, preventing concurrent SpawnContained
+	// calls from exposing handles to sibling spawns.
+	windowsSpawnInheritLock sync.Mutex
 )
 
 func errnoCode(err error) int32 {
@@ -26,20 +50,698 @@ func errnoCode(err error) int32 {
 }
 
 func mapSpawnError(command string, err error) error {
-	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
+	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) ||
+		errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
 		return syserror.NotFoundCommand(command)
 	}
-	if errors.Is(err, os.ErrPermission) {
+	if errors.Is(err, os.ErrPermission) || errors.Is(err, windows.ERROR_ACCESS_DENIED) {
 		return syserror.PermissionDeniedCommand(command)
 	}
 	return syserror.SpawnFailed(err.Error())
 }
 
-func managedSpawn(req SpawnContainedConfig) (uint64, error) {
-	if _, err := validateSpawnRequest(req); err != nil {
+func isProcessInJob(process, job windows.Handle) (bool, error) {
+	var result int32
+	r1, _, callErr := procIsProcessInJob.Call(
+		uintptr(process),
+		uintptr(job),
+		uintptr(unsafe.Pointer(&result)), // #nosec G103 -- required by IsProcessInJob syscall signature
+	)
+	if r1 == 0 {
+		return false, callErr
+	}
+	return result != 0, nil
+}
+
+func encodeUTF16Nul(s string) ([]uint16, error) {
+	if indexByteZero(s) {
+		return nil, syserror.InvalidArgument("value must not contain interior NUL")
+	}
+	return append(encodeUTF16(s), 0), nil
+}
+
+func searchPathExplicitW(searchPath, fileName, ext string) ([]uint16, bool) {
+	spNul, err := encodeUTF16Nul(searchPath)
+	if err != nil {
+		return nil, false
+	}
+	fileNul, err := encodeUTF16Nul(fileName)
+	if err != nil {
+		return nil, false
+	}
+	var extPtr uintptr
+	var extNul []uint16
+	if ext != "" {
+		extNul, err = encodeUTF16Nul(ext)
+		if err != nil {
+			return nil, false
+		}
+		extPtr = uintptr(unsafe.Pointer(&extNul[0])) // #nosec G103 -- required by SearchPathW syscall signature
+	}
+
+	needed, _, _ := procSearchPathW.Call(
+		uintptr(unsafe.Pointer(&spNul[0])),   // #nosec G103 -- explicit PATH buffer
+		uintptr(unsafe.Pointer(&fileNul[0])), // #nosec G103 -- filename buffer
+		extPtr,
+		0,
+		0,
+		0,
+	)
+	runtime.KeepAlive(spNul)
+	runtime.KeepAlive(fileNul)
+	runtime.KeepAlive(extNul)
+	if needed == 0 {
+		return nil, false
+	}
+
+	buf := make([]uint16, needed+1)
+	written, _, _ := procSearchPathW.Call(
+		uintptr(unsafe.Pointer(&spNul[0])),   // #nosec G103 -- explicit PATH buffer
+		uintptr(unsafe.Pointer(&fileNul[0])), // #nosec G103 -- filename buffer
+		extPtr,
+		uintptr(len(buf)),
+		uintptr(unsafe.Pointer(&buf[0])), // #nosec G103 -- output path buffer
+		0,
+	)
+	runtime.KeepAlive(spNul)
+	runtime.KeepAlive(fileNul)
+	runtime.KeepAlive(extNul)
+	if written == 0 || int(written) >= len(buf) {
+		return nil, false
+	}
+	return buf[:written], true
+}
+
+func isRegularFile(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+func absolutizeWindowsPath(path string) string {
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+	return path
+}
+
+func resolveWindowsProgram(program, cwd, effectivePath string) ([]uint16, error) {
+	if program == "" {
+		return nil, syserror.InvalidArgument("program must not be empty")
+	}
+	if indexByteZero(program) {
+		return nil, syserror.InvalidArgument("program must not contain interior NUL")
+	}
+
+	hasSep := strings.ContainsAny(program, `\/:`)
+	if hasSep {
+		candidate := program
+		if cwd != "" && !filepath.IsAbs(program) {
+			candidate = filepath.Join(cwd, program)
+		}
+		resolved := candidate
+		if isRegularFile(candidate) {
+			resolved = absolutizeWindowsPath(candidate)
+		} else if filepath.Ext(candidate) == "" && isRegularFile(candidate+".exe") {
+			resolved = absolutizeWindowsPath(candidate + ".exe")
+		} else {
+			resolved = absolutizeWindowsPath(candidate)
+		}
+		return encodeUTF16(resolved), nil
+	}
+
+	// Bare program name: search ONLY the explicit effective PATH (never fall
+	// back to ambient SearchPathW(NULL) or CreateProcessW CWD lookup).
+	if effectivePath == "" {
+		return nil, syserror.NotFoundCommand(program)
+	}
+	if found, ok := searchPathExplicitW(effectivePath, program, ".exe"); ok {
+		return found, nil
+	}
+	return nil, syserror.NotFoundCommand(program)
+}
+
+func resolveCmdExe() ([]uint16, error) {
+	sysDir, err := windows.GetSystemDirectory()
+	if err != nil {
+		return nil, syserror.System("GetSystemDirectoryW failed while locating cmd.exe: "+err.Error(), errnoCode(err))
+	}
+	cmdPath := filepath.Join(sysDir, "cmd.exe")
+	if !isRegularFile(cmdPath) {
+		return nil, syserror.NotFoundCommand("cmd.exe")
+	}
+	return encodeUTF16(cmdPath), nil
+}
+
+func openInheritableNul(forRead bool) (windows.Handle, error) {
+	nulName, err := windows.UTF16PtrFromString("NUL")
+	if err != nil {
 		return 0, err
 	}
-	return 0, syserror.NotSupported("managed containment spawn without create-suspended Job assignment", "windows")
+	sa := windows.SecurityAttributes{
+		Length:        uint32(unsafe.Sizeof(windows.SecurityAttributes{})),
+		InheritHandle: 1,
+	}
+	access := uint32(windows.GENERIC_WRITE)
+	if forRead {
+		access = windows.GENERIC_READ
+	}
+	return windows.CreateFile(
+		nulName,
+		access,
+		windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE,
+		&sa,
+		windows.OPEN_EXISTING,
+		windows.FILE_ATTRIBUTE_NORMAL,
+		0,
+	)
+}
+
+func terminateAndReapSuspended(proc windows.Handle) error {
+	if err := windows.TerminateProcess(proc, 1); err != nil {
+		if ev, wErr := windows.WaitForSingleObject(proc, 0); wErr != nil || ev != windows.WAIT_OBJECT_0 {
+			return err
+		}
+	}
+	ev, err := windows.WaitForSingleObject(proc, windows.INFINITE)
+	if err != nil {
+		return err
+	}
+	if ev != windows.WAIT_OBJECT_0 {
+		return fmt.Errorf("WaitForSingleObject returned %d", ev)
+	}
+	return nil
+}
+
+func captureWindowsContainmentIdentity(proc windows.Handle, pid uint32) ContainmentIdentity {
+	id := ContainmentIdentity{PID: pid}
+	var creation, exit, kernel, user windows.Filetime
+	if err := windows.GetProcessTimes(proc, &creation, &exit, &kernel, &user); err == nil {
+		create100Ns := (uint64(creation.HighDateTime) << 32) | uint64(creation.LowDateTime)
+		if create100Ns > winWindowsEpochDiff100Ns {
+			id.StartTimeUnixMS = (create100Ns - winWindowsEpochDiff100Ns) / 10000
+		}
+	}
+	var pathBuf [windows.MAX_PATH * 2]uint16
+	pathLen := uint32(len(pathBuf))
+	if err := windows.QueryFullProcessImageName(proc, 0, &pathBuf[0], &pathLen); err == nil && pathLen > 0 {
+		id.ExePath = windows.UTF16ToString(pathBuf[:pathLen])
+	}
+	return id
+}
+
+func parentEnvPairsWindows() [][2]string {
+	raw := os.Environ()
+	out := make([][2]string, 0, len(raw))
+	for _, entry := range raw {
+		if len(entry) < 2 {
+			continue
+		}
+		// Start searching at index 1 so Windows per-drive variables like "=C:=C:\dir" keep "=C:" as key.
+		idx := strings.IndexByte(entry[1:], '=')
+		if idx < 0 {
+			continue
+		}
+		sep := idx + 1
+		out = append(out, [2]string{entry[:sep], entry[sep+1:]})
+	}
+	return out
+}
+
+func effectivePathWindows(overrides map[string]string) string {
+	for k, v := range overrides {
+		if strings.EqualFold(k, "PATH") {
+			return v
+		}
+	}
+	return os.Getenv("PATH")
+}
+
+type jobObjectBasicProcessIDListHeader struct {
+	NumberOfAssignedProcesses uint32
+	NumberOfProcessIdsInList  uint32
+}
+
+func queryJobProcessSnapshot(job windows.Handle, capacity int) (assigned int, pids []uint32, retryCap int, ok bool) {
+	if capacity <= 0 || capacity >= MaxCompletionObservedPIDs {
+		return 0, nil, 0, false
+	}
+	wordSize := int(unsafe.Sizeof(uintptr(0)))
+	headerWords := int(unsafe.Sizeof(jobObjectBasicProcessIDListHeader{})) / wordSize
+	if headerWords < 1 {
+		headerWords = 1
+	}
+	words := make([]uintptr, headerWords+capacity)
+	byteLen := uint32(len(words) * wordSize) // #nosec G115 -- bounded by MaxCompletionObservedPIDs
+
+	err := windows.QueryInformationJobObject(
+		job,
+		windows.JobObjectBasicProcessIdList,
+		uintptr(unsafe.Pointer(&words[0])), // #nosec G103 -- JOBOBJECT_BASIC_PROCESS_ID_LIST buffer
+		byteLen,
+		nil,
+	)
+	header := (*jobObjectBasicProcessIDListHeader)(unsafe.Pointer(&words[0])) // #nosec G103 -- aligned header at offset 0
+	assigned = int(header.NumberOfAssignedProcesses)
+	listed := int(header.NumberOfProcessIdsInList)
+	if err != nil {
+		if errors.Is(err, windows.ERROR_MORE_DATA) {
+			req := assigned
+			if listed > req {
+				req = listed
+			}
+			return 0, nil, req, false
+		}
+		return 0, nil, 0, false
+	}
+	if listed > capacity || listed >= MaxCompletionObservedPIDs {
+		return 0, nil, 0, false
+	}
+	pids = make([]uint32, 0, listed)
+	for i := 0; i < listed; i++ {
+		raw := words[headerWords+i]
+		if raw == 0 || raw > uintptr(MaxSafePID) {
+			return 0, nil, 0, false
+		}
+		pids = append(pids, uint32(raw)) // #nosec G115 -- validated 1 <= raw <= MaxSafePID
+	}
+	return assigned, pids, 0, true
+}
+
+func observeWindowsJobCompletion(job windows.Handle) ContainmentCompletion {
+	capacity := initialJobProcessIDCapacity
+	for attempt := 0; attempt <= MaxCompletionObservationRetries; attempt++ {
+		assigned, pids, retryCap, ok := queryJobProcessSnapshot(job, capacity)
+		if !ok {
+			if retryCap > 0 {
+				next := retryCap
+				if capacity*2 > next {
+					next = capacity * 2
+				}
+				if next >= MaxCompletionObservedPIDs {
+					return unknownCompletion(ObservationWindowsJobProcessIDList)
+				}
+				capacity = next
+				continue
+			}
+			return unknownCompletion(ObservationWindowsJobProcessIDList)
+		}
+		if assigned == len(pids) && assigned < MaxCompletionObservedPIDs {
+			return completionFromPIDs(ObservationWindowsJobProcessIDList, pids)
+		}
+		next := assigned
+		if capacity > next {
+			next = capacity
+		}
+		if next >= MaxCompletionObservedPIDs {
+			return unknownCompletion(ObservationWindowsJobProcessIDList)
+		}
+		capacity = next
+	}
+	return unknownCompletion(ObservationWindowsJobProcessIDList)
+}
+
+type windowsContainmentGuard struct {
+	process     windows.Handle
+	job         windows.Handle
+	id          ContainmentIdentity
+	reliability string
+	boundary    string
+	finalized   bool
+}
+
+func (g *windowsContainmentGuard) identity() ContainmentIdentity {
+	return g.id
+}
+
+func (g *windowsContainmentGuard) treeKillReliability() string {
+	return g.reliability
+}
+
+func (g *windowsContainmentGuard) boundaryStrength() string {
+	return g.boundary
+}
+
+func (g *windowsContainmentGuard) closeHandles() {
+	if g.job != 0 {
+		_ = windows.CloseHandle(g.job)
+		g.job = 0
+	}
+	if g.process != 0 {
+		_ = windows.CloseHandle(g.process)
+		g.process = 0
+	}
+}
+
+func (g *windowsContainmentGuard) validateOwnedProcess() error {
+	if g.process == 0 || g.job == 0 {
+		return syserror.InvalidArgument("owned process handle is unavailable; refusing containment operation")
+	}
+	pid, err := windows.GetProcessId(g.process)
+	if err != nil || pid != g.id.PID {
+		return syserror.InvalidArgument("owned child identity changed; refusing containment operation")
+	}
+	return nil
+}
+
+func (g *windowsContainmentGuard) tryComplete(cfg resolvedTerminateConfig) (*containmentOutcome, error) {
+	if g.finalized {
+		return nil, syserror.InvalidArgument("containment guard has already been finalized")
+	}
+	if err := g.validateOwnedProcess(); err != nil {
+		return nil, err
+	}
+	ev, err := windows.WaitForSingleObject(g.process, 0)
+	if err != nil {
+		return nil, syserror.System("failed to observe contained child state: "+err.Error(), errnoCode(err))
+	}
+	switch ev {
+	case windows.WAIT_OBJECT_0:
+		return g.terminate(cfg)
+	case uint32(windows.WAIT_TIMEOUT):
+		return nil, nil
+	default:
+		return nil, syserror.System("failed to observe contained child state", 0)
+	}
+}
+
+func (g *windowsContainmentGuard) waitProcessExit(timeout time.Duration) (bool, error) {
+	deadline := time.Now().Add(timeout)
+	for {
+		ev, err := windows.WaitForSingleObject(g.process, 0)
+		if err != nil {
+			return false, syserror.System("failed to observe contained child state: "+err.Error(), errnoCode(err))
+		}
+		if ev == windows.WAIT_OBJECT_0 {
+			return true, nil
+		}
+		if ev != uint32(windows.WAIT_TIMEOUT) {
+			return false, syserror.System("failed to observe contained child state", 0)
+		}
+		if !time.Now().Before(deadline) {
+			return false, nil
+		}
+		rem := time.Until(deadline)
+		if rem > pollInterval {
+			rem = pollInterval
+		}
+		time.Sleep(rem)
+	}
+}
+
+func (g *windowsContainmentGuard) terminate(cfg resolvedTerminateConfig) (*containmentOutcome, error) {
+	if g.finalized {
+		return nil, syserror.InvalidArgument("containment guard has already been finalized")
+	}
+	if err := g.validateOwnedProcess(); err != nil {
+		return nil, err
+	}
+	if err := windows.TerminateJobObject(g.job, 1); err != nil {
+		return nil, syserror.System("TerminateJobObject failed: "+err.Error(), errnoCode(err))
+	}
+
+	exited, err := g.waitProcessExit(time.Duration(cfg.killTimeoutMS) * time.Millisecond) // #nosec G115 -- killTimeoutMS bounded by MaxDurationMS
+	if err != nil {
+		return nil, err
+	}
+	completion := observeWindowsJobCompletion(g.job)
+
+	warnings := make([]string, 0)
+	if !exited {
+		warnings = append(warnings, "Timed out waiting to reap contained child")
+	} else {
+		g.finalized = true
+		g.closeHandles()
+	}
+
+	return &containmentOutcome{
+		identity:            g.id,
+		pgid:                nil,
+		signalSent:          nil,
+		killSignal:          nil,
+		escalated:           false,
+		exited:              exited,
+		timedOut:            !exited,
+		treeKillReliability: g.reliability,
+		boundaryStrength:    g.boundary,
+		completion:          completion,
+		warnings:            warnings,
+	}, nil
+}
+
+func (g *windowsContainmentGuard) dropGuard() {
+	if !g.finalized && g.job != 0 && g.process != 0 {
+		_ = windows.TerminateJobObject(g.job, 1)
+		_, _ = g.waitProcessExit(2 * time.Second)
+	}
+	g.finalized = true
+	g.closeHandles()
+}
+
+func managedSpawn(req SpawnContainedConfig) (uint64, error) {
+	terminateCfg, err := validateSpawnRequest(req)
+	if err != nil {
+		return 0, err
+	}
+
+	slotIndex, generation, err := allocateSlot()
+	if err != nil {
+		return 0, err
+	}
+	token := packToken(slotIndex, generation)
+
+	var cwdStr string
+	var cwdNul []uint16
+	if req.Cwd != nil && *req.Cwd != "" {
+		cwdStr = *req.Cwd
+		cwdNul, err = encodeUTF16Nul(cwdStr)
+		if err != nil {
+			recycleUnusedSlot(slotIndex, generation)
+			return 0, err
+		}
+	}
+
+	effectivePath := effectivePathWindows(req.Env)
+	envBlock, err := buildWindowsEnvBlockUTF16(parentEnvPairsWindows(), req.Env)
+	if err != nil {
+		recycleUnusedSlot(slotIndex, generation)
+		return 0, err
+	}
+
+	program := req.Argv[0]
+	resolvedProg, err := resolveWindowsProgram(program, cwdStr, effectivePath)
+	if err != nil {
+		recycleUnusedSlot(slotIndex, generation)
+		return 0, err
+	}
+
+	argsUTF16 := make([][]uint16, 0, len(req.Argv)-1)
+	for _, arg := range req.Argv[1:] {
+		argsUTF16 = append(argsUTF16, encodeUTF16(arg))
+	}
+
+	var appNameNul []uint16
+	var cmdLine []uint16
+	if isBatchFileUTF16(resolvedProg) {
+		cmdExe, cmdErr := resolveCmdExe()
+		if cmdErr != nil {
+			recycleUnusedSlot(slotIndex, generation)
+			return 0, cmdErr
+		}
+		cmdLine, err = buildWindowsBatCommandLineUTF16(cmdExe, resolvedProg, argsUTF16)
+		if err != nil {
+			recycleUnusedSlot(slotIndex, generation)
+			return 0, err
+		}
+		appNameNul = append(append([]uint16(nil), cmdExe...), 0)
+	} else {
+		cmdLine, err = buildWindowsCommandLineUTF16(resolvedProg, argsUTF16)
+		if err != nil {
+			recycleUnusedSlot(slotIndex, generation)
+			return 0, err
+		}
+		appNameNul = append(append([]uint16(nil), resolvedProg...), 0)
+	}
+
+	// Prepare non-breakaway KILL_ON_JOB_CLOSE Job BEFORE creating the process.
+	job, err := createKillOnCloseJob()
+	if err != nil {
+		recycleUnusedSlot(slotIndex, generation)
+		return 0, err
+	}
+
+	// Serialize temporary inheritable stdio handle creation and CreateProcessW
+	// with PROC_THREAD_ATTRIBUTE_HANDLE_LIST.
+	var pi windows.ProcessInformation
+	createErr := func() error {
+		windowsSpawnInheritLock.Lock()
+		defer windowsSpawnInheritLock.Unlock()
+
+		stdinH, sErr := openInheritableNul(true)
+		if sErr != nil {
+			return syserror.SpawnFailed("stdin setup failed: " + sErr.Error())
+		}
+		defer func() { _ = windows.CloseHandle(stdinH) }()
+
+		stdoutH, sErr := openInheritableNul(false)
+		if sErr != nil {
+			return syserror.SpawnFailed("stdout setup failed: " + sErr.Error())
+		}
+		defer func() { _ = windows.CloseHandle(stdoutH) }()
+
+		stderrH, sErr := openInheritableNul(false)
+		if sErr != nil {
+			return syserror.SpawnFailed("stderr setup failed: " + sErr.Error())
+		}
+		defer func() { _ = windows.CloseHandle(stderrH) }()
+
+		attrList, aErr := windows.NewProcThreadAttributeList(1)
+		if aErr != nil {
+			return syserror.SpawnFailed("PROC_THREAD_ATTRIBUTE_HANDLE_LIST init failed: " + aErr.Error())
+		}
+		defer attrList.Delete()
+
+		inheritedHandles := [3]windows.Handle{stdinH, stdoutH, stderrH}
+		if uErr := attrList.Update(
+			windows.PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+			unsafe.Pointer(&inheritedHandles[0]), // #nosec G103 -- required by UpdateProcThreadAttribute
+			unsafe.Sizeof(inheritedHandles),
+		); uErr != nil {
+			return syserror.SpawnFailed("PROC_THREAD_ATTRIBUTE_HANDLE_LIST update failed: " + uErr.Error())
+		}
+
+		var startup windows.StartupInfoEx
+		startup.StartupInfo.Cb = uint32(unsafe.Sizeof(startup))
+		startup.StartupInfo.Flags = windows.STARTF_USESTDHANDLES
+		startup.StartupInfo.StdInput = stdinH
+		startup.StartupInfo.StdOutput = stdoutH
+		startup.StartupInfo.StdErr = stderrH
+		startup.ProcThreadAttributeList = attrList.List()
+
+		var cwdPtr *uint16
+		if len(cwdNul) > 0 {
+			cwdPtr = &cwdNul[0]
+		}
+
+		const creationFlags = windows.CREATE_SUSPENDED |
+			windows.CREATE_UNICODE_ENVIRONMENT |
+			windows.EXTENDED_STARTUPINFO_PRESENT
+
+		cpErr := windows.CreateProcess(
+			&appNameNul[0],
+			&cmdLine[0],
+			nil,
+			nil,
+			true,
+			creationFlags,
+			&envBlock[0],
+			cwdPtr,
+			&startup.StartupInfo,
+			&pi,
+		)
+		runtime.KeepAlive(inheritedHandles)
+		runtime.KeepAlive(attrList)
+		runtime.KeepAlive(envBlock)
+		runtime.KeepAlive(cwdNul)
+		runtime.KeepAlive(appNameNul)
+		runtime.KeepAlive(cmdLine)
+		if cpErr != nil {
+			return mapSpawnError(program, cpErr)
+		}
+		return nil
+	}()
+	if createErr != nil {
+		_ = windows.CloseHandle(job)
+		recycleUnusedSlot(slotIndex, generation)
+		return 0, createErr
+	}
+
+	cleanupSuspended := func() {
+		_ = terminateAndReapSuspended(pi.Process)
+		_ = windows.CloseHandle(pi.Thread)
+		_ = windows.CloseHandle(pi.Process)
+		_ = windows.CloseHandle(job)
+		recycleUnusedSlot(slotIndex, generation)
+	}
+
+	if pi.ProcessId == 0 || pi.ProcessId > MaxSafePID {
+		cleanupSuspended()
+		return 0, syserror.SpawnFailed("child_pid is outside [1, MaxSafePID]")
+	}
+
+	// Assign suspended process to the prepared Job and verify membership
+	// before resuming the primary thread.
+	if err := windows.AssignProcessToJobObject(job, pi.Process); err != nil {
+		cleanupSuspended()
+		return 0, syserror.GroupCreationFailed("AssignProcessToJobObject failed: " + err.Error())
+	}
+	inJob, err := isProcessInJob(pi.Process, job)
+	if err != nil {
+		cleanupSuspended()
+		return 0, syserror.GroupCreationFailed("IsProcessInJob failed: " + err.Error())
+	}
+	if !inJob {
+		cleanupSuspended()
+		return 0, syserror.GroupCreationFailed("exact suspended child is not a member of the prepared Job")
+	}
+
+	id := captureWindowsContainmentIdentity(pi.Process, pi.ProcessId)
+
+	// Resume the primary thread exactly once now that containment is verified.
+	prevSuspend, err := windows.ResumeThread(pi.Thread)
+	if err != nil || prevSuspend == winSuspendCountError {
+		cleanupSuspended()
+		return 0, syserror.System("ResumeThread failed for suspended child: "+err.Error(), errnoCode(err))
+	}
+	if prevSuspend != 1 {
+		_ = windows.TerminateJobObject(job, 1)
+		_, _ = windows.WaitForSingleObject(pi.Process, 2000)
+		_ = windows.CloseHandle(pi.Thread)
+		_ = windows.CloseHandle(pi.Process)
+		_ = windows.CloseHandle(job)
+		recycleUnusedSlot(slotIndex, generation)
+		return 0, syserror.System(fmt.Sprintf("unexpected suspend count %d when resuming contained child", prevSuspend), 0)
+	}
+	_ = windows.CloseHandle(pi.Thread)
+
+	guard := &windowsContainmentGuard{
+		process:     pi.Process,
+		job:         job,
+		id:          id,
+		reliability: ReliabilityGuaranteed,
+		boundary:    BoundaryKernelEnforcedJob,
+	}
+
+	var deadlineAt time.Time
+	cancel := &atomic.Bool{}
+	if req.ExecutionTimeoutMS != nil {
+		deadlineAt = time.Now().Add(time.Duration(*req.ExecutionTimeoutMS) * time.Millisecond) // #nosec G115 -- ExecutionTimeoutMS bounded by MaxDurationMS
+	}
+
+	slot := &getRegistry().slots[slotIndex]
+	slot.mu.Lock()
+	if slot.data.generation != generation || slot.data.state != slotEmpty {
+		slot.mu.Unlock()
+		guard.dropGuard()
+		return 0, syserror.Internal("containment slot changed before spawn insert")
+	}
+	idCopy := guard.identity()
+	slot.data.identity = &idCopy
+	slot.data.reliability = guard.treeKillReliability()
+	slot.data.boundary = guard.boundaryStrength()
+	slot.data.terminateConfig = terminateCfg
+	slot.data.leaderStatus = leaderRunning
+	slot.data.outcome = nil
+	slot.data.deadlineCancel = cancel
+	slot.data.deadlineAt = deadlineAt
+	slot.data.guard = guard
+	slot.data.state = slotActive
+	slot.mu.Unlock()
+
+	if !deadlineAt.IsZero() {
+		startDeadlineMonitor(token, deadlineAt, cancel)
+	}
+
+	return token, nil
 }
 
 func createKillOnCloseJob() (windows.Handle, error) {

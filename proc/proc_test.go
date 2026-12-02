@@ -519,3 +519,100 @@ func TestCrossPlatformParsers(t *testing.T) {
 		t.Fatalf("parseLinuxSocketInode = (%d, %v)", ino, ok)
 	}
 }
+
+func TestMemoryFootprintBytes(t *testing.T) {
+	// Reject unsafe PIDs before platform dispatch.
+	for _, badPID := range []uint32{0, uint32(math.MaxInt32) + 1, math.MaxUint32} {
+		if _, err := MemoryFootprintBytes(badPID); codeOf(err) != syserror.ErrInvalidArgument {
+			t.Fatalf("MemoryFootprintBytes(%d) = %v, want ErrInvalidArgument", badPID, err)
+		}
+	}
+
+	// Self PID must return > 0 bytes on all supported platforms.
+	selfPID := uint32(os.Getpid()) // #nosec G115 -- OS PID fits in uint32
+	footprint, err := MemoryFootprintBytes(selfPID)
+	if err != nil {
+		t.Fatalf("MemoryFootprintBytes(%d) failed: %v", selfPID, err)
+	}
+	if footprint == 0 {
+		t.Fatalf("MemoryFootprintBytes(%d) = 0, want > 0", selfPID)
+	}
+
+	// Nonexistent PID must return NotFound.
+	if _, err := MemoryFootprintBytes(99_999_999); codeOf(err) != syserror.ErrNotFound {
+		t.Fatalf("MemoryFootprintBytes(99999999) = %v, want ErrNotFound", err)
+	}
+}
+
+func TestParseLinuxProcStatusFootprintBytes(t *testing.T) {
+	cases := []struct {
+		name   string
+		input  []byte
+		want   uint64
+		wantOK bool
+	}{
+		{
+			name:   "rss_anon_and_swap",
+			input:  []byte("Name:\tworker\nVmRSS:\t10000 kB\nRssAnon:\t4096 kB\nRssFile:\t5904 kB\nVmSwap:\t1024 kB\n"),
+			want:   (4096 + 1024) * 1024,
+			wantOK: true,
+		},
+		{
+			name:   "rss_anon_no_swap",
+			input:  []byte("Name:\tworker\nRssAnon:\t2048 kB\n"),
+			want:   2048 * 1024,
+			wantOK: true,
+		},
+		{
+			name:   "crlf_and_non_utf8_name",
+			input:  []byte("Name:\tbad\xffname\r\nRssAnon:\t3072 kB\r\nVmSwap:\t512 kB\r\n"),
+			want:   (3072 + 512) * 1024,
+			wantOK: true,
+		},
+		{
+			name:   "kernel_thread_missing_rss_anon",
+			input:  []byte("Name:\tkthreadd\nState:\tS (sleeping)\n"),
+			wantOK: false,
+		},
+		{
+			name:   "malformed_rss_anon",
+			input:  []byte("Name:\tworker\nRssAnon:\tnotanumber kB\n"),
+			wantOK: false,
+		},
+		{
+			name:   "malformed_vm_swap",
+			input:  []byte("Name:\tworker\nRssAnon:\t2048 kB\nVmSwap:\tcorrupt kB\n"),
+			wantOK: false,
+		},
+		{
+			name:   "bad_unit",
+			input:  []byte("Name:\tworker\nRssAnon:\t2048 kB\nVmSwap:\t512 garbage\n"),
+			wantOK: false,
+		},
+		{
+			name:   "trailing_token",
+			input:  []byte("Name:\tworker\nRssAnon:\t2048 kB\nVmSwap:\t512 kB garbage\n"),
+			wantOK: false,
+		},
+		{
+			name:   "non_utf8_field",
+			input:  []byte("Name:\tworker\nRssAnon:\t\xff kB\n"),
+			wantOK: false,
+		},
+		{
+			name:   "saturating_overflow",
+			input:  []byte("RssAnon:\t18446744073709551615 kB\nVmSwap:\t10 kB\n"),
+			want:   math.MaxUint64,
+			wantOK: true,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := parseLinuxProcStatusFootprintBytes(tc.input)
+			if ok != tc.wantOK || got != tc.want {
+				t.Fatalf("parseLinuxProcStatusFootprintBytes = (%d, %v), want (%d, %v)", got, ok, tc.want, tc.wantOK)
+			}
+		})
+	}
+}

@@ -49,6 +49,20 @@ type processMemoryCounters struct {
 	PeakPagefileUsage          uintptr
 }
 
+type processMemoryCountersEx struct {
+	CB                         uint32
+	PageFaultCount             uint32
+	PeakWorkingSetSize         uintptr
+	WorkingSetSize             uintptr
+	QuotaPeakPagedPoolUsage    uintptr
+	QuotaPagedPoolUsage        uintptr
+	QuotaPeakNonPagedPoolUsage uintptr
+	QuotaNonPagedPoolUsage     uintptr
+	PagefileUsage              uintptr
+	PeakPagefileUsage          uintptr
+	PrivateUsage               uintptr
+}
+
 func filetimeTo100Ns(ft windows.Filetime) uint64 {
 	return (uint64(ft.HighDateTime) << 32) | uint64(ft.LowDateTime)
 }
@@ -491,4 +505,33 @@ func listeningPortsImpl(filter *PortFilter) (*PortBindingsSnapshot, error) {
 		Bindings:  bindings,
 		Warnings:  warnings,
 	}, nil
+}
+
+func memoryFootprintBytesImpl(pid uint32) (uint64, error) {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		if errors.Is(err, windows.ERROR_INVALID_PARAMETER) {
+			return 0, syserror.NotFound(pid)
+		}
+		if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+			return 0, syserror.PermissionDenied(pid, "memory_footprint_bytes")
+		}
+		return 0, syserror.Internal("OpenProcess failed: " + err.Error())
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+
+	var pmc processMemoryCountersEx
+	pmc.CB = uint32(unsafe.Sizeof(pmc))
+	r1, _, callErr := procGetProcessMemoryInfo.Call(
+		uintptr(h),
+		uintptr(unsafe.Pointer(&pmc)), // #nosec G103 -- GetProcessMemoryInfo PROCESS_MEMORY_COUNTERS_EX pointer
+		uintptr(pmc.CB),
+	)
+	if r1 == 0 {
+		if errors.Is(callErr, windows.ERROR_ACCESS_DENIED) {
+			return 0, syserror.PermissionDenied(pid, "memory_footprint_bytes")
+		}
+		return 0, syserror.Internal("GetProcessMemoryInfo failed: " + callErr.Error())
+	}
+	return uint64(pmc.PrivateUsage), nil
 }

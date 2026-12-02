@@ -484,48 +484,41 @@ class SysprimsProcessAndControlTests(unittest.TestCase):
             ctx.exception.code, sysprims.SysprimsErrorCode.INVALID_ARGUMENT
         )
 
-        if sys.platform == "win32":
-            with self.assertRaises(sysprims.SysprimsError) as ctx:
-                sysprims.spawn_contained([sys.executable, "-c", "raise SystemExit(0)"])
-            self.assertEqual(
-                ctx.exception.code, sysprims.SysprimsErrorCode.NOT_SUPPORTED
-            )
-        else:
-            with sysprims.spawn_contained(
-                [sys.executable, "-c", "raise SystemExit(0)"]
-            ) as handle:
-                self.assertEqual(repr(handle), "<ContainedProcess open>")
-                with self.assertRaises(TypeError):
-                    copy.copy(handle)
-                with self.assertRaises(TypeError):
-                    copy.deepcopy(handle)
-                with self.assertRaises(TypeError):
-                    pickle.dumps(handle)
-                ident = handle.identity()
-                self.assertIn("identity", ident)
-                self.assertGreater(ident["identity"]["pid"], 0)
-                waited = handle.wait(timeout_ms=10_000)
-                self.assertEqual(waited["leader_status"], "completed")
+        with sysprims.spawn_contained(
+            [sys.executable, "-c", "raise SystemExit(0)"]
+        ) as handle:
+            self.assertEqual(repr(handle), "<ContainedProcess open>")
+            with self.assertRaises(TypeError):
+                copy.copy(handle)
+            with self.assertRaises(TypeError):
+                copy.deepcopy(handle)
+            with self.assertRaises(TypeError):
+                pickle.dumps(handle)
+            ident = handle.identity()
+            self.assertIn("identity", ident)
+            self.assertGreater(ident["identity"]["pid"], 0)
+            waited = handle.wait(timeout_ms=10_000)
+            self.assertEqual(waited["leader_status"], "completed")
 
-            self.assertTrue(handle.closed)
-            self.assertEqual(repr(handle), "<ContainedProcess closed>")
-            handle.close()  # idempotent
-            with self.assertRaises(sysprims.SysprimsError) as ctx:
-                handle.poll()
-            self.assertEqual(
-                ctx.exception.code, sysprims.SysprimsErrorCode.INVALID_ARGUMENT
-            )
+        self.assertTrue(handle.closed)
+        self.assertEqual(repr(handle), "<ContainedProcess closed>")
+        handle.close()  # idempotent
+        with self.assertRaises(sysprims.SysprimsError) as ctx:
+            handle.poll()
+        self.assertEqual(
+            ctx.exception.code, sysprims.SysprimsErrorCode.INVALID_ARGUMENT
+        )
 
-            sleep_handle = sysprims.spawn_contained(
-                [sys.executable, "-c", "import time; time.sleep(30)"],
-                grace_timeout_ms=200,
-                kill_timeout_ms=200,
-            )
-            try:
-                term_snap = sleep_handle.terminate()
-                self.assertEqual(term_snap["leader_status"], "terminated")
-            finally:
-                sleep_handle.close()
+        sleep_handle = sysprims.spawn_contained(
+            [sys.executable, "-c", "import time; time.sleep(30)"],
+            grace_timeout_ms=200,
+            kill_timeout_ms=200,
+        )
+        try:
+            term_snap = sleep_handle.terminate()
+            self.assertEqual(term_snap["leader_status"], "terminated")
+        finally:
+            sleep_handle.close()
 
     def test_session_conformance_vectors(self) -> None:
         doc = json.loads(_session_vectors_path().read_text(encoding="utf-8"))
@@ -804,7 +797,11 @@ class SysprimsProcessAndControlTests(unittest.TestCase):
         for case in doc["containment_lifecycle_cases"]:
             cid = case["id"]
             op = case["op"]
-            argv = case["argv"]
+            argv = (
+                case.get("argv_windows", case["argv"])
+                if sys.platform == "win32"
+                else case["argv"]
+            )
             wait_timeout_ms = int(case.get("wait_timeout_ms", 5000))
             expected_obj = (
                 case["expected_windows"]

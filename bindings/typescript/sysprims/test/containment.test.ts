@@ -206,21 +206,20 @@ test("invalid high signal does not spawn", async () => {
 	assert.equal(fs.existsSync(marker), false);
 });
 
-windowsTest("windows managed spawn fails before spawn", async () => {
-	const marker = path.join(
-		fs.mkdtempSync(path.join(os.tmpdir(), "sysprims-no-spawn-")),
-		"marker",
-	);
+windowsTest("windows managed spawn succeeds with guaranteed job", async () => {
+	const handle = await spawnContained(["cmd.exe", "/C", "exit", "0"], {
+		graceTimeoutMs: 50,
+		killTimeoutMs: 200,
+	});
 	try {
-		await assert.rejects(
-			() => spawnContained(["cmd", "/C", `echo spawned>"${marker}"`]),
-			(error: unknown) =>
-				error instanceof SysprimsError &&
-				error.code === SysprimsErrorCode.NotSupported,
-		);
-		assert.equal(fs.existsSync(marker), false);
+		const snap = await handle.wait({ timeoutMs: 5000 });
+		assert.equal(snap.handle_state, "inert");
+		assert.equal(snap.leader_status, "completed");
+		assert.equal(snap.tree_kill_reliability, "guaranteed");
+		assert.equal(snap.boundary_strength, "kernel_enforced_job");
+		assert.equal(snap.exited, true);
 	} finally {
-		fs.rmSync(path.dirname(marker), { recursive: true, force: true });
+		await handle.close();
 	}
 });
 
@@ -444,11 +443,15 @@ test("timeout conformance vectors (4-language parity)", async () => {
 	for (const c of doc.containment_lifecycle_cases) {
 		const expectedObj =
 			os.platform() === "win32" ? c.expected_windows : c.expected_unix;
+		const argv =
+			os.platform() === "win32" && Array.isArray(c.argv_windows)
+				? c.argv_windows
+				: c.argv;
 		const waitTimeoutMs =
 			typeof c.wait_timeout_ms === "number" ? c.wait_timeout_ms : 5000;
 		let row: Record<string, unknown>;
 		try {
-			const h = await spawnContained(c.argv, {
+			const h = await spawnContained(argv, {
 				executionTimeoutMs: c.execution_timeout_ms,
 				graceTimeoutMs: c.grace_timeout_ms,
 				killTimeoutMs: c.kill_timeout_ms,

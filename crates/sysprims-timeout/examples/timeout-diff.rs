@@ -107,7 +107,11 @@ fn main() {
     if let Some(cases) = doc["spawn_contained_validation_cases"].as_array() {
         for c in cases {
             let id = c["id"].as_str().unwrap();
-            let argv: Vec<String> = c["argv"]
+            #[cfg(unix)]
+            let argv_val = &c["argv"];
+            #[cfg(windows)]
+            let argv_val = c.get("argv_windows").unwrap_or(&c["argv"]);
+            let argv: Vec<String> = argv_val
                 .as_array()
                 .unwrap()
                 .iter()
@@ -152,7 +156,11 @@ fn main() {
         for c in cases {
             let id = c["id"].as_str().unwrap();
             let op = c["op"].as_str().unwrap();
-            let argv: Vec<String> = c["argv"]
+            #[cfg(unix)]
+            let argv_val = &c["argv"];
+            #[cfg(windows)]
+            let argv_val = c.get("argv_windows").unwrap_or(&c["argv"]);
+            let argv: Vec<String> = argv_val
                 .as_array()
                 .unwrap()
                 .iter()

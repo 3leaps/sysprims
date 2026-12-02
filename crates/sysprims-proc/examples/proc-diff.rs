@@ -15,9 +15,10 @@ use sysprims_core::schema::{
 };
 use sysprims_core::SysprimsError;
 use sysprims_proc::{
-    ancestors, descendants, get_process, guard_step, listening_ports, select_descendant_targets,
-    CpuMode, DescendantsLevel, DescendantsResult, GuardAction, GuardConfig, GuardPreset, GuardRule,
-    PortFilter, ProcessFilter, ProcessInfo, ProcessOptions, ProcessState, Protocol,
+    ancestors, descendants, get_process, guard_step, listening_ports, memory_footprint_bytes,
+    select_descendant_targets, CpuMode, DescendantsLevel, DescendantsResult, GuardAction,
+    GuardConfig, GuardPreset, GuardRule, PortFilter, ProcessFilter, ProcessInfo, ProcessOptions,
+    ProcessState, Protocol,
 };
 
 fn error_code_slug(err: &SysprimsError) -> &'static str {
@@ -150,6 +151,13 @@ fn main() {
                 let err = get_process(pid).expect_err("expected invalid pid error");
                 let slug = error_code_slug(&err);
                 assert_eq!(slug, expected, "vector {id} mismatch");
+                let fp_err = memory_footprint_bytes(pid)
+                    .expect_err("expected invalid pid error for memory_footprint_bytes");
+                assert_eq!(
+                    error_code_slug(&fp_err),
+                    expected,
+                    "vector {id} memory_footprint_bytes mismatch"
+                );
                 emit(json!({
                     "id": id,
                     "kind": kind,
@@ -228,6 +236,12 @@ fn main() {
             "live_probe_self" => {
                 let self_pid = process::id();
                 let self_info = get_process(self_pid).expect("get_process(self)");
+                let self_fp =
+                    memory_footprint_bytes(self_pid).expect("memory_footprint_bytes(self)");
+                assert!(self_fp > 0, "memory_footprint_bytes(self) must be > 0");
+                let missing_fp_err = memory_footprint_bytes(99_999_999)
+                    .expect_err("memory_footprint_bytes(99999999) must fail");
+                assert_eq!(error_code_slug(&missing_fp_err), "not_found");
                 let anc = ancestors(self_pid, 3, ProcessOptions::default()).expect("ancestors");
                 let desc = descendants(self_pid, 1, None).expect("descendants");
                 let guard = guard_step(GuardConfig {

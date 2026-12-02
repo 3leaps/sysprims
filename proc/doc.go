@@ -422,6 +422,20 @@ func CPUTotalTimeNs(pid uint32) (uint64, error) {
 	return cpuTotalTimeNsImpl(pid)
 }
 
+// MemoryFootprintBytes returns a process's memory footprint in bytes using each
+// platform's native non-RSS footprint metric without silently substituting RSS:
+//
+//   - macOS: proc_pid_rusage(pid, RUSAGE_INFO_V2) -> ri_phys_footprint
+//   - Linux: RssAnon + VmSwap from /proc/[pid]/status (returns ErrNotSupported
+//     if RssAnon is absent or accounting lines are malformed)
+//   - Windows: GetProcessMemoryInfo (PROCESS_MEMORY_COUNTERS_EX.PrivateUsage)
+func MemoryFootprintBytes(pid uint32) (uint64, error) {
+	if err := ValidatePID(pid); err != nil {
+		return 0, err
+	}
+	return memoryFootprintBytesImpl(pid)
+}
+
 // AncestorsResult holds the ancestor chain starting at PID and walking up via PPID.
 type AncestorsResult struct {
 	SchemaID  string        `json:"schema_id"`

@@ -132,6 +132,7 @@
       "id": "fast-complete",
       "op": "wait",
       "argv": ["true"],
+      "argv_windows": ["cmd.exe", "/C", "exit", "0"],
       "grace_timeout_ms": 50,
       "kill_timeout_ms": 200,
       "wait_timeout_ms": 5000,
@@ -145,13 +146,20 @@
         "timed_out": false
       },
       "expected_windows": {
-        "outcome": "not_supported"
+        "outcome": "ok",
+        "handle_state": "inert",
+        "leader_status": "completed",
+        "tree_kill_reliability": "guaranteed",
+        "boundary_strength": "kernel_enforced_job",
+        "exited": true,
+        "timed_out": false
       }
     },
     {
       "id": "terminate-running",
       "op": "terminate",
       "argv": ["sleep", "30"],
+      "argv_windows": ["ping.exe", "-n", "30", "127.0.0.1"],
       "grace_timeout_ms": 50,
       "kill_timeout_ms": 500,
       "expected_unix": {
@@ -164,13 +172,20 @@
         "timed_out": false
       },
       "expected_windows": {
-        "outcome": "not_supported"
+        "outcome": "ok",
+        "handle_state": "inert",
+        "leader_status": "terminated",
+        "tree_kill_reliability": "guaranteed",
+        "boundary_strength": "kernel_enforced_job",
+        "exited": true,
+        "timed_out": false
       }
     },
     {
       "id": "execution-deadline",
       "op": "deadline",
       "argv": ["sleep", "30"],
+      "argv_windows": ["ping.exe", "-n", "30", "127.0.0.1"],
       "execution_timeout_ms": 150,
       "grace_timeout_ms": 20,
       "kill_timeout_ms": 200,
@@ -185,7 +200,13 @@
         "timed_out": false
       },
       "expected_windows": {
-        "outcome": "not_supported"
+        "outcome": "ok",
+        "handle_state": "inert",
+        "leader_status": "timed_out",
+        "tree_kill_reliability": "guaranteed",
+        "boundary_strength": "kernel_enforced_job",
+        "exited": true,
+        "timed_out": false
       }
     }
   ]

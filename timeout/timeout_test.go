@@ -22,10 +22,24 @@ import (
 func uint64Ptr(v uint64) *uint64 { return &v }
 func int32Ptr(v int32) *int32    { return &v }
 
+func fastExitArgv() []string {
+	if runtime.GOOS == "windows" {
+		return []string{"cmd.exe", "/C", "exit", "0"}
+	}
+	return []string{"true"}
+}
+
+func longSleepArgv() []string {
+	if runtime.GOOS == "windows" {
+		return []string{"ping.exe", "-n", "30", "127.0.0.1"}
+	}
+	return []string{"sleep", "30"}
+}
+
 func spawnTrue(t *testing.T) *timeout.ContainedProcess {
 	t.Helper()
 	handle, err := timeout.SpawnContained(timeout.SpawnContainedConfig{
-		Argv:           []string{"true"},
+		Argv:           fastExitArgv(),
 		GraceTimeoutMS: uint64Ptr(50),
 		KillTimeoutMS:  uint64Ptr(200),
 	})
@@ -38,7 +52,7 @@ func spawnTrue(t *testing.T) *timeout.ContainedProcess {
 func spawnSleep(t *testing.T) *timeout.ContainedProcess {
 	t.Helper()
 	handle, err := timeout.SpawnContained(timeout.SpawnContainedConfig{
-		Argv:           []string{"sleep", "30"},
+		Argv:           longSleepArgv(),
 		GraceTimeoutMS: uint64Ptr(50),
 		KillTimeoutMS:  uint64Ptr(500),
 	})
@@ -263,25 +277,7 @@ func TestSpawnContainedRejectsEmptyArgvAndSignalZero(t *testing.T) {
 	}
 }
 
-func assertWindowsSpawnContainedUnsupported(t *testing.T) {
-	t.Helper()
-	marker := filepath.Join(t.TempDir(), "should-not-exist")
-	_, err := timeout.SpawnContained(timeout.SpawnContainedConfig{
-		Argv: []string{"cmd", "/C", "echo spawned>\"" + marker + "\""},
-	})
-	if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
-		t.Fatalf("spawn marker: %v", statErr)
-	}
-	if !syserror.IsCode(err, syserror.ErrNotSupported) {
-		t.Fatalf("expected ErrNotSupported, got %v", err)
-	}
-}
-
 func TestSpawnContainedInvalidForeignTokensFailClosed(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		assertWindowsSpawnContainedUnsupported(t)
-		return
-	}
 	handle := spawnTrue(t)
 	if err := handle.Close(); err != nil {
 		t.Fatal(err)
@@ -295,10 +291,6 @@ func TestSpawnContainedInvalidForeignTokensFailClosed(t *testing.T) {
 }
 
 func TestSpawnContainedHappyPathAndStaleReuse(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		assertWindowsSpawnContainedUnsupported(t)
-		return
-	}
 	first := spawnTrue(t)
 	snap, err := first.Wait(5 * time.Second)
 	if err != nil {
@@ -310,8 +302,12 @@ func TestSpawnContainedHappyPathAndStaleReuse(t *testing.T) {
 	if snap.TreeKillReliability != "guaranteed" {
 		t.Fatalf("reliability=%q", snap.TreeKillReliability)
 	}
-	if snap.BoundaryStrength != "cooperative_group" {
-		t.Fatalf("boundary=%q", snap.BoundaryStrength)
+	wantBoundary := timeout.BoundaryCooperativeGroup
+	if runtime.GOOS == "windows" {
+		wantBoundary = timeout.BoundaryKernelEnforcedJob
+	}
+	if snap.BoundaryStrength != wantBoundary {
+		t.Fatalf("boundary=%q, want %q", snap.BoundaryStrength, wantBoundary)
 	}
 	if snap.Completion == nil || (snap.Completion.Status != "empty" && snap.Completion.Status != "unknown") {
 		t.Fatalf("completion=%+v", snap.Completion)
@@ -330,10 +326,6 @@ func TestSpawnContainedHappyPathAndStaleReuse(t *testing.T) {
 }
 
 func TestSpawnContainedTerminateKeepsSpawnReliability(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		assertWindowsSpawnContainedUnsupported(t)
-		return
-	}
 	handle := spawnSleep(t)
 	defer func() { _ = handle.Close() }()
 	before, err := handle.Identity()
@@ -360,10 +352,6 @@ func TestSpawnContainedTerminateKeepsSpawnReliability(t *testing.T) {
 }
 
 func TestSpawnContainedCloseRacesWaitAndTerminate(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		assertWindowsSpawnContainedUnsupported(t)
-		return
-	}
 	handle := spawnSleep(t)
 	var wg sync.WaitGroup
 	var closeErr, waitErr, termErr error
@@ -418,10 +406,6 @@ func TestSpawnContainedCloseRacesWaitAndTerminate(t *testing.T) {
 }
 
 func TestSpawnContainedWaitRejectsNegativeAndKeepsSubMillisecondFinite(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		assertWindowsSpawnContainedUnsupported(t)
-		return
-	}
 	handle := spawnSleep(t)
 	defer func() { _ = handle.Close() }()
 	if _, err := handle.Wait(-time.Second); err == nil {
@@ -440,10 +424,6 @@ func TestSpawnContainedWaitRejectsNegativeAndKeepsSubMillisecondFinite(t *testin
 }
 
 func TestSpawnContainedCloseFailureRestoresToken(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		assertWindowsSpawnContainedUnsupported(t)
-		return
-	}
 	handle := spawnSleep(t)
 	timeout.SetNativeCloseForTest(func(uint64) error {
 		return syserror.InvalidArgument("forced close failure")
@@ -478,17 +458,13 @@ func TestSpawnContainedInvalidHighSignalDoesNotSpawn(t *testing.T) {
 }
 
 func TestContainedNativeExecutionDeadline(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		assertWindowsSpawnContainedUnsupported(t)
-		return
-	}
 	for _, test := range []struct {
 		name   string
 		argv   []string
 		status string
 	}{
-		{"running", []string{"sleep", "30"}, "timed_out"},
-		{"fast", []string{"true"}, "completed"},
+		{"running", longSleepArgv(), "timed_out"},
+		{"fast", fastExitArgv(), "completed"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			h, err := timeout.SpawnContained(timeout.SpawnContainedConfig{
@@ -524,11 +500,11 @@ func TestContainedNativeExecutionDeadline(t *testing.T) {
 
 func TestContainedBoundedWaitDuringTerminate(t *testing.T) {
 	if runtime.GOOS == "windows" {
-		assertWindowsSpawnContainedUnsupported(t)
-		return
+		// Windows Job Object termination is immediate (TerminateJobObject has no grace sleep).
+		t.Skip("Unix grace-period sleep test")
 	}
 	h, err := timeout.SpawnContained(timeout.SpawnContainedConfig{
-		Argv:           []string{"sleep", "30"},
+		Argv:           longSleepArgv(),
 		GraceTimeoutMS: uint64Ptr(800),
 		KillTimeoutMS:  uint64Ptr(200),
 	})
@@ -555,10 +531,6 @@ func TestContainedBoundedWaitDuringTerminate(t *testing.T) {
 }
 
 func TestContainedFinalizerAfterExplicitCloseDoesNotCloseAgain(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		assertWindowsSpawnContainedUnsupported(t)
-		return
-	}
 	h := spawnTrue(t)
 	if err := h.Close(); err != nil {
 		t.Fatal(err)
@@ -594,10 +566,6 @@ func callWithLastReference(t *testing.T, method string, finalized *atomic.Bool) 
 }
 
 func TestContainedMethodsKeepReceiverAlive(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		assertWindowsSpawnContainedUnsupported(t)
-		return
-	}
 	for _, method := range []string{"identity", "poll", "wait", "terminate"} {
 		t.Run(method, func(t *testing.T) {
 			var finalized atomic.Bool

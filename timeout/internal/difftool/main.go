@@ -200,6 +200,9 @@ func main() {
 		argv := toStringSlice(c["argv"])
 		expectedObj := c["expected_unix"].(map[string]any)
 		if runtime.GOOS == "windows" {
+			if winArgv := toStringSlice(c["argv_windows"]); len(winArgv) > 0 {
+				argv = winArgv
+			}
 			expectedObj = c["expected_windows"].(map[string]any)
 		}
 

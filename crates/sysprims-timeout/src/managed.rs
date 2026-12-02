@@ -5,8 +5,6 @@
 //! never a PID, Rust pointer, or reusable proof of spawn.
 
 use std::collections::BTreeMap;
-#[cfg(unix)]
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
 use std::thread;
@@ -18,13 +16,11 @@ use sysprims_core::time::now_rfc3339;
 use sysprims_core::{get_platform, SysprimsError, SysprimsResult};
 
 use crate::{
+    spawn_contained_spec, ContainedChild, ContainedSpawnError, ContainedSpawnSpec, ContainedStdio,
     ContainmentBoundaryStrength, ContainmentCompletionEvidence, ContainmentGuard,
     ContainmentIdentity, ContainmentObservation, ContainmentOutcome, TerminateTreeConfig,
     TreeKillReliability, SIGKILL, SIGTERM,
 };
-
-#[cfg(unix)]
-use crate::{spawn_contained, ContainmentSpawnError};
 
 pub const MAX_REGISTRY_SLOTS: usize = 1024;
 pub const MAX_ARGV_ENTRIES: usize = 256;
@@ -104,7 +100,7 @@ struct Registry {
     free: Mutex<Vec<u32>>,
 }
 
-type ChildAdapter = std::process::Child;
+type ChildAdapter = ContainedChild;
 
 fn registry() -> &'static Registry {
     static REGISTRY: OnceLock<Registry> = OnceLock::new();
@@ -150,7 +146,6 @@ fn lock_free(reg: &Registry) -> SysprimsResult<MutexGuard<'_, Vec<u32>>> {
     reg.free.lock().map_err(|_| lock_poisoned())
 }
 
-#[cfg(unix)]
 fn pack_token(slot: u32, generation: u32) -> u64 {
     ((generation as u64) << 32) | (u64::from(slot) + 1)
 }
@@ -182,10 +177,10 @@ fn stale_handle() -> SysprimsError {
     invalid_handle("containment handle is stale or closed")
 }
 
-#[cfg(unix)]
-fn spawn_error(error: ContainmentSpawnError) -> SysprimsError {
+fn spawn_error(error: ContainedSpawnError) -> SysprimsError {
     match error {
-        ContainmentSpawnError::Spawn(error) | ContainmentSpawnError::Adoption(error) => error,
+        ContainedSpawnError::NotStarted { error, .. }
+        | ContainedSpawnError::Indeterminate { error, .. } => error,
     }
 }
 
@@ -348,7 +343,6 @@ fn cleanup_not_confirmed() -> SysprimsError {
     SysprimsError::invalid_argument("containment cleanup did not confirm child reaped; retry")
 }
 
-#[cfg(unix)]
 fn allocate_slot() -> SysprimsResult<(u32, u32)> {
     let reg = registry();
     let mut free = lock_free(reg)?;
@@ -493,97 +487,81 @@ fn commit_inert(
 pub fn spawn(request: ManagedSpawnRequest) -> SysprimsResult<u64> {
     let terminate_config = validate_spawn_request(&request)?;
 
+    let (slot_index, generation) = allocate_slot()?;
+    let token = pack_token(slot_index, generation);
+    let pending_deadline = match request.execution_timeout_ms {
+        Some(timeout_ms) => match start_unarmed_deadline_monitor() {
+            Ok(monitor) => Some((timeout_ms, monitor)),
+            Err(error) => {
+                let _ = recycle_unused_slot(slot_index, generation);
+                return Err(error);
+            }
+        },
+        None => None,
+    };
+
+    let spec = build_spawn_spec(&request);
+
+    let guard = match spawn_contained_spec(spec) {
+        Ok(guard) => guard,
+        Err(error) => {
+            abandon_unused_construction(slot_index, generation, pending_deadline.as_ref());
+            return Err(spawn_error(error));
+        }
+    };
+
+    let reliability = guard.tree_kill_reliability();
+    let boundary = guard.boundary_strength();
+    #[cfg(unix)]
+    let expected_boundary = ContainmentBoundaryStrength::CooperativeGroup;
     #[cfg(windows)]
-    {
-        let _ = terminate_config;
-        return Err(SysprimsError::not_supported(
-            "managed containment spawn without create-suspended Job assignment",
-            "windows",
+    let expected_boundary = ContainmentBoundaryStrength::KernelEnforcedJob;
+
+    if reliability != TreeKillReliability::Guaranteed || boundary != expected_boundary {
+        drop(guard);
+        abandon_unused_construction(slot_index, generation, pending_deadline.as_ref());
+        return Err(SysprimsError::internal(
+            "managed spawn produced a non-guaranteed containment guard",
         ));
     }
 
-    #[cfg(unix)]
+    let identity = guard.identity().clone();
+    let slot = &registry().slots[slot_index as usize];
+    let deadline_at = pending_deadline
+        .as_ref()
+        .map(|(timeout_ms, _)| Instant::now() + Duration::from_millis(*timeout_ms));
     {
-        let (slot_index, generation) = allocate_slot()?;
-        let token = pack_token(slot_index, generation);
-        let pending_deadline = match request.execution_timeout_ms {
-            Some(timeout_ms) => match start_unarmed_deadline_monitor() {
-                Ok(monitor) => Some((timeout_ms, monitor)),
-                Err(error) => {
-                    let _ = recycle_unused_slot(slot_index, generation);
-                    return Err(error);
-                }
-            },
-            None => None,
-        };
-
-        let command = match build_command(&request) {
-            Ok(command) => command,
-            Err(error) => {
-                abandon_unused_construction(slot_index, generation, pending_deadline.as_ref());
-                return Err(error);
-            }
-        };
-
-        let guard = match spawn_contained(command) {
-            Ok(guard) => guard,
-            Err(error) => {
-                abandon_unused_construction(slot_index, generation, pending_deadline.as_ref());
-                return Err(spawn_error(error));
-            }
-        };
-
-        let reliability = guard.tree_kill_reliability();
-        let boundary = guard.boundary_strength();
-        if reliability != TreeKillReliability::Guaranteed
-            || boundary != ContainmentBoundaryStrength::CooperativeGroup
-        {
+        let mut data = lock_data(slot)?;
+        if data.generation != generation || data.state != SlotState::Empty {
             drop(guard);
-            abandon_unused_construction(slot_index, generation, pending_deadline.as_ref());
+            if let Some((_, monitor)) = pending_deadline.as_ref() {
+                monitor.cancel();
+            }
             return Err(SysprimsError::internal(
-                "managed spawn produced a non-guaranteed cooperative-group guard",
+                "containment slot changed before spawn insert",
             ));
         }
-
-        let identity = guard.identity().clone();
-        let slot = &registry().slots[slot_index as usize];
-        let deadline_at = pending_deadline
-            .as_ref()
-            .map(|(timeout_ms, _)| Instant::now() + Duration::from_millis(*timeout_ms));
-        {
-            let mut data = lock_data(slot)?;
-            if data.generation != generation || data.state != SlotState::Empty {
-                drop(guard);
-                if let Some((_, monitor)) = pending_deadline.as_ref() {
-                    monitor.cancel();
-                }
-                return Err(SysprimsError::internal(
-                    "containment slot changed before spawn insert",
-                ));
-            }
-            data.identity = Some(identity);
-            data.reliability = Some(reliability);
-            data.boundary = Some(boundary);
-            data.terminate_config = terminate_config;
-            data.leader_status = LeaderStatus::Running;
-            data.outcome = None;
-            if let Some((_, monitor)) = pending_deadline.as_ref() {
-                data.deadline_cancel = Arc::clone(&monitor.cancel);
-            }
-            data.deadline_at = deadline_at;
-            data.guard = Some(guard);
-            data.state = SlotState::Active;
+        data.identity = Some(identity);
+        data.reliability = Some(reliability);
+        data.boundary = Some(boundary);
+        data.terminate_config = terminate_config;
+        data.leader_status = LeaderStatus::Running;
+        data.outcome = None;
+        if let Some((_, monitor)) = pending_deadline.as_ref() {
+            data.deadline_cancel = Arc::clone(&monitor.cancel);
         }
-        if let Some((_, monitor)) = pending_deadline {
-            if let Some(deadline) = deadline_at {
-                monitor.arm(token, deadline);
-            }
-        }
-        Ok(token)
+        data.deadline_at = deadline_at;
+        data.guard = Some(guard);
+        data.state = SlotState::Active;
     }
+    if let Some((_, monitor)) = pending_deadline {
+        if let Some(deadline) = deadline_at {
+            monitor.arm(token, deadline);
+        }
+    }
+    Ok(token)
 }
 
-#[cfg(unix)]
 fn abandon_unused_construction(
     slot_index: u32,
     generation: u32,
@@ -595,7 +573,6 @@ fn abandon_unused_construction(
     let _ = recycle_unused_slot(slot_index, generation);
 }
 
-#[cfg(unix)]
 fn recycle_unused_slot(slot_index: u32, generation: u32) -> SysprimsResult<()> {
     let reg = registry();
     let slot = &reg.slots[slot_index as usize];
@@ -607,25 +584,24 @@ fn recycle_unused_slot(slot_index: u32, generation: u32) -> SysprimsResult<()> {
     Ok(())
 }
 
-#[cfg(unix)]
-fn build_command(request: &ManagedSpawnRequest) -> SysprimsResult<Command> {
-    let mut command = Command::new(&request.argv[0]);
+fn build_spawn_spec(request: &ManagedSpawnRequest) -> ContainedSpawnSpec {
+    let mut spec = ContainedSpawnSpec::new(&request.argv[0]);
     if request.argv.len() > 1 {
-        command.args(&request.argv[1..]);
+        spec = spec.args(&request.argv[1..]);
     }
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+    spec = spec
+        .stdin(ContainedStdio::Null)
+        .stdout(ContainedStdio::Null)
+        .stderr(ContainedStdio::Null);
     if let Some(cwd) = request.cwd.as_deref() {
-        command.current_dir(cwd);
+        spec = spec.current_dir(cwd);
     }
     if let Some(env) = request.env.as_ref() {
         for (key, value) in env {
-            command.env(key, value);
+            spec = spec.env(key, value);
         }
     }
-    Ok(command)
+    spec
 }
 
 #[derive(Clone, Copy)]
@@ -634,13 +610,11 @@ struct DeadlineArm {
     deadline: Instant,
 }
 
-#[cfg(unix)]
 struct DeadlineMonitor {
     arm: Arc<Mutex<Option<DeadlineArm>>>,
     cancel: Arc<AtomicBool>,
 }
 
-#[cfg(unix)]
 impl DeadlineMonitor {
     fn cancel(&self) {
         self.cancel.store(true, Ordering::SeqCst);
@@ -658,7 +632,6 @@ fn lock_arm(arm: &Mutex<Option<DeadlineArm>>) -> MutexGuard<'_, Option<DeadlineA
     arm.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-#[cfg(unix)]
 fn start_unarmed_deadline_monitor() -> SysprimsResult<DeadlineMonitor> {
     if test_force_deadline_thread_fail() {
         return Err(SysprimsError::system(
@@ -728,7 +701,6 @@ fn restore_deadline_monitor(data: &mut SlotData, token: u64) {
     }
 }
 
-#[cfg(unix)]
 fn test_force_deadline_thread_fail() -> bool {
     #[cfg(test)]
     {
@@ -1385,20 +1357,17 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn windows_spawn_fails_before_creating_a_handle() {
+    fn windows_managed_spawn_succeeds_with_guaranteed_job() {
         let _lock = test_guard();
-        let marker = std::env::temp_dir().join(format!(
-            "sysprims-containment-windows-{}.marker",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_file(&marker);
-        let result = spawn(request(vec![
-            "cmd",
-            "/C",
-            &format!("echo spawned>{}", marker.display()),
-        ]));
-        assert!(result.is_err());
-        assert!(!marker.exists(), "windows rejection must not start argv");
+        let token = spawn(request(vec!["cmd.exe", "/C", "exit", "0"]))
+            .expect("windows managed spawn should succeed");
+        let snap = wait(token, 5_000).expect("wait should complete");
+        assert_eq!(snap.handle_state, "inert");
+        assert_eq!(snap.leader_status, "completed");
+        assert_eq!(snap.tree_kill_reliability, "guaranteed");
+        assert_eq!(snap.boundary_strength, "kernel_enforced_job");
+        assert_eq!(snap.exited, Some(true));
+        close(token).expect("close finalized handle");
     }
 
     #[cfg(unix)]
