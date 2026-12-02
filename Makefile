@@ -692,6 +692,10 @@ release-source-check: ## Refuse build.rs, Cargo configuration, or path/git overr
 release-crates-dry-run: release-require-tag ## Per-crate cargo publish --dry-run from the detached release tag
 	./scripts/release-crates-dry-run.sh
 
+ifeq ($(origin SYSPRIMS_CARGO_TOKEN_FILE),command line)
+override SYSPRIMS_CARGO_TOKEN_FILE := $(value SYSPRIMS_CARGO_TOKEN_FILE)
+endif
+
 release-crates-publish: release-require-tag ## Maintainer-cued crates.io upload, one crate at a time
 	@token_file="$${SYSPRIMS_CARGO_TOKEN_FILE:-}"; \
 	if [ -z "$$token_file" ] || [ "$${token_file#/}" = "$$token_file" ] || [ ! -f "$$token_file" ] || [ -L "$$token_file" ] || [ ! -s "$$token_file" ] || ! grep -q '[^[:space:]]' "$$token_file"; then \

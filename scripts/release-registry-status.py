@@ -106,7 +106,14 @@ def check_crate(
             entry = json.loads(line)
         except json.JSONDecodeError:
             continue
-        if entry.get("vers") == version:
+        if not isinstance(entry, dict):
+            continue
+        entry_name = entry.get("name")
+        if (
+            isinstance(entry_name, str)
+            and entry_name.lower() == crate.lower()
+            and entry.get("vers") == version
+        ):
             if entry.get("yanked"):
                 return ("crates.io", crate, "yanked")
             return ("crates.io", crate, "present")
@@ -127,11 +134,21 @@ def check_pypi(
         return ("PyPI", "sysprims", f"error: HTTP {status}")
     try:
         payload = json.loads(body)
-        if payload.get("info", {}).get("version") == version:
-            return ("PyPI", "sysprims", "present")
-        return ("PyPI", "sysprims", "absent")
     except json.JSONDecodeError as exc:
         return ("PyPI", "sysprims", f"error: invalid json ({exc})")
+    if not isinstance(payload, dict):
+        return ("PyPI", "sysprims", "error: malformed json (expected object)")
+    info = payload.get("info")
+    if not isinstance(info, dict):
+        return ("PyPI", "sysprims", "error: malformed json (missing info object)")
+    pkg_name = info.get("name")
+    if (
+        isinstance(pkg_name, str)
+        and pkg_name.lower() == "sysprims"
+        and info.get("version") == version
+    ):
+        return ("PyPI", "sysprims", "present")
+    return ("PyPI", "sysprims", "error: package name or version mismatch")
 
 
 def check_npm(
@@ -149,11 +166,54 @@ def check_npm(
         return ("npm", pkg, f"error: HTTP {status}")
     try:
         payload = json.loads(body)
-        if payload.get("version") == version:
-            return ("npm", pkg, "present")
-        return ("npm", pkg, "absent")
     except json.JSONDecodeError as exc:
         return ("npm", pkg, f"error: invalid json ({exc})")
+    if not isinstance(payload, dict):
+        return ("npm", pkg, "error: malformed json (expected object)")
+    if payload.get("name") == pkg and payload.get("version") == version:
+        return ("npm", pkg, "present")
+    return ("npm", pkg, "error: package name or version mismatch")
+
+
+def resolve_surfaces(
+    repo_root: Path, tag: str, surfaces_arg: str | None
+) -> dict[str, bool]:
+    """Return which registry surfaces (crates.io, PyPI, npm) are expected."""
+    if surfaces_arg:
+        selected = {s.strip().lower() for s in surfaces_arg.split(",") if s.strip()}
+        valid = {"all", "crates", "pypi", "npm"}
+        unknown = selected - valid
+        if unknown or not selected:
+            raise ValueError(
+                f"--surfaces must be 'all' or comma-separated subset of crates,pypi,npm (got: {surfaces_arg})"
+            )
+        if "all" in selected:
+            return {"crates.io": True, "PyPI": True, "npm": True}
+        return {
+            "crates.io": "crates" in selected,
+            "PyPI": "pypi" in selected,
+            "npm": "npm" in selected,
+        }
+
+    plan_path = repo_root / "docs" / "releases" / f"{tag}.json"
+    if not plan_path.is_file():
+        return {"crates.io": True, "PyPI": True, "npm": True}
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
+    surfaces = plan.get("surfaces", {}) if isinstance(plan, dict) else {}
+    if not isinstance(surfaces, dict):
+        return {"crates.io": True, "PyPI": True, "npm": True}
+
+    def is_published(key: str) -> bool:
+        entry = surfaces.get(key)
+        if not isinstance(entry, dict):
+            return True
+        return entry.get("disposition", "publish") != "skip"
+
+    return {
+        "crates.io": is_published("rust"),
+        "PyPI": is_published("python"),
+        "npm": is_published("typescript"),
+    }
 
 
 def main(argv: list[str]) -> int:
@@ -162,6 +222,11 @@ def main(argv: list[str]) -> int:
         "--tag",
         default=os.environ.get("SYSPRIMS_RELEASE_TAG", ""),
         help="Release tag vX.Y.Z (defaults to SYSPRIMS_RELEASE_TAG)",
+    )
+    parser.add_argument(
+        "--surfaces",
+        default=None,
+        help="Override release-plan surface selection (all, or comma-separated crates,pypi,npm)",
     )
     parser.add_argument(
         "--crates-index-base",
@@ -197,31 +262,45 @@ def main(argv: list[str]) -> int:
 
     version = args.tag[1:]
     repo_root = Path(__file__).resolve().parent.parent
-    crates = load_crates(repo_root)
+    try:
+        enabled = resolve_surfaces(repo_root, args.tag, args.surfaces)
+    except ValueError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    crates = load_crates(repo_root) if enabled["crates.io"] else []
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        futures = [
-            pool.submit(
-                check_crate,
-                crate,
-                version,
-                args.crates_index_base,
-                args.timeout,
-                args.allow_http,
+        futures = []
+        if enabled["crates.io"]:
+            futures.extend(
+                pool.submit(
+                    check_crate,
+                    crate,
+                    version,
+                    args.crates_index_base,
+                    args.timeout,
+                    args.allow_http,
+                )
+                for crate in crates
             )
-            for crate in crates
-        ]
-        futures.append(
-            pool.submit(
-                check_pypi, version, args.pypi_base, args.timeout, args.allow_http
+        if enabled["PyPI"]:
+            futures.append(
+                pool.submit(
+                    check_pypi, version, args.pypi_base, args.timeout, args.allow_http
+                )
             )
-        )
-        futures.extend(
-            pool.submit(
-                check_npm, pkg, version, args.npm_base, args.timeout, args.allow_http
+        if enabled["npm"]:
+            futures.extend(
+                pool.submit(
+                    check_npm,
+                    pkg,
+                    version,
+                    args.npm_base,
+                    args.timeout,
+                    args.allow_http,
+                )
+                for pkg in NPM_PACKAGES
             )
-            for pkg in NPM_PACKAGES
-        )
         results = [f.result() for f in futures]
 
     print(f"Registry status for {args.tag} ({version}):")
@@ -243,9 +322,13 @@ def main(argv: list[str]) -> int:
             all_present = False
             marker = "[!!]"
         print(f"  {marker} {surface:<9} {name:<36} {state}")
+    for surface in ("crates.io", "PyPI", "npm"):
+        if not enabled[surface]:
+            print(f"  [--] {surface:<9} {'(skipped)':<36} skipped")
 
     summary = ", ".join(
-        f"{surface}: {present}/{total}" for surface, (present, total) in counts.items()
+        f"{surface}: {'skipped' if not enabled[surface] else f'{present}/{total}'}"
+        for surface, (present, total) in counts.items()
     )
     print(f"Summary ({args.tag}): {summary}")
     return 0 if all_present else 1

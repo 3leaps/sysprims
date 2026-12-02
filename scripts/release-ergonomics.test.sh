@@ -203,7 +203,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.wfile.write(raw)
                 return
         elif self.path == f"/pypi/sysprims/{version}/json":
-            raw = json.dumps({"info": {"version": version}}).encode("utf-8")
+            if state.get("pypi_raw") is not None:
+                raw = state["pypi_raw"]
+            else:
+                raw = json.dumps({"info": {"name": "sysprims", "version": version}}).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
@@ -214,7 +217,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             pkg_enc, _, req_ver = rest.partition("/")
             pkg = urllib.parse.unquote(pkg_enc)
             if pkg in npm_pkgs and pkg not in state["missing_npm"] and req_ver == version:
-                raw = json.dumps({"name": pkg, "version": version}).encode("utf-8")
+                reported_name = state.get("npm_wrong_name", {}).get(pkg, pkg)
+                raw = json.dumps({"name": reported_name, "version": version}).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
@@ -247,7 +251,7 @@ try:
     assert res.returncode == 0, f"expected 0, got {res.returncode}: {res.stdout}{res.stderr}"
     assert f"crates.io: {len(crates)}/{len(crates)}, PyPI: 1/1, npm: 8/8" in res.stdout, res.stdout
 
-    # One npm package absent -> exit 1
+    # One npm package absent -> exit 1; --surfaces crates,pypi skips npm -> exit 0
     state["missing_npm"].add("@3leaps/sysprims")
     res = subprocess.run(
         [
@@ -262,6 +266,56 @@ try:
     )
     assert res.returncode == 1, f"expected 1, got {res.returncode}"
     assert "npm: 7/8" in res.stdout, res.stdout
+
+    res = subprocess.run(
+        [
+            sys.executable, "-I", str(script),
+            "--tag", f"v{version}",
+            "--surfaces", "crates,pypi",
+            "--crates-index-base", f"{base}/crates",
+            "--pypi-base", f"{base}/pypi",
+            "--npm-base", f"{base}/npm",
+            "--allow-http",
+        ],
+        capture_output=True, text=True, check=False,
+    )
+    assert res.returncode == 0, f"expected 0 when npm skipped: {res.stdout}{res.stderr}"
+    assert "npm: skipped" in res.stdout, res.stdout
+
+    # Malformed null JSON payload -> per-registry error, no Python traceback
+    state["missing_npm"].clear()
+    state["pypi_raw"] = b"null"
+    res = subprocess.run(
+        [
+            sys.executable, "-I", str(script),
+            "--tag", f"v{version}",
+            "--crates-index-base", f"{base}/crates",
+            "--pypi-base", f"{base}/pypi",
+            "--npm-base", f"{base}/npm",
+            "--allow-http",
+        ],
+        capture_output=True, text=True, check=False,
+    )
+    assert res.returncode == 1, "expected 1 for null PyPI payload"
+    assert "malformed json" in res.stdout and "Traceback" not in res.stderr, f"{res.stdout}\n{res.stderr}"
+    state["pypi_raw"] = None
+
+    # Mismatched package name in npm response -> error, not present
+    state["npm_wrong_name"] = {"@3leaps/sysprims": "@other/pkg"}
+    res = subprocess.run(
+        [
+            sys.executable, "-I", str(script),
+            "--tag", f"v{version}",
+            "--crates-index-base", f"{base}/crates",
+            "--pypi-base", f"{base}/pypi",
+            "--npm-base", f"{base}/npm",
+            "--allow-http",
+        ],
+        capture_output=True, text=True, check=False,
+    )
+    assert res.returncode == 1, "expected 1 for mismatched npm package name"
+    assert "package name or version mismatch" in res.stdout, res.stdout
+    state["npm_wrong_name"] = {}
 
     # http:// rejected without --allow-http -> exit 1
     state["missing_npm"].clear()
@@ -346,6 +400,16 @@ expect_fail_with 'SYSPRIMS_CARGO_TOKEN_FILE must be an absolute path' \
 	"SYSPRIMS_CARGO_TOKEN_FILE=/tmp/\$(touch $pwn_marker)"
 [[ ! -e "$pwn_marker" ]] || {
 	echo "error: metacharacter CLI SYSPRIMS_CARGO_TOKEN_FILE executed shell command" >&2
+	exit 1
+}
+
+# GNU Make $(shell ...) function in command-line SYSPRIMS_CARGO_TOKEN_FILE must not evaluate.
+expect_fail_with 'SYSPRIMS_CARGO_TOKEN_FILE must be an absolute path' \
+	env -u RELEASE_TAG SYSPRIMS_RELEASE_TAG=v1.2.3 \
+	make -s -C "$fixture_root" release-crates-publish \
+	"SYSPRIMS_CARGO_TOKEN_FILE=/tmp/\$(shell touch $pwn_marker)"
+[[ ! -e "$pwn_marker" ]] || {
+	echo "error: Make \$(shell ...) in CLI SYSPRIMS_CARGO_TOKEN_FILE executed command" >&2
 	exit 1
 }
 
