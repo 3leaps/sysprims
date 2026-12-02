@@ -390,6 +390,106 @@ function assertPresentIdentical(
 	}
 }
 
+function publishAndPollBatch(
+	entries,
+	stageDirectory,
+	results,
+	{
+		registryDirectory,
+		publish,
+		publishPackage,
+		queryState,
+		sleepFn,
+		nowFn,
+		pollAttempts,
+		pollSleepMs,
+		pollDeadlineMs,
+	},
+) {
+	const rerunHint =
+		" (npm registry propagation may still be pending; re-run registry-publish.yml once visible — already-published packages are verified and skipped)";
+	const pending = [];
+	for (const entry of entries) {
+		const state = queryState(entry, registryDirectory, {
+			timeoutMs: pollDeadlineMs,
+		});
+		if (state.state === "absent") {
+			if (!publish) {
+				results.set(entry.name, { name: entry.name, state: "absent" });
+				continue;
+			}
+			if (publishPackage)
+				publishPackage(entry, join(stageDirectory, "packages", entry.filename));
+			else
+				mustRun("npm", [
+					"publish",
+					join(stageDirectory, "packages", entry.filename),
+					"--access",
+					"public",
+					"--provenance",
+				]);
+			pending.push(entry);
+		} else {
+			assertPresentIdentical(entry, state, stageDirectory, {
+				timeoutMs: pollDeadlineMs,
+			});
+			results.set(entry.name, { name: entry.name, state: "identical" });
+		}
+	}
+	if (pending.length === 0) return;
+
+	const deadline = nowFn() + pollDeadlineMs;
+	let remaining = pending;
+	const formatRemaining = (list) =>
+		list.map((item) => `${item.name}@${item.version}`).join(", ");
+
+	for (
+		let attempt = 1;
+		attempt <= pollAttempts && remaining.length > 0;
+		attempt += 1
+	) {
+		const nextRemaining = [];
+		for (const entry of remaining) {
+			const remainingBeforeQuery = deadline - nowFn();
+			if (remainingBeforeQuery <= 0)
+				fail(
+					`npm package remained absent past ${pollDeadlineMs}ms deadline: ${formatRemaining(remaining)}${rerunHint}`,
+				);
+			const state = queryState(entry, registryDirectory, {
+				timeoutMs: remainingBeforeQuery,
+			});
+			if (nowFn() > deadline)
+				fail(
+					`npm package verification exceeded ${pollDeadlineMs}ms deadline: ${entry.name}@${entry.version}${rerunHint}`,
+				);
+			if (state.state === "present") {
+				assertPresentIdentical(entry, state, stageDirectory, {
+					timeoutMs: Math.max(1, deadline - nowFn()),
+				});
+				if (nowFn() > deadline)
+					fail(
+						`npm package verification exceeded ${pollDeadlineMs}ms deadline: ${entry.name}@${entry.version}${rerunHint}`,
+					);
+				results.set(entry.name, { name: entry.name, state: "identical" });
+			} else {
+				nextRemaining.push(entry);
+			}
+		}
+		remaining = nextRemaining;
+		if (remaining.length === 0) break;
+		if (nowFn() >= deadline)
+			fail(
+				`npm package remained absent past ${pollDeadlineMs}ms deadline: ${formatRemaining(remaining)}${rerunHint}`,
+			);
+		if (attempt < pollAttempts)
+			sleepFn(Math.min(pollSleepMs, Math.max(0, deadline - nowFn())));
+	}
+	if (remaining.length > 0)
+		fail(
+			`npm package remained absent after publish (${pollAttempts} poll attempts): ${formatRemaining(remaining)}${rerunHint}`,
+		);
+}
+
 export function publishResumably(
 	stageDirectory,
 	manifest,
@@ -420,80 +520,49 @@ export function publishResumably(
 		fail("SYSPRIMS_NPM_POLL_SLEEP_MS must be a non-negative integer");
 	if (!Number.isInteger(pollDeadlineMs) || pollDeadlineMs < 1)
 		fail("SYSPRIMS_NPM_POLL_DEADLINE_MS must be a positive integer");
-	const completed = [];
-	for (const entry of manifest.packages) {
-		if (
-			entry.name === "@3leaps/sysprims" &&
-			completed.length !== nativeOrder.length
-		)
-			fail(
-				"root package cannot publish before all native packages are verified",
-			);
-		let state = queryState(entry, registryDirectory, {
-			timeoutMs: pollDeadlineMs,
-		});
-		let verifyDeadline = null;
-		if (state.state === "absent") {
-			if (!publish) {
-				completed.push({ name: entry.name, state: "absent" });
-				continue;
-			}
-			if (publishPackage)
-				publishPackage(entry, join(stageDirectory, "packages", entry.filename));
-			else
-				mustRun("npm", [
-					"publish",
-					join(stageDirectory, "packages", entry.filename),
-					"--access",
-					"public",
-					"--provenance",
-				]);
-			const rerunHint =
-				" (npm registry propagation may still be pending; re-run registry-publish.yml once visible — already-published packages are verified and skipped)";
-			const deadline = nowFn() + pollDeadlineMs;
-			verifyDeadline = deadline;
-			for (let attempt = 1; attempt <= pollAttempts; attempt += 1) {
-				const remainingBeforeQuery = deadline - nowFn();
-				if (remainingBeforeQuery <= 0)
-					fail(
-						`npm package remained absent past ${pollDeadlineMs}ms deadline: ${entry.name}@${entry.version}${rerunHint}`,
-					);
-				state = queryState(entry, registryDirectory, {
-					timeoutMs: remainingBeforeQuery,
-				});
-				if (nowFn() > deadline)
-					fail(
-						`npm package verification exceeded ${pollDeadlineMs}ms deadline: ${entry.name}@${entry.version}${rerunHint}`,
-					);
-				if (state.state === "present") break;
-				if (nowFn() >= deadline)
-					fail(
-						`npm package remained absent past ${pollDeadlineMs}ms deadline: ${entry.name}@${entry.version}${rerunHint}`,
-					);
-				if (attempt < pollAttempts)
-					sleepFn(Math.min(pollSleepMs, Math.max(0, deadline - nowFn())));
-			}
-			if (state.state !== "present")
-				fail(
-					`npm package remained absent after publish (${pollAttempts} poll attempts): ${entry.name}@${entry.version}${rerunHint}`,
-				);
-		}
-		const verifyOptions =
-			verifyDeadline !== null
-				? { timeoutMs: Math.max(1, verifyDeadline - nowFn()) }
-				: { timeoutMs: pollDeadlineMs };
-		if (verifyDeadline !== null && nowFn() > verifyDeadline)
-			fail(
-				`npm package verification exceeded ${pollDeadlineMs}ms deadline: ${entry.name}@${entry.version}`,
-			);
-		assertPresentIdentical(entry, state, stageDirectory, verifyOptions);
-		if (verifyDeadline !== null && nowFn() > verifyDeadline)
-			fail(
-				`npm package verification exceeded ${pollDeadlineMs}ms deadline: ${entry.name}@${entry.version}`,
-			);
-		completed.push({ name: entry.name, state: "identical" });
-	}
-	return completed;
+	const nativeEntries = manifest.packages.filter(
+		(entry) => entry.name !== "@3leaps/sysprims",
+	);
+	const rootEntries = manifest.packages.filter(
+		(entry) => entry.name === "@3leaps/sysprims",
+	);
+	if (
+		nativeEntries.length !== nativeOrder.length ||
+		rootEntries.length !== 1 ||
+		manifest.packages.at(-1)?.name !== "@3leaps/sysprims"
+	)
+		fail("root package cannot publish before all native packages are verified");
+
+	const options = {
+		registryDirectory,
+		publish,
+		publishPackage,
+		queryState,
+		sleepFn,
+		nowFn,
+		pollAttempts,
+		pollSleepMs,
+		pollDeadlineMs,
+	};
+	const results = new Map();
+
+	// Phase 1: upload all absent native platform packages up front, then poll
+	// visibility for all of them in one shared window before publishing root.
+	publishAndPollBatch(nativeEntries, stageDirectory, results, options);
+
+	if (results.size !== nativeOrder.length)
+		fail("root package cannot publish before all native packages are verified");
+	if (
+		publish &&
+		nativeEntries.some((entry) => results.get(entry.name)?.state !== "identical")
+	)
+		fail("root package cannot publish before all native packages are verified");
+
+	// Phase 2: publish and verify root @3leaps/sysprims only after all native
+	// packages are present and byte-identical.
+	publishAndPollBatch(rootEntries, stageDirectory, results, options);
+
+	return manifest.packages.map((entry) => results.get(entry.name));
 }
 
 function argument(argv, name, fallback) {

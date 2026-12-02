@@ -235,23 +235,35 @@ After every release tag is pushed (three when the Go binding is published and
 the recurrence module is present), keep release execution in this order:
 
 1. Verify the tag-triggered release workflow and optional validation workflow.
+   Locate the successful `release.yml` run id and attempt with optional
+   `make release-find-run` (or `gh run list --workflow release.yml --branch "$SYSPRIMS_RELEASE_TAG"`).
 2. From this detached tag checkout, clean any prior staging directory, fetch the
-   CI payload, and build the draft GitHub release with every asset, in order:
-   `make release-clean`, `make release-download`, `release-stage`
-   (`release-notes`, `release-stage-anchors`, the downloaded payload check and
-   `release-checksums`), `release-sign`, `release-export-keys`,
-   `release-verify`, `release-create-draft`. The release stays a draft.
+   CI payload with explicit `SYSPRIMS_RELEASE_RUN_ID` and
+   `SYSPRIMS_RELEASE_RUN_ATTEMPT`, and build the draft GitHub release with every
+   asset, in order:
+   `make release-clean`,
+   `make release-download SYSPRIMS_RELEASE_RUN_ID=<run> SYSPRIMS_RELEASE_RUN_ATTEMPT=<attempt>`,
+   `make release-stage` (`release-notes`, `release-stage-anchors`, the downloaded
+   payload check and `release-checksums`), `make release-sign`,
+   `make release-export-keys`, `make release-verify`, `make release-create-draft`.
+   The release stays a draft.
 3. Promote the verified draft to an immutable public GitHub release with
    `make release-publish` (which re-verifies every uploaded asset digest against
    local `dist/release`, promotes the draft, and requires `.draft == false && .immutable == true`),
    then download and verify the published immutable release into `dist/published`
    with `make release-stage-published`.
-4. Publish the seven crates.io library crates in dependency order with
-   `make release-crates-publish` (from this detached tag checkout).
-5. When the plan marks Python and/or TypeScript `publish`, run `.github/workflows/registry-publish.yml`
-   from the verified tag ref (`--ref "v${VERSION}" -f tag="v${VERSION}"`) to publish
-   the signed PyPI distributions (`publish-pypi`) and signed npm tarballs (`publish-npm`)
-   directly from the immutable GitHub Release with zero rebuild.
+4. Export `SYSPRIMS_CARGO_TOKEN_FILE=/path/to/crates-io.token` (with
+   `CARGO_REGISTRY_TOKEN` and `CARGO_REGISTRIES_CRATES_IO_TOKEN` unset;
+   `publish-new` scope is not required unless adding a new crate) and publish the
+   seven crates.io library crates in dependency order with
+   `make release-crates-publish` (from this detached tag checkout; fails fast if
+   `SYSPRIMS_CARGO_TOKEN_FILE` is missing or empty).
+5. When the plan marks Python and/or TypeScript `publish`, run
+   `make release-publish-registries` (dry-run default `DRY_RUN=true` first, then
+   `make release-publish-registries DRY_RUN=false`) to verify the remote tags and
+   immutable GitHub Release and dispatch `.github/workflows/registry-publish.yml`
+   from the verified tag ref (`publish-pypi` and `publish-npm` with zero rebuild).
+   Check propagation progress at any time with `make release-registry-status`.
 6. Run `make release-verify-registries` (and `make release-guard-remote`) to
    verify crates.io, Go module proxy, PyPI (including PEP 740 provenance
    attestations), and npm (including Sigstore SLSA v1 provenance attestations
@@ -269,9 +281,12 @@ next step.
   VERSION=$(cat VERSION)
   gh workflow run "Validate Release" --ref "v${VERSION}" -f tag="v${VERSION}"
   ```
-- [ ] Note the Release workflow run id and successful attempt for the tag
-  (`gh run list --workflow release.yml --branch vX.Y.Z`); `make release-download`
-  needs both. The workflow has read-only permissions and creates no release.
+- [ ] Note the Release workflow run id and successful attempt for the tag:
+  run `make release-find-run` (optional helper that prints
+  `SYSPRIMS_RELEASE_RUN_ID` and `SYSPRIMS_RELEASE_RUN_ATTEMPT`) or query
+  `gh run list --workflow release.yml --branch "$SYSPRIMS_RELEASE_TAG"`;
+  `make release-download` requires both. The workflow has read-only permissions
+  and creates no release.
 - [ ] Check the run's `release-packages-vX.Y.Z` artifact has all expected files:
   - Eight CLI archives (darwin-amd64, darwin-arm64, linux-amd64,
     linux-amd64-musl, linux-arm64, linux-arm64-musl, windows-amd64,
@@ -379,7 +394,12 @@ on HEAD.
 
 2. **Fetch the CI payload artifact**
 
+   Optionally locate the run id and attempt first with `make release-find-run`,
+   then fetch with explicit `SYSPRIMS_RELEASE_RUN_ID` and
+   `SYSPRIMS_RELEASE_RUN_ATTEMPT`:
+
    ```bash
+   make release-find-run   # optional: prints SYSPRIMS_RELEASE_RUN_ID & SYSPRIMS_RELEASE_RUN_ATTEMPT
    make release-download SYSPRIMS_RELEASE_RUN_ID=<run> SYSPRIMS_RELEASE_RUN_ATTEMPT=<attempt>
    ```
 
@@ -467,26 +487,34 @@ on HEAD.
 
 ### PyPI and npm registry publication (after immutable release promotion)
 
-Run `.github/workflows/registry-publish.yml` only after the signed GitHub
-release is promoted to `.immutable == true` and crates.io publication is
-complete:
+Run `make release-publish-registries` (which re-verifies remote tags and
+`.draft == false && .immutable == true` before dispatching
+`.github/workflows/registry-publish.yml`) only after the signed GitHub release
+is promoted and crates.io publication is complete:
 
-1. Dry-run stage and registry comparison first (no OIDC environment entered).
-   Wait for it to pass before the live run:
+1. Dry-run stage and registry comparison first (default `DRY_RUN=true`; no OIDC
+   environment entered). Wait for it to pass before the live run:
 
    ```bash
-   VERSION=$(cat VERSION)
-   gh workflow run registry-publish.yml --ref "v${VERSION}" \
-     -f tag="v${VERSION}" -f registry=all -f dry_run=true
+   make release-publish-registries
+   # equivalent explicit form:
+   # make release-publish-registries REGISTRY=all DRY_RUN=true
    ```
 
 2. Run live OIDC publication to PyPI (`publish-pypi`) and npm (`publish-npm`)
    directly from the signed immutable GitHub Release (zero rebuild):
 
    ```bash
-   VERSION=$(cat VERSION)
-   gh workflow run registry-publish.yml --ref "v${VERSION}" \
-     -f tag="v${VERSION}" -f registry=all -f dry_run=false
+   make release-publish-registries DRY_RUN=false
+   # single-registry rerun if needed:
+   # make release-publish-registries REGISTRY=npm DRY_RUN=false
+   ```
+
+   Check live propagation progress across crates.io, PyPI, and all eight
+   `@3leaps/sysprims*` npm packages from the terminal at any time:
+
+   ```bash
+   make release-registry-status
    ```
 
 The `stage` job runs outside the protected OIDC environments and without
@@ -502,11 +530,13 @@ registry comparison. The protected `publish-pypi` (`environment: publish-pypi`)
 and `publish-npm` (`environment: publish-npm`) jobs receive only the verified
 staged artifacts, re-verify their anchor digests against the tagged commit, and
 publish via Trusted Publishing OIDC (PEP 740 attestations on PyPI and Sigstore
-SLSA v1 provenance on npm). All seven native npm packages must be present and
-byte-identical before `@3leaps/sysprims` can publish (with a 300s CDN readiness
-poll window; if npm propagation exceeds the window, re-running
-`registry-publish.yml` safely verifies and skips already-published packages); a
-same-version mismatch is blocking.
+SLSA v1 provenance on npm). `scripts/npm-release.mjs` uploads all seven absent
+native platform packages up front, then polls their CDN visibility in one shared
+300s window before publishing `@3leaps/sysprims` (all seven native packages must
+be present and byte-identical before `@3leaps/sysprims` can publish; if npm
+propagation exceeds the window, re-running `make release-publish-registries REGISTRY=npm DRY_RUN=false`
+safely verifies and skips already-published packages); a same-version mismatch
+is blocking.
 
 The workflow validates:
    - Running from a `v*` tag ref (required for OIDC and environment protection)
@@ -615,6 +645,7 @@ git push origin main
 | `make release-preflight`   | **REQUIRED**: Verify pre-tag requirements (tree, checks, surface scan, version, notes, sync) |
 | `make release-clean`       | Remove dist/release contents                                                   |
 | `make release-plan-check`  | Validate the machine-readable per-cut surface plan                             |
+| `make release-find-run`    | Optional: locate `SYSPRIMS_RELEASE_RUN_ID` and `SYSPRIMS_RELEASE_RUN_ATTEMPT` for `SYSPRIMS_RELEASE_TAG` |
 | `make release-download`    | Fetch the exact CI payload artifact (named run and attempt)                    |
 | `make release-stage`       | After download: notes, anchors, payload check, checksums (in order)            |
 | `make release-stage-anchors` | Stage the fingerprint anchors from the tagged commit (before checksums)      |
@@ -626,6 +657,8 @@ git push origin main
 | `make release-fetch-anchors` | Fetch a published release's anchors, verified, into `ANCHORS_DIR` (never `keys/`); needs `SYSPRIMS_DECERNOR_BIN`, or `ANCHORS_TRUST_LOCAL_TAG=1` as a command-line argument (never the environment) after `make release-verify-remote-tag` |
 | `make release-create-draft`| Create the draft with every signed asset; never replaces                       |
 | `make release-publish`     | Sole maintainer-cued draft → immutable public promotion                        |
+| `make release-publish-registries` | Re-verify remote tag + immutable release and dispatch `registry-publish.yml` (`DRY_RUN=true\|false`, `REGISTRY=all\|pypi\|npm`) |
+| `make release-registry-status` | Lightweight visibility status check across crates.io, PyPI, and all 8 npm packages |
 | `make release-stage-published` | Download and verify the published GitHub release into `dist/published`     |
 | `make release-verify-registries` | Verify crates.io, Go proxy, PyPI (PEP 740 attestations), and npm (SLSA provenance) |
 | `make release-pack-npm-redirector` | Build the bare-name npm redirector tarball (`sysprims-X.Y.Z.tgz`)      |

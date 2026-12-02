@@ -21,10 +21,11 @@
 
 #[cfg(all(unix, feature = "privileged-tests"))]
 mod privileged {
+    use std::io::{BufRead, BufReader};
     use std::os::unix::process::CommandExt;
     use std::process::{Command, Stdio};
     use std::thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
     use std::{cell::Cell, rc::Rc};
 
     use sysprims_signal::SIGKILL;
@@ -390,9 +391,12 @@ mod privileged {
 
         let mut command = Command::new("sh");
         command
-            .args(["-c", "(trap '' TERM; sleep 60) & sleep 0.1"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .args([
+                "-c",
+                "(trap '' TERM; printf 'ready\\n'; exec sleep 60 </dev/null >/dev/null 2>&1) & read _",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
             .stderr(Stdio::null());
         unsafe {
             command.pre_exec(|| {
@@ -403,20 +407,40 @@ mod privileged {
             });
         }
 
-        let child = command.spawn().expect("failed to spawn contained process");
+        let mut child = command.spawn().expect("failed to spawn contained process");
         let pgid = child.id();
+        let stdin = child.stdin.take().expect("piped stdin");
+        let stdout = child.stdout.take().expect("piped stdout");
         let mut guard = adopt_contained(child).expect("failed to adopt process group");
-        thread::sleep(Duration::from_millis(250));
+
+        let mut ready_line = String::new();
+        BufReader::new(stdout)
+            .read_line(&mut ready_line)
+            .expect("failed to read descendant readiness signal");
+        assert_eq!(ready_line.trim(), "ready");
         assert!(count_processes_in_group(pgid) >= 1);
 
-        let outcome = guard
-            .try_complete(TerminateTreeConfig {
-                grace_timeout_ms: 10,
-                kill_timeout_ms: 500,
-                ..TerminateTreeConfig::default()
-            })
-            .expect("contained completion failed after leader exit")
-            .expect("leader exit should be observed without an early reap");
+        // Release the leader so it exits while the TERM-ignoring descendant remains in the group.
+        drop(stdin);
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let outcome = loop {
+            if let Some(outcome) = guard
+                .try_complete(TerminateTreeConfig {
+                    grace_timeout_ms: 10,
+                    kill_timeout_ms: 2_000,
+                    ..TerminateTreeConfig::default()
+                })
+                .expect("contained completion failed after leader exit")
+            {
+                break outcome;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "leader exit was not observed within 5s"
+            );
+            thread::sleep(Duration::from_millis(10));
+        };
         assert!(outcome.exited);
         assert!(
             matches!(
