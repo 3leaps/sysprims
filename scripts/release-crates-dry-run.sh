@@ -211,7 +211,7 @@ for i in "${!crates[@]}"; do
 		token_file="${SYSPRIMS_CARGO_TOKEN_FILE:-}"
 		if [[ "$token_file" != /* || ! -f "$token_file" || ! -s "$token_file" || -L "$token_file" ]] ||
 			! grep -q '[^[:space:]]' "$token_file"; then
-			die 'SYSPRIMS_CARGO_TOKEN_FILE must name an existing, non-empty regular file holding the registry token'
+			die 'SYSPRIMS_CARGO_TOKEN_FILE must name a file holding the registry token (existing, non-empty, regular)'
 		fi
 		printf 'Publish %s@%s (sha256 %s) to crates.io? Type the crate name to continue: ' "$crate" "$version" "$expected_sum"
 		read -r answer </dev/tty || die "publication of $crate not confirmed"
