@@ -40,6 +40,9 @@
 //! }
 //! ```
 
+use std::ffi::OsString;
+use std::io::PipeWriter;
+use std::path::PathBuf;
 use std::process::{Child, Command, ExitStatus};
 use std::time::Duration;
 
@@ -54,6 +57,8 @@ pub mod managed;
 mod unix;
 #[cfg(windows)]
 mod windows;
+#[cfg_attr(not(windows), allow(dead_code))]
+mod windows_cmd;
 pub use managed::{
     close as containment_close, identity as containment_identity, poll as containment_poll,
     spawn as containment_spawn, terminate as containment_terminate, wait as containment_wait,
@@ -345,6 +350,246 @@ impl std::fmt::Display for ContainmentSpawnError {
 
 impl std::error::Error for ContainmentSpawnError {}
 
+/// Standard I/O destination for a creation-owned contained spawn.
+#[derive(Debug)]
+pub enum ContainedStdio {
+    /// Redirect to the platform null device (`NUL` on Windows, `/dev/null` on Unix).
+    Null,
+    /// Redirect to a caller-provided pipe writer (`std::io::PipeWriter`).
+    ///
+    /// The parent's write handle is always closed before [`spawn_contained_spec`]
+    /// returns (whether spawn succeeds or fails), so pipe readers observe EOF
+    /// once the child and its descendants exit.
+    Pipe(PipeWriter),
+}
+
+/// Explicit launch specification for [`spawn_contained_spec`].
+///
+/// Defaults:
+/// - `cwd`: `None` (inherit parent working directory)
+/// - `env_clear`: `false` (inherit parent environment, then apply `env` overrides)
+/// - `stdin`: [`ContainedStdio::Null`]
+/// - `stdout`: [`ContainedStdio::Null`]
+/// - `stderr`: [`ContainedStdio::Null`]
+#[derive(Debug)]
+pub struct ContainedSpawnSpec {
+    pub program: OsString,
+    pub args: Vec<OsString>,
+    pub cwd: Option<PathBuf>,
+    pub env_clear: bool,
+    pub env: Vec<(OsString, OsString)>,
+    pub stdin: ContainedStdio,
+    pub stdout: ContainedStdio,
+    pub stderr: ContainedStdio,
+}
+
+impl ContainedSpawnSpec {
+    /// Create a new launch specification with null stdio and inherited environment.
+    pub fn new(program: impl Into<OsString>) -> Self {
+        Self {
+            program: program.into(),
+            args: Vec::new(),
+            cwd: None,
+            env_clear: false,
+            env: Vec::new(),
+            stdin: ContainedStdio::Null,
+            stdout: ContainedStdio::Null,
+            stderr: ContainedStdio::Null,
+        }
+    }
+
+    /// Append a single command argument.
+    pub fn arg(mut self, arg: impl Into<OsString>) -> Self {
+        self.args.push(arg.into());
+        self
+    }
+
+    /// Append multiple command arguments.
+    pub fn args<I, S>(mut self, args: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        self.args.extend(args.into_iter().map(Into::into));
+        self
+    }
+
+    /// Set the child's working directory.
+    pub fn current_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.cwd = Some(dir.into());
+        self
+    }
+
+    /// Clear inherited environment variables before applying overrides.
+    pub fn env_clear(mut self) -> Self {
+        self.env_clear = true;
+        self
+    }
+
+    /// Set or override an environment variable.
+    pub fn env(mut self, key: impl Into<OsString>, value: impl Into<OsString>) -> Self {
+        self.env.push((key.into(), value.into()));
+        self
+    }
+
+    /// Set or override multiple environment variables.
+    pub fn envs<I, K, V>(mut self, vars: I) -> Self
+    where
+        I: IntoIterator<Item = (K, V)>,
+        K: Into<OsString>,
+        V: Into<OsString>,
+    {
+        self.env
+            .extend(vars.into_iter().map(|(k, v)| (k.into(), v.into())));
+        self
+    }
+
+    /// Configure standard input.
+    pub fn stdin(mut self, stdio: ContainedStdio) -> Self {
+        self.stdin = stdio;
+        self
+    }
+
+    /// Configure standard output.
+    pub fn stdout(mut self, stdio: ContainedStdio) -> Self {
+        self.stdout = stdio;
+        self
+    }
+
+    /// Configure standard error.
+    pub fn stderr(mut self, stdio: ContainedStdio) -> Self {
+        self.stderr = stdio;
+        self
+    }
+}
+
+/// Error returned by [`spawn_contained_spec`].
+///
+/// Distinguishes proven non-execution from indeterminate failures where
+/// child execution or lingering state cannot be ruled out.
+#[derive(Debug)]
+pub enum ContainedSpawnError {
+    /// Process creation failed, or the process was created suspended, never
+    /// resumed, and was proven terminated and reaped before returning.
+    NotStarted {
+        error: SysprimsError,
+        os_error: Option<i32>,
+    },
+    /// Containment, resumption, or pre-execution cleanup failed in a way where
+    /// child execution or lingering state cannot be ruled out.
+    Indeterminate {
+        error: SysprimsError,
+        os_error: Option<i32>,
+    },
+}
+
+impl ContainedSpawnError {
+    /// Underlying structured [`SysprimsError`].
+    pub fn error(&self) -> &SysprimsError {
+        match self {
+            Self::NotStarted { error, .. } | Self::Indeterminate { error, .. } => error,
+        }
+    }
+
+    /// Raw OS error code when available.
+    pub fn os_error(&self) -> Option<i32> {
+        match self {
+            Self::NotStarted { os_error, .. } | Self::Indeterminate { os_error, .. } => *os_error,
+        }
+    }
+}
+
+impl std::fmt::Display for ContainedSpawnError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NotStarted { error, .. } => write!(formatter, "not started: {error}"),
+            Self::Indeterminate { error, .. } => write!(formatter, "indeterminate: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for ContainedSpawnError {}
+
+/// Creation-owned child process returned inside [`ContainmentGuard<ContainedChild>`]
+/// by [`spawn_contained_spec`].
+#[derive(Debug)]
+pub struct ContainedChild {
+    #[cfg(unix)]
+    inner: Child,
+    #[cfg(windows)]
+    inner: windows::WindowsContainedChild,
+}
+
+impl ContainedChild {
+    #[cfg(unix)]
+    pub(crate) fn from_std_child(inner: Child) -> Self {
+        Self { inner }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn from_windows(inner: windows::WindowsContainedChild) -> Self {
+        Self { inner }
+    }
+
+    /// OS process identifier of the contained child.
+    pub fn id(&self) -> u32 {
+        #[cfg(unix)]
+        {
+            self.inner.id()
+        }
+        #[cfg(windows)]
+        {
+            self.inner.id()
+        }
+    }
+
+    /// Poll and reap the child without blocking, returning its [`ExitStatus`] if exited.
+    pub fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
+        #[cfg(unix)]
+        {
+            self.inner.try_wait()
+        }
+        #[cfg(windows)]
+        {
+            self.inner.try_wait()
+        }
+    }
+
+    /// Wait for the child to exit and return its [`ExitStatus`].
+    pub fn wait(&mut self) -> std::io::Result<ExitStatus> {
+        #[cfg(unix)]
+        {
+            self.inner.wait()
+        }
+        #[cfg(windows)]
+        {
+            self.inner.wait()
+        }
+    }
+}
+
+impl ContainmentChild for ContainedChild {
+    fn process_id(&self) -> Option<u32> {
+        Some(self.id())
+    }
+
+    fn try_wait(&mut self) -> std::io::Result<bool> {
+        ContainedChild::try_wait(self).map(|status| status.is_some())
+    }
+
+    #[cfg(windows)]
+    fn raw_process_handle(&self) -> Option<std::os::windows::io::RawHandle> {
+        Some(self.inner.raw_process_handle())
+    }
+}
+
+pub(crate) fn extract_os_error(error: &SysprimsError) -> Option<i32> {
+    match error {
+        SysprimsError::System { errno, .. } => Some(*errno),
+        _ => None,
+    }
+}
+
 /// An owned, stateful containment capability and child lifecycle.
 ///
 /// Termination and normal completion mutably borrow the guard and are one-shot.
@@ -540,6 +785,28 @@ pub fn spawn_contained(command: Command) -> Result<ContainmentGuard<Child>, Cont
 
     #[cfg(windows)]
     return windows::spawn_contained_impl(command);
+}
+
+/// Spawn a creation-owned contained child from an explicit [`ContainedSpawnSpec`].
+///
+/// - **Unix:** Uses the same sealed pre-exec session receipt as
+///   [`spawn_contained`] and reports [`TreeKillReliability::Guaranteed`].
+/// - **Windows:** Creates the child suspended via `CreateProcessW` with
+///   `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` (inheriting only the three stdio
+///   handles), assigns and verifies membership in a non-breakaway
+///   `KILL_ON_JOB_CLOSE` Job before resumption, resumes the primary thread
+///   once, and reports [`TreeKillReliability::Guaranteed`].
+///
+/// Any parent [`PipeWriter`] handles passed in `spec` are always closed before
+/// this function returns (on both success and error).
+pub fn spawn_contained_spec(
+    spec: ContainedSpawnSpec,
+) -> Result<ContainmentGuard<ContainedChild>, ContainedSpawnError> {
+    #[cfg(unix)]
+    return unix::spawn_contained_spec_impl(spec);
+
+    #[cfg(windows)]
+    return windows::spawn_contained_spec_impl(spec);
 }
 
 fn capture_containment_identity(pid: u32) -> SysprimsResult<ContainmentIdentity> {
@@ -1297,5 +1564,220 @@ mod tests {
 
         assert_eq!(result.pid, pid);
         let _ = child.wait();
+    }
+
+    #[test]
+    fn spawn_contained_spec_rejects_invalid_inputs_as_not_started() {
+        let (mut reader, writer) = std::io::pipe().expect("pipe");
+        let err = match spawn_contained_spec(
+            ContainedSpawnSpec::new("").stdout(ContainedStdio::Pipe(writer)),
+        ) {
+            Ok(_) => panic!("empty program must fail"),
+            Err(err) => err,
+        };
+        assert!(matches!(err, ContainedSpawnError::NotStarted { .. }));
+        // Parent write end must be closed on error so reader observes EOF immediately.
+        let mut out = Vec::new();
+        std::io::Read::read_to_end(&mut reader, &mut out).expect("eof");
+        assert!(out.is_empty());
+
+        let err = match spawn_contained_spec(ContainedSpawnSpec::new("echo").env("BAD=NAME", "1")) {
+            Ok(_) => panic!("env key with '=' must fail"),
+            Err(err) => err,
+        };
+        assert!(matches!(err, ContainedSpawnError::NotStarted { .. }));
+    }
+
+    #[test]
+    fn spawn_contained_spec_missing_program_returns_not_started_with_os_error() {
+        let (mut reader, writer) = std::io::pipe().expect("pipe");
+        let err = match spawn_contained_spec(
+            ContainedSpawnSpec::new("sysprims-nonexistent-binary-19ae9222")
+                .stdout(ContainedStdio::Pipe(writer)),
+        ) {
+            Ok(_) => panic!("missing program must fail"),
+            Err(err) => err,
+        };
+        assert!(matches!(
+            err,
+            ContainedSpawnError::NotStarted {
+                os_error: Some(_),
+                ..
+            }
+        ));
+        // Parent write end must be closed on spawn failure.
+        let mut out = Vec::new();
+        std::io::Read::read_to_end(&mut reader, &mut out).expect("eof");
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn spawn_contained_spec_unix_pipes_env_cwd_and_fast_exit_loop() {
+        let tmp = std::env::temp_dir();
+        let (mut out_r, out_w) = std::io::pipe().expect("stdout pipe");
+        let (mut err_r, err_w) = std::io::pipe().expect("stderr pipe");
+
+        let spec = ContainedSpawnSpec::new("sh")
+            .args([
+                "-c",
+                "printf '%s|%s' \"$SYSPRIMS_TEST_VAR\" \"$(pwd -P)\"; printf 'err-msg' >&2; exit 7",
+            ])
+            .current_dir(&tmp)
+            .env("SYSPRIMS_TEST_VAR", "hello-spec")
+            .stdout(ContainedStdio::Pipe(out_w))
+            .stderr(ContainedStdio::Pipe(err_w));
+
+        let mut guard = spawn_contained_spec(spec).expect("spawn_contained_spec failed");
+        assert_eq!(
+            guard.tree_kill_reliability(),
+            TreeKillReliability::Guaranteed
+        );
+
+        let mut stdout_str = String::new();
+        let mut stderr_str = String::new();
+        std::io::Read::read_to_string(&mut out_r, &mut stdout_str).expect("read stdout EOF");
+        std::io::Read::read_to_string(&mut err_r, &mut stderr_str).expect("read stderr EOF");
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let outcome = loop {
+            if let Some(outcome) = guard
+                .try_complete(TerminateTreeConfig::default())
+                .expect("try_complete")
+            {
+                break outcome;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting for child"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert!(outcome.exited);
+        assert_eq!(
+            outcome.tree_kill_reliability,
+            TreeKillReliability::Guaranteed
+        );
+
+        let mut child = match guard.into_child() {
+            Ok(child) => child,
+            Err(_) => panic!("finalized guard should release child"),
+        };
+        let status = child.wait().expect("wait");
+        assert_eq!(status.code(), Some(7));
+        assert!(
+            stdout_str.starts_with("hello-spec|"),
+            "stdout: {stdout_str}"
+        );
+        assert_eq!(stderr_str, "err-msg");
+
+        // 20x fast-exit loop (no adoption race)
+        for _ in 0..20 {
+            let mut g =
+                spawn_contained_spec(ContainedSpawnSpec::new("true")).expect("fast-exit spawn");
+            let dl = std::time::Instant::now() + Duration::from_secs(5);
+            loop {
+                if g.try_complete(TerminateTreeConfig::default())
+                    .expect("try_complete")
+                    .is_some()
+                {
+                    break;
+                }
+                assert!(std::time::Instant::now() < dl);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let mut c = match g.into_child() {
+                Ok(child) => child,
+                Err(_) => panic!("finalized guard should release child"),
+            };
+            assert_eq!(c.wait().expect("wait").code(), Some(0));
+        }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn spawn_contained_spec_windows_pipes_env_cwd_and_fast_exit_loop() {
+        let tmp = std::env::temp_dir();
+        let (mut out_r, out_w) = std::io::pipe().expect("stdout pipe");
+        let (mut err_r, err_w) = std::io::pipe().expect("stderr pipe");
+
+        let spec = ContainedSpawnSpec::new("cmd.exe")
+            .args([
+                "/C",
+                "echo %SYSPRIMS_TEST_VAR%& echo err-msg 1>&2& exit /B 7",
+            ])
+            .current_dir(&tmp)
+            .env("SYSPRIMS_TEST_VAR", "hello-spec")
+            .stdout(ContainedStdio::Pipe(out_w))
+            .stderr(ContainedStdio::Pipe(err_w));
+
+        let mut guard = spawn_contained_spec(spec).expect("spawn_contained_spec failed");
+        assert_eq!(
+            guard.tree_kill_reliability(),
+            TreeKillReliability::Guaranteed
+        );
+
+        // Read to EOF before completing — proves parent write ends were closed on return.
+        let mut stdout_str = String::new();
+        let mut stderr_str = String::new();
+        std::io::Read::read_to_string(&mut out_r, &mut stdout_str).expect("read stdout EOF");
+        std::io::Read::read_to_string(&mut err_r, &mut stderr_str).expect("read stderr EOF");
+
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let outcome = loop {
+            if let Some(outcome) = guard
+                .try_complete(TerminateTreeConfig::default())
+                .expect("try_complete")
+            {
+                break outcome;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting for child"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        assert!(outcome.exited);
+        assert_eq!(
+            outcome.tree_kill_reliability,
+            TreeKillReliability::Guaranteed
+        );
+        assert!(
+            outcome.warnings.is_empty(),
+            "unexpected warnings: {:?}",
+            outcome.warnings
+        );
+
+        let mut child = match guard.into_child() {
+            Ok(child) => child,
+            Err(_) => panic!("finalized guard should release child"),
+        };
+        let status = child.wait().expect("wait");
+        assert_eq!(status.code(), Some(7));
+        assert!(stdout_str.contains("hello-spec"), "stdout: {stdout_str}");
+        assert!(stderr_str.contains("err-msg"), "stderr: {stderr_str}");
+
+        // 20x fast-exit loop (no post-spawn adoption race)
+        for _ in 0..20 {
+            let mut g =
+                spawn_contained_spec(ContainedSpawnSpec::new("cmd.exe").args(["/C", "exit 0"]))
+                    .expect("fast-exit spawn");
+            let dl = std::time::Instant::now() + Duration::from_secs(5);
+            loop {
+                if g.try_complete(TerminateTreeConfig::default())
+                    .expect("try_complete")
+                    .is_some()
+                {
+                    break;
+                }
+                assert!(std::time::Instant::now() < dl);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let mut c = match g.into_child() {
+                Ok(child) => child,
+                Err(_) => panic!("finalized guard should release child"),
+            };
+            assert_eq!(c.wait().expect("wait").code(), Some(0));
+        }
     }
 }

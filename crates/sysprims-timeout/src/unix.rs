@@ -3,8 +3,9 @@
 //! Uses a pre-fork `setsid()` hook and sealed receipt to acquire an owned
 //! session before reporting guaranteed group-signaling eligibility.
 
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
-use std::process::{Child, Command, ExitStatus};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use libc::SIGKILL;
@@ -13,7 +14,8 @@ use sysprims_session::UnixSessionReceipt;
 
 use crate::{
     capture_containment_identity, capture_receipt_bound_containment_identity, completion_from_pids,
-    unknown_completion, verify_containment_identity, ContainmentAdoptionError,
+    extract_os_error, unknown_completion, verify_containment_identity, ContainedChild,
+    ContainedSpawnError, ContainedSpawnSpec, ContainedStdio, ContainmentAdoptionError,
     ContainmentBoundaryStrength, ContainmentChild, ContainmentCompletionEvidence, ContainmentGuard,
     ContainmentIdentityValidation, ContainmentObservation, ContainmentOutcome,
     ContainmentSpawnError, GroupingMode, TerminateTreeConfig, TimeoutConfig, TimeoutOutcome,
@@ -59,6 +61,124 @@ pub fn spawn_contained_impl(
         Err(adoption) => {
             cleanup_failed_spawn_child(adoption.child);
             Err(ContainmentSpawnError::Adoption(adoption.error))
+        }
+    }
+}
+
+pub fn spawn_contained_spec_impl(
+    spec: ContainedSpawnSpec,
+) -> Result<ContainmentGuard<ContainedChild>, ContainedSpawnError> {
+    if spec.program.is_empty() {
+        return Err(ContainedSpawnError::NotStarted {
+            error: SysprimsError::invalid_argument("program must not be empty"),
+            os_error: None,
+        });
+    }
+    if spec.program.as_bytes().contains(&0) {
+        return Err(ContainedSpawnError::NotStarted {
+            error: SysprimsError::invalid_argument("program must not contain interior NUL"),
+            os_error: None,
+        });
+    }
+    for arg in &spec.args {
+        if arg.as_bytes().contains(&0) {
+            return Err(ContainedSpawnError::NotStarted {
+                error: SysprimsError::invalid_argument("argument must not contain interior NUL"),
+                os_error: None,
+            });
+        }
+    }
+    if let Some(cwd) = &spec.cwd {
+        if cwd.as_os_str().as_bytes().contains(&0) {
+            return Err(ContainedSpawnError::NotStarted {
+                error: SysprimsError::invalid_argument("cwd must not contain interior NUL"),
+                os_error: None,
+            });
+        }
+    }
+    for (k, v) in &spec.env {
+        let kb = k.as_bytes();
+        if kb.is_empty() || kb.contains(&b'=') || kb.contains(&0) || v.as_bytes().contains(&0) {
+            return Err(ContainedSpawnError::NotStarted {
+                error: SysprimsError::invalid_argument(
+                    "environment variable name must be non-empty without '=' or NUL, and value must not contain NUL",
+                ),
+                os_error: None,
+            });
+        }
+    }
+
+    let program_label = spec.program.to_string_lossy().into_owned();
+    let mut command = Command::new(&spec.program);
+    command.args(&spec.args);
+    if let Some(cwd) = spec.cwd {
+        command.current_dir(cwd);
+    }
+    if spec.env_clear {
+        command.env_clear();
+    }
+    for (k, v) in spec.env {
+        command.env(k, v);
+    }
+    command.stdin(match spec.stdin {
+        ContainedStdio::Null => Stdio::null(),
+        ContainedStdio::Pipe(writer) => Stdio::from(writer),
+    });
+    command.stdout(match spec.stdout {
+        ContainedStdio::Null => Stdio::null(),
+        ContainedStdio::Pipe(writer) => Stdio::from(writer),
+    });
+    command.stderr(match spec.stderr {
+        ContainedStdio::Null => Stdio::null(),
+        ContainedStdio::Pipe(writer) => Stdio::from(writer),
+    });
+
+    let (hook, pending_receipt) =
+        sysprims_session::prepare_session_acquisition().map_err(|error| {
+            ContainedSpawnError::NotStarted {
+                os_error: extract_os_error(&error),
+                error,
+            }
+        })?;
+    // SAFETY: the hook is prepared before fork and is the command's only
+    // session/group acquirer. Its child-side implementation is async-signal-safe.
+    unsafe {
+        command.pre_exec(move || hook.acquire());
+    }
+
+    let child = command.spawn().map_err(|io_err| {
+        let os_error = io_err.raw_os_error();
+        let error = if io_err.kind() == std::io::ErrorKind::NotFound {
+            SysprimsError::not_found_command(&program_label)
+        } else if io_err.kind() == std::io::ErrorKind::PermissionDenied {
+            SysprimsError::permission_denied_command(&program_label)
+        } else {
+            SysprimsError::spawn_failed(&program_label, io_err.to_string())
+        };
+        ContainedSpawnError::NotStarted { error, os_error }
+    })?;
+    // Drop command immediately so parent stdio pipe writers are closed before returning.
+    drop(command);
+
+    let receipt = match pending_receipt.into_receipt(child.id()) {
+        Ok(receipt) => receipt,
+        Err(error) => {
+            cleanup_failed_spawn_child(child);
+            return Err(ContainedSpawnError::Indeterminate {
+                os_error: extract_os_error(&error),
+                error,
+            });
+        }
+    };
+    let contained = ContainedChild::from_std_child(child);
+    match contain_acquired_session_impl(contained, receipt) {
+        Ok(guard) => Ok(guard),
+        Err(adoption) => {
+            cleanup_failed_spawn_child(adoption.child.inner);
+            Err(ContainedSpawnError::Indeterminate {
+                os_error: extract_os_error(&adoption.error),
+                error: adoption.error,
+            })
         }
     }
 }
