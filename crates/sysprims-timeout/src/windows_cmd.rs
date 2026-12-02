@@ -106,10 +106,14 @@ pub(crate) fn build_command_line_utf16(
 }
 
 /// Build a NUL-terminated UTF-16 `cmd.exe` command line for `.bat`/`.cmd`
-/// scripts with CVE-2024-24576 escaping (matching Rust `std::process::Command`).
+/// scripts with CVE-2024-24576 escaping.
 ///
-/// Rejects arguments containing `\r`, `\n`, or NUL because `cmd.exe` cannot
-/// safely escape line breaks.
+/// - Rejects script paths containing `%`, `"`, `\r`, `\n`, `\0`, or `cmd.exe`
+///   metacharacters (`&`, `|`, `<`, `>`, `(`, `)`, `^`, `!`).
+/// - Rejects arguments containing `\r`, `\n`, or `\0`.
+/// - Wraps every argument in balanced double quotes, escaping literal `"` as
+///   `""` (maintaining even quote parity across arguments) and `%` as
+///   `%%cd:~,%` (preventing `%VAR%` environment expansion under `/e:ON /v:OFF`).
 pub(crate) fn build_bat_command_line_utf16(
     cmd_exe: &[u16],
     script: &[u16],
@@ -120,10 +124,13 @@ pub(crate) fn build_bat_command_line_utf16(
             "batch script path must be non-empty and contain no NUL",
         ));
     }
-    if script
-        .iter()
-        .any(|&c| c == b'\r' as u16 || c == b'\n' as u16 || c == b'"' as u16)
-    {
+    if script.iter().any(|&c| {
+        c == b'\r' as u16
+            || c == b'\n' as u16
+            || c == b'"' as u16
+            || c == b'%' as u16
+            || is_cmd_meta(c)
+    }) {
         return Err(SysprimsError::invalid_argument(
             "batch script path contains characters that cannot be safely passed to cmd.exe",
         ));
@@ -135,7 +142,7 @@ pub(crate) fn build_bat_command_line_utf16(
     for unit in " /e:ON /v:OFF /d /c \"".encode_utf16() {
         cmd.push(unit);
     }
-    // Script path is quoted inside the outer cmd.exe /c "..." string.
+    // Script path is validated free of quotes and cmd metacharacters.
     cmd.push(b'"' as u16);
     cmd.extend_from_slice(script);
     cmd.push(b'"' as u16);
@@ -152,27 +159,24 @@ pub(crate) fn build_bat_command_line_utf16(
             ));
         }
         cmd.push(b' ' as u16);
-        // First apply MSVCRT quoting, then escape cmd.exe metacharacters with '^'
-        // matching Rust std's make_bat_command_line.
-        let mut quoted = Vec::new();
-        append_msvcrt_arg(&mut quoted, arg, true);
-        let mut in_quotes = false;
-        for &c in &quoted {
+        // Every argument is enclosed in balanced double quotes.
+        // Literal `"` is doubled (`""`) so quote parity stays even across all
+        // arguments; `%` is replaced with `%%cd:~,%` so cmd.exe /e:ON /v:OFF
+        // cannot expand `%VAR%` environment variables.
+        cmd.push(b'"' as u16);
+        for &c in arg {
             if c == b'"' as u16 {
-                in_quotes = !in_quotes;
-                cmd.push(c);
+                cmd.push(b'"' as u16);
+                cmd.push(b'"' as u16);
             } else if c == b'%' as u16 {
-                // '%' is expanded even inside quotes in cmd.exe; break out of
-                // quotes or caret-escape to prevent env expansion.
-                cmd.push(b'%' as u16);
-                cmd.push(b'%' as u16);
-            } else if !in_quotes && is_cmd_meta(c) {
-                cmd.push(b'^' as u16);
-                cmd.push(c);
+                for unit in "%%cd:~,%".encode_utf16() {
+                    cmd.push(unit);
+                }
             } else {
                 cmd.push(c);
             }
         }
+        cmd.push(b'"' as u16);
     }
 
     cmd.push(b'"' as u16);
@@ -306,7 +310,8 @@ mod tests {
     }
 
     #[test]
-    fn bat_command_line_rejects_newlines_and_escapes_percent() {
+    fn bat_command_line_rejects_newlines_expandable_paths_and_neutralizes_injection() {
+        // Rejects newlines in arguments
         let err = build_bat_command_line_utf16(
             &u16s("C:\\Windows\\System32\\cmd.exe"),
             &u16s("C:\\work\\run.cmd"),
@@ -315,15 +320,29 @@ mod tests {
         .unwrap_err();
         assert!(matches!(err, SysprimsError::InvalidArgument { .. }));
 
+        // Rejects expandable or metacharacter script paths
+        for bad_script in ["C:\\work\\%TEMP%\\run.cmd", "C:\\work\\a&b.cmd"] {
+            let err = build_bat_command_line_utf16(
+                &u16s("C:\\Windows\\System32\\cmd.exe"),
+                &u16s(bad_script),
+                &[],
+            )
+            .unwrap_err();
+            assert!(matches!(err, SysprimsError::InvalidArgument { .. }));
+        }
+
+        // Neutralizes %SECRET% expansion and cross-argument quote breakout
         let cmd = build_bat_command_line_utf16(
             &u16s("C:\\Windows\\System32\\cmd.exe"),
             &u16s("C:\\work\\run.cmd"),
-            &[u16s("%PATH% & calc")],
+            &[u16s("\""), u16s("& echo INJECTED & rem "), u16s("%SECRET%")],
         )
         .unwrap();
         let rendered = from_u16z(&cmd);
-        assert!(rendered.contains("/e:ON /v:OFF /d /c \"\"C:\\work\\run.cmd\""));
-        assert!(rendered.contains("%%PATH%% & calc"));
+        assert_eq!(
+            rendered,
+            "C:\\Windows\\System32\\cmd.exe /e:ON /v:OFF /d /c \"\"C:\\work\\run.cmd\" \"\"\"\" \"& echo INJECTED & rem \" \"%%cd:~,%SECRET%%cd:~,%\"\""
+        );
     }
 
     #[test]

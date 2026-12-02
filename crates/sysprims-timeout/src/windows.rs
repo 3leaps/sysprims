@@ -10,6 +10,7 @@ use std::os::windows::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus};
 use std::ptr;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{
@@ -28,6 +29,7 @@ use windows_sys::Win32::System::JobObjects::{
     TerminateJobObject, JOBOBJECT_BASIC_PROCESS_ID_LIST, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
+use windows_sys::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows_sys::Win32::System::Threading::{
     CreateProcessW, DeleteProcThreadAttributeList, GetCurrentProcess, GetExitCodeProcess,
     GetProcessId, InitializeProcThreadAttributeList, ResumeThread, TerminateProcess,
@@ -310,19 +312,32 @@ fn search_path_w(
     Some(buf)
 }
 
+/// Serializes the brief window where temporary stdio handles are marked
+/// inheritable for `CreateProcessW` + `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`,
+/// preventing concurrent `spawn_contained_spec` calls from exposing handles.
+static WINDOWS_SPAWN_INHERIT_LOCK: Mutex<()> = Mutex::new(());
+
+fn absolutize_windows_path(path: &Path) -> PathBuf {
+    std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 fn resolve_windows_program(
     program: &OsStr,
     cwd: Option<&Path>,
     effective_path: Option<&OsStr>,
-) -> SysprimsResult<Vec<u16>> {
+) -> Result<Vec<u16>, ContainedSpawnError> {
     let prog_wide = os_str_to_utf16(program);
     if prog_wide.is_empty() {
-        return Err(SysprimsError::invalid_argument("program must not be empty"));
+        return Err(ContainedSpawnError::NotStarted {
+            error: SysprimsError::invalid_argument("program must not be empty"),
+            os_error: None,
+        });
     }
     if prog_wide.contains(&0) {
-        return Err(SysprimsError::invalid_argument(
-            "program must not contain interior NUL",
-        ));
+        return Err(ContainedSpawnError::NotStarted {
+            error: SysprimsError::invalid_argument("program must not contain interior NUL"),
+            os_error: None,
+        });
     }
     let has_sep = prog_wide
         .iter()
@@ -333,44 +348,89 @@ fn resolve_windows_program(
             Some(dir) if !Path::new(program).is_absolute() => dir.join(program),
             _ => PathBuf::from(program),
         };
-        if candidate.is_file() {
-            return Ok(os_str_to_utf16(candidate.as_os_str()));
-        }
-        if candidate.extension().is_none() {
+        let resolved = if candidate.is_file() {
+            absolutize_windows_path(&candidate)
+        } else if candidate.extension().is_none() {
             let mut with_exe = candidate.as_os_str().to_os_string();
             with_exe.push(".exe");
             let exe_path = PathBuf::from(&with_exe);
             if exe_path.is_file() {
-                return Ok(os_str_to_utf16(exe_path.as_os_str()));
+                absolutize_windows_path(&exe_path)
+            } else {
+                absolutize_windows_path(&candidate)
             }
-        }
-        // Return the original path so CreateProcessW produces the canonical OS error.
-        return Ok(os_str_to_utf16(candidate.as_os_str()));
+        } else {
+            absolutize_windows_path(&candidate)
+        };
+        return Ok(os_str_to_utf16(resolved.as_os_str()));
     }
 
-    let mut file_nul = prog_wide.clone();
+    // Bare program name: search ONLY the explicit effective PATH (never fall
+    // back to ambient SearchPathW(NULL) or CreateProcessW CWD lookup).
+    let program_label = program.to_string_lossy().into_owned();
+    let Some(path_val) = effective_path.filter(|p| !p.is_empty()) else {
+        return Err(ContainedSpawnError::NotStarted {
+            error: SysprimsError::not_found_command(&program_label),
+            os_error: Some(ERROR_FILE_NOT_FOUND as i32),
+        });
+    };
+    let path_nul =
+        os_str_to_utf16_nul(path_val).map_err(|error| ContainedSpawnError::NotStarted {
+            os_error: extract_os_error(&error),
+            error,
+        })?;
+    let mut file_nul = prog_wide;
     file_nul.push(0);
     let exe_ext: Vec<u16> = ".exe\0".encode_utf16().collect();
-    let path_nul = effective_path.and_then(|p| os_str_to_utf16_nul(p).ok());
 
-    if let Some(found) = search_path_w(path_nul.as_deref(), &file_nul, Some(&exe_ext)) {
+    if let Some(found) = search_path_w(Some(&path_nul), &file_nul, Some(&exe_ext)) {
         return Ok(found);
     }
-    if let Some(found) = search_path_w(None, &file_nul, Some(&exe_ext)) {
-        return Ok(found);
-    }
-    Ok(prog_wide)
+
+    Err(ContainedSpawnError::NotStarted {
+        error: SysprimsError::not_found_command(&program_label),
+        os_error: Some(ERROR_FILE_NOT_FOUND as i32),
+    })
 }
 
-fn resolve_cmd_exe() -> Vec<u16> {
-    if let Some(sys_root) = std::env::var_os("SystemRoot") {
-        let candidate = PathBuf::from(sys_root).join("System32").join("cmd.exe");
-        if candidate.is_file() {
-            return os_str_to_utf16(candidate.as_os_str());
-        }
+fn resolve_cmd_exe() -> Result<Vec<u16>, ContainedSpawnError> {
+    let needed = unsafe { GetSystemDirectoryW(ptr::null_mut(), 0) };
+    if needed == 0 {
+        let io_err = std::io::Error::last_os_error();
+        let os_error = io_err.raw_os_error();
+        return Err(ContainedSpawnError::NotStarted {
+            error: SysprimsError::system(
+                format!("GetSystemDirectoryW failed while locating cmd.exe: {io_err}"),
+                os_error.unwrap_or(0),
+            ),
+            os_error,
+        });
     }
-    let cmd_nul: Vec<u16> = "cmd.exe\0".encode_utf16().collect();
-    search_path_w(None, &cmd_nul, None).unwrap_or_else(|| "cmd.exe".encode_utf16().collect())
+    let mut buf = vec![0u16; needed as usize + 1];
+    let written = unsafe { GetSystemDirectoryW(buf.as_mut_ptr(), buf.len() as u32) };
+    if written == 0 || (written as usize) >= buf.len() {
+        let io_err = std::io::Error::last_os_error();
+        let os_error = io_err.raw_os_error();
+        return Err(ContainedSpawnError::NotStarted {
+            error: SysprimsError::system(
+                format!("GetSystemDirectoryW failed while locating cmd.exe: {io_err}"),
+                os_error.unwrap_or(0),
+            ),
+            os_error,
+        });
+    }
+    buf.truncate(written as usize);
+    let sys_dir = PathBuf::from(<OsString as std::os::windows::ffi::OsStringExt>::from_wide(
+        &buf,
+    ));
+    let cmd_path = sys_dir.join("cmd.exe");
+    if !cmd_path.is_file() {
+        return Err(ContainedSpawnError::NotStarted {
+            error: SysprimsError::not_found_command("cmd.exe"),
+            os_error: Some(ERROR_FILE_NOT_FOUND as i32),
+        });
+    }
+    Ok(os_str_to_utf16(cmd_path.as_os_str()))
 }
 
 fn open_inheritable_nul(for_read: bool) -> std::io::Result<OwnedHandle> {
@@ -505,16 +565,11 @@ pub fn spawn_contained_spec_impl(
 
     let program_label = program.to_string_lossy().into_owned();
     let resolved_prog =
-        resolve_windows_program(&program, cwd.as_deref(), effective_path.as_deref()).map_err(
-            |error| ContainedSpawnError::NotStarted {
-                os_error: extract_os_error(&error),
-                error,
-            },
-        )?;
+        resolve_windows_program(&program, cwd.as_deref(), effective_path.as_deref())?;
     let args_wide: Vec<Vec<u16>> = args.iter().map(|a| os_str_to_utf16(a)).collect();
 
     let (app_name_nul, mut cmd_line) = if is_batch_file_utf16(&resolved_prog) {
-        let cmd_exe = resolve_cmd_exe();
+        let cmd_exe = resolve_cmd_exe()?;
         let line = build_bat_command_line_utf16(&cmd_exe, &resolved_prog, &args_wide).map_err(
             |error| ContainedSpawnError::NotStarted {
                 os_error: extract_os_error(&error),
@@ -542,93 +597,104 @@ pub fn spawn_contained_spec_impl(
         error,
     })?;
 
-    // Prepare strictly inherited stdio handles; parent PipeWriters are dropped
-    // inside `prepare_stdio_handle` and our duplicates are dropped immediately
-    // after `CreateProcessW` returns.
-    let stdin_handle = prepare_stdio_handle(stdin, true).map_err(|io_err| {
-        let os_error = io_err.raw_os_error();
-        ContainedSpawnError::NotStarted {
-            error: SysprimsError::spawn_failed(
-                &program_label,
-                format!("stdin setup failed: {io_err}"),
-            ),
-            os_error,
-        }
-    })?;
-    let stdout_handle = prepare_stdio_handle(stdout, false).map_err(|io_err| {
-        let os_error = io_err.raw_os_error();
-        ContainedSpawnError::NotStarted {
-            error: SysprimsError::spawn_failed(
-                &program_label,
-                format!("stdout setup failed: {io_err}"),
-            ),
-            os_error,
-        }
-    })?;
-    let stderr_handle = prepare_stdio_handle(stderr, false).map_err(|io_err| {
-        let os_error = io_err.raw_os_error();
-        ContainedSpawnError::NotStarted {
-            error: SysprimsError::spawn_failed(
-                &program_label,
-                format!("stderr setup failed: {io_err}"),
-            ),
-            os_error,
-        }
-    })?;
+    // Serialize the brief window where temporary stdio handles are marked
+    // inheritable for CreateProcessW + PROC_THREAD_ATTRIBUTE_HANDLE_LIST.
+    let (created, pi, create_err) = {
+        let _inherit_guard = WINDOWS_SPAWN_INHERIT_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
 
-    let mut inherited_handles = [
-        stdin_handle.as_raw_handle() as HANDLE,
-        stdout_handle.as_raw_handle() as HANDLE,
-        stderr_handle.as_raw_handle() as HANDLE,
-    ];
-    let attr_list = ProcThreadAttributeList::new_with_handle_list(&mut inherited_handles).map_err(
-        |io_err| {
+        let stdin_handle = prepare_stdio_handle(stdin, true).map_err(|io_err| {
             let os_error = io_err.raw_os_error();
             ContainedSpawnError::NotStarted {
                 error: SysprimsError::spawn_failed(
                     &program_label,
-                    format!("PROC_THREAD_ATTRIBUTE_HANDLE_LIST setup failed: {io_err}"),
+                    format!("stdin setup failed: {io_err}"),
                 ),
                 os_error,
             }
-        },
-    )?;
+        })?;
+        let stdout_handle = prepare_stdio_handle(stdout, false).map_err(|io_err| {
+            let os_error = io_err.raw_os_error();
+            ContainedSpawnError::NotStarted {
+                error: SysprimsError::spawn_failed(
+                    &program_label,
+                    format!("stdout setup failed: {io_err}"),
+                ),
+                os_error,
+            }
+        })?;
+        let stderr_handle = prepare_stdio_handle(stderr, false).map_err(|io_err| {
+            let os_error = io_err.raw_os_error();
+            ContainedSpawnError::NotStarted {
+                error: SysprimsError::spawn_failed(
+                    &program_label,
+                    format!("stderr setup failed: {io_err}"),
+                ),
+                os_error,
+            }
+        })?;
 
-    let mut startup: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
-    startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
-    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    startup.StartupInfo.hStdInput = stdin_handle.as_raw_handle() as HANDLE;
-    startup.StartupInfo.hStdOutput = stdout_handle.as_raw_handle() as HANDLE;
-    startup.StartupInfo.hStdError = stderr_handle.as_raw_handle() as HANDLE;
-    startup.lpAttributeList = attr_list.as_ptr();
+        let mut inherited_handles = [
+            stdin_handle.as_raw_handle() as HANDLE,
+            stdout_handle.as_raw_handle() as HANDLE,
+            stderr_handle.as_raw_handle() as HANDLE,
+        ];
+        let attr_list = ProcThreadAttributeList::new_with_handle_list(&mut inherited_handles)
+            .map_err(|io_err| {
+                let os_error = io_err.raw_os_error();
+                ContainedSpawnError::NotStarted {
+                    error: SysprimsError::spawn_failed(
+                        &program_label,
+                        format!("PROC_THREAD_ATTRIBUTE_HANDLE_LIST setup failed: {io_err}"),
+                    ),
+                    os_error,
+                }
+            })?;
 
-    let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
-    let creation_flags =
-        CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT;
+        let mut startup: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
+        startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOEXW>() as u32;
+        startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        startup.StartupInfo.hStdInput = stdin_handle.as_raw_handle() as HANDLE;
+        startup.StartupInfo.hStdOutput = stdout_handle.as_raw_handle() as HANDLE;
+        startup.StartupInfo.hStdError = stderr_handle.as_raw_handle() as HANDLE;
+        startup.lpAttributeList = attr_list.as_ptr();
 
-    let created = unsafe {
-        CreateProcessW(
-            app_name_nul.as_ptr(),
-            cmd_line.as_mut_ptr(),
-            ptr::null(),
-            ptr::null(),
-            1, // bInheritHandles = TRUE (restricted to PROC_THREAD_ATTRIBUTE_HANDLE_LIST)
-            creation_flags,
-            env_block.as_ptr() as *const _,
-            cwd_nul.as_ref().map_or(ptr::null(), |p| p.as_ptr()),
-            &startup.StartupInfo,
-            &mut pi,
-        )
+        let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
+        let creation_flags =
+            CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT;
+
+        let created = unsafe {
+            CreateProcessW(
+                app_name_nul.as_ptr(),
+                cmd_line.as_mut_ptr(),
+                ptr::null(),
+                ptr::null(),
+                1, // bInheritHandles = TRUE (restricted to PROC_THREAD_ATTRIBUTE_HANDLE_LIST)
+                creation_flags,
+                env_block.as_ptr() as *const _,
+                cwd_nul.as_ref().map_or(ptr::null(), |p| p.as_ptr()),
+                &startup.StartupInfo,
+                &mut pi,
+            )
+        };
+        let create_err = if created == 0 {
+            Some(std::io::Error::last_os_error())
+        } else {
+            None
+        };
+
+        // Close parent stdio duplicates while still holding the inherit lock.
+        drop(attr_list);
+        drop(stdin_handle);
+        drop(stdout_handle);
+        drop(stderr_handle);
+
+        (created, pi, create_err)
     };
 
-    // Always close parent stdio duplicates immediately after CreateProcessW.
-    drop(attr_list);
-    drop(stdin_handle);
-    drop(stdout_handle);
-    drop(stderr_handle);
-
     if created == 0 {
-        let io_err = std::io::Error::last_os_error();
+        let io_err = create_err.unwrap_or_else(std::io::Error::last_os_error);
         let os_error = io_err.raw_os_error();
         let error = match os_error {
             Some(code)
