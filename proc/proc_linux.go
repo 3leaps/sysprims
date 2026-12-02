@@ -525,3 +525,19 @@ func listeningPortsImpl(filter *PortFilter) (*PortBindingsSnapshot, error) {
 		Warnings:  warnings,
 	}, nil
 }
+
+func memoryFootprintBytesImpl(pid uint32) (uint64, error) {
+	procDir := fmt.Sprintf("/proc/%d", pid)
+	if _, err := os.Stat(procDir); err != nil {
+		return 0, mapReadErrorLinux(pid, err, "memory_footprint_bytes")
+	}
+	statusBytes, err := readProcFileBounded(filepath.Join(procDir, "status"), maxProcSmallFileBytes)
+	if err != nil {
+		return 0, mapReadErrorLinux(pid, err, "memory_footprint_bytes")
+	}
+	bytesVal, ok := parseLinuxProcStatusFootprintBytes(statusBytes)
+	if !ok {
+		return 0, syserror.NotSupported("memory_footprint_bytes", "linux")
+	}
+	return bytesVal, nil
+}

@@ -1,12 +1,15 @@
 package proc
 
 import (
+	"bytes"
 	"encoding/binary"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"net/netip"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/3leaps/sysprims/syserror"
 )
@@ -147,6 +150,64 @@ func parseLinuxStatus(content string) (uid uint32, hasUID bool, threads uint32, 
 		}
 	}
 	return uid, hasUID, threads, hasThreads
+}
+
+// parseLinuxProcStatusFootprintBytes parses RssAnon + VmSwap (in bytes) from
+// raw /proc/[pid]/status bytes. Operates on raw byte lines so non-UTF-8 bytes
+// in Name: (via PR_SET_NAME) cannot suppress footprint accounting.
+//
+// Returns (0, false) when RssAnon is absent (for example on kernel threads) or
+// when a present RssAnon: or VmSwap: line is malformed. An absent VmSwap: line
+// defaults to 0.
+func parseLinuxProcStatusFootprintBytes(status []byte) (uint64, bool) {
+	parseKBField := func(rest []byte) (uint64, bool) {
+		if !utf8.Valid(rest) {
+			return 0, false
+		}
+		fields := strings.Fields(string(rest))
+		if len(fields) != 2 || fields[1] != "kB" {
+			return 0, false
+		}
+		v, err := strconv.ParseUint(fields[0], 10, 64)
+		if err != nil {
+			return 0, false
+		}
+		return v, true
+	}
+
+	var rssAnonKB uint64
+	hasRssAnon := false
+	var vmSwapKB uint64
+
+	for _, line := range bytes.Split(status, []byte{'\n'}) {
+		line = bytes.TrimSuffix(line, []byte{'\r'})
+		if rest, ok := bytes.CutPrefix(line, []byte("RssAnon:")); ok {
+			v, valid := parseKBField(rest)
+			if !valid {
+				return 0, false
+			}
+			rssAnonKB = v
+			hasRssAnon = true
+		} else if rest, ok := bytes.CutPrefix(line, []byte("VmSwap:")); ok {
+			v, valid := parseKBField(rest)
+			if !valid {
+				return 0, false
+			}
+			vmSwapKB = v
+		}
+	}
+
+	if !hasRssAnon {
+		return 0, false
+	}
+	totalKB := rssAnonKB + vmSwapKB
+	if totalKB < rssAnonKB {
+		return math.MaxUint64, true
+	}
+	if totalKB > math.MaxUint64/1024 {
+		return math.MaxUint64, true
+	}
+	return totalKB * 1024, true
 }
 
 // parseLinuxStatmRSSPages extracts resident set size in pages (second field) from /proc/[pid]/statm.

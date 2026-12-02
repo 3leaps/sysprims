@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
+use std::collections::BTreeMap;
 use std::env;
 use std::fs;
 use std::path::PathBuf;
@@ -107,13 +108,22 @@ fn main() {
     if let Some(cases) = doc["spawn_contained_validation_cases"].as_array() {
         for c in cases {
             let id = c["id"].as_str().unwrap();
-            let argv: Vec<String> = c["argv"]
+            #[cfg(unix)]
+            let argv_val = &c["argv"];
+            #[cfg(windows)]
+            let argv_val = c.get("argv_windows").unwrap_or(&c["argv"]);
+            let argv: Vec<String> = argv_val
                 .as_array()
                 .unwrap()
                 .iter()
                 .map(|x| x.as_str().unwrap().to_string())
                 .collect();
             let cwd = c["cwd"].as_str().map(String::from);
+            let env = c["env"].as_object().map(|obj| {
+                obj.iter()
+                    .map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string()))
+                    .collect::<BTreeMap<String, String>>()
+            });
             let execution_timeout_ms = c["execution_timeout_ms"].as_u64();
             let grace_timeout_ms = c["grace_timeout_ms"].as_u64();
             let kill_timeout_ms = c["kill_timeout_ms"].as_u64();
@@ -124,7 +134,7 @@ fn main() {
             let req = ManagedSpawnRequest {
                 argv,
                 cwd,
-                env: None,
+                env,
                 execution_timeout_ms,
                 grace_timeout_ms,
                 kill_timeout_ms,
@@ -152,7 +162,11 @@ fn main() {
         for c in cases {
             let id = c["id"].as_str().unwrap();
             let op = c["op"].as_str().unwrap();
-            let argv: Vec<String> = c["argv"]
+            #[cfg(unix)]
+            let argv_val = &c["argv"];
+            #[cfg(windows)]
+            let argv_val = c.get("argv_windows").unwrap_or(&c["argv"]);
+            let argv: Vec<String> = argv_val
                 .as_array()
                 .unwrap()
                 .iter()

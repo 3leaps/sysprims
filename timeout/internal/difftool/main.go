@@ -155,6 +155,12 @@ func main() {
 		if cwd, ok := c["cwd"].(string); ok {
 			cfg.Cwd = &cwd
 		}
+		if envMap, ok := c["env"].(map[string]any); ok {
+			cfg.Env = make(map[string]string, len(envMap))
+			for k, v := range envMap {
+				cfg.Env[k] = v.(string)
+			}
+		}
 		if et, ok := c["execution_timeout_ms"].(float64); ok {
 			v := uint64(et)
 			cfg.ExecutionTimeoutMS = &v
@@ -200,6 +206,9 @@ func main() {
 		argv := toStringSlice(c["argv"])
 		expectedObj := c["expected_unix"].(map[string]any)
 		if runtime.GOOS == "windows" {
+			if winArgv := toStringSlice(c["argv_windows"]); len(winArgv) > 0 {
+				argv = winArgv
+			}
 			expectedObj = c["expected_windows"].(map[string]any)
 		}
 

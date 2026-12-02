@@ -117,6 +117,11 @@ func main() {
 				fmt.Fprintf(os.Stderr, "vector %s mismatch: got %s, want %s\n", v.ID, slug, v.ExpectedErrorCategory)
 				os.Exit(1)
 			}
+			_, fpErr := proc.MemoryFootprintBytes(pid)
+			if fpSlug := errorCodeSlug(fpErr); fpSlug != v.ExpectedErrorCategory {
+				fmt.Fprintf(os.Stderr, "vector %s memory_footprint_bytes mismatch: got %s, want %s\n", v.ID, fpSlug, v.ExpectedErrorCategory)
+				os.Exit(1)
+			}
 			emit(map[string]any{
 				"id":      v.ID,
 				"kind":    v.Kind,
@@ -213,6 +218,16 @@ func main() {
 			})
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "GuardStep(self) failed: %v\n", err)
+				os.Exit(1)
+			}
+			selfFP, err := proc.MemoryFootprintBytes(selfPID)
+			if err != nil || selfFP == 0 {
+				fmt.Fprintf(os.Stderr, "MemoryFootprintBytes(self) failed: bytes=%d err=%v\n", selfFP, err)
+				os.Exit(1)
+			}
+			_, missingFPErr := proc.MemoryFootprintBytes(99_999_999)
+			if fpSlug := errorCodeSlug(missingFPErr); fpSlug != "not_found" {
+				fmt.Fprintf(os.Stderr, "MemoryFootprintBytes(99999999) = %s, want not_found\n", fpSlug)
 				os.Exit(1)
 			}
 			emit(map[string]any{

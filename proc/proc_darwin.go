@@ -24,6 +24,7 @@ const (
 	procInfoCallListPIDs  = 1
 	procInfoCallPIDInfo   = 2
 	procInfoCallPIDFDInfo = 3
+	procInfoCallPIDRusage = 9
 
 	procAllPIDs = 1
 
@@ -36,6 +37,10 @@ const (
 	proxFDTypeVnode  = 1
 	proxFDTypeSocket = 2
 	proxFDTypePipe   = 6
+
+	darwinRusageInfoV2              = 2
+	darwinRusageInfoV2Size          = 160 // 16-byte ri_uuid + 18 * uint64
+	darwinRusagePhysFootprintOffset = 72  // offsetof(struct rusage_info_v2, ri_phys_footprint)
 
 	darwinSIDL   = 1
 	darwinSRUN   = 2
@@ -750,4 +755,21 @@ func listeningPortsImpl(filter *PortFilter) (*PortBindingsSnapshot, error) {
 		Bindings:  bindings,
 		Warnings:  warnings,
 	}, nil
+}
+
+func memoryFootprintBytesImpl(pid uint32) (uint64, error) {
+	var buf [darwinRusageInfoV2Size]byte
+	// XNU proc_pid_rusage(pid, RUSAGE_INFO_V2, &buf) invokes proc_info(2) with
+	// callnum PROC_INFO_CALL_PIDRUSAGE (9), flavor RUSAGE_INFO_V2 (2), and buf.
+	_, err := procInfoSyscall(procInfoCallPIDRusage, int32(pid), darwinRusageInfoV2, 0, buf[:]) // #nosec G115 -- pid validated in [1, MaxSafePID]
+	if err != nil {
+		if errors.Is(err, unix.ESRCH) {
+			return 0, syserror.NotFound(pid)
+		}
+		if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
+			return 0, syserror.PermissionDenied(pid, "memory_footprint_bytes")
+		}
+		return 0, syserror.Internal(fmt.Sprintf("proc_pid_rusage(RUSAGE_INFO_V2) failed for PID %d: %v", pid, err))
+	}
+	return binary.LittleEndian.Uint64(buf[darwinRusagePhysFootprintOffset : darwinRusagePhysFootprintOffset+8]), nil
 }
