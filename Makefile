@@ -10,6 +10,12 @@
 #   make fmt        - Format code (cargo fmt + goneat assess format --fix)
 #   make build      - Build all crates
 
+# Freeze command-line SYSPRIMS_CARGO_TOKEN_FILE before any $(shell ...) evaluation
+# (GNU Make 4.4+ exports command-line variables into parse-time $(shell ...) calls).
+ifeq ($(origin SYSPRIMS_CARGO_TOKEN_FILE),command line)
+override SYSPRIMS_CARGO_TOKEN_FILE := $(value SYSPRIMS_CARGO_TOKEN_FILE)
+endif
+
 
 .PHONY: recurrence-test recurrence-crosscheck recurrence-tzdata-check
 .PHONY: evidence-test evidence-crosscheck signal-test signal-crosscheck session-test session-crosscheck timeout-test timeout-crosscheck proc-test proc-crosscheck python-check test-python build-python
@@ -691,10 +697,6 @@ release-source-check: ## Refuse build.rs, Cargo configuration, or path/git overr
 
 release-crates-dry-run: release-require-tag ## Per-crate cargo publish --dry-run from the detached release tag
 	./scripts/release-crates-dry-run.sh
-
-ifeq ($(origin SYSPRIMS_CARGO_TOKEN_FILE),command line)
-override SYSPRIMS_CARGO_TOKEN_FILE := $(value SYSPRIMS_CARGO_TOKEN_FILE)
-endif
 
 release-crates-publish: release-require-tag ## Maintainer-cued crates.io upload, one crate at a time
 	@token_file="$${SYSPRIMS_CARGO_TOKEN_FILE:-}"; \
