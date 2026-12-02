@@ -799,6 +799,17 @@ pub fn spawn_contained(command: Command) -> Result<ContainmentGuard<Child>, Cont
 ///
 /// Any parent [`PipeWriter`] handles passed in `spec` are always closed before
 /// this function returns (on both success and error).
+///
+/// # Windows Handle Inheritance Note
+///
+/// Win32 `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` requires temporary `HANDLE_FLAG_INHERIT`
+/// on the child's stdio duplicates for the duration of `CreateProcessW`. All spawns
+/// inside `sysprims-timeout` serialize this window via a process-wide mutex so they
+/// cannot inherit one another's stdio handles. Callers that concurrently invoke
+/// unrestricted external spawns (`CreateProcessW(..., bInheritHandles = TRUE)` or
+/// `std::process::Command::spawn()` without `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`)
+/// alongside piped `spawn_contained_spec` calls should route spawns through
+/// `spawn_contained_spec` or coordinate externally.
 pub fn spawn_contained_spec(
     spec: ContainedSpawnSpec,
 ) -> Result<ContainmentGuard<ContainedChild>, ContainedSpawnError> {
@@ -1783,9 +1794,9 @@ mod tests {
 
     #[test]
     #[cfg(windows)]
-    fn spawn_contained_spec_windows_bat_injection_relative_cwd_and_concurrency() {
+    fn spawn_contained_spec_windows_bat_injection_and_escaping() {
         let base = std::env::temp_dir().join(format!(
-            "sysprims-win-spec-{}-{}",
+            "sysprims-win-bat-{}-{}",
             std::process::id(),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -1794,32 +1805,80 @@ mod tests {
         ));
         let work = base.join("work");
         std::fs::create_dir_all(&work).expect("create temp dir");
-        let script = work.join("echo-args.cmd");
-        std::fs::write(
-            &script,
-            "@echo off\r\necho ARG1=%~1\r\necho ARG2=%~2\r\necho ARG3=%~3\r\n",
-        )
-        .expect("write cmd fixture");
+        let sentinel = work.join("injected.txt");
+        let script = work.join("safe-check.cmd");
+        // Does not expand attacker args into executable cmd statements; simply
+        // confirms the script ran cleanly and prints a fixed marker.
+        std::fs::write(&script, "@echo off\r\necho SCRIPT_RAN_OK\r\n").expect("write cmd fixture");
 
-        // 1) Batch injection + %SECRET% non-expansion + relative script under cwd
         let (mut out_r, out_w) = std::io::pipe().expect("pipe");
-        let spec = ContainedSpawnSpec::new(".\\echo-args.cmd")
-            .args(["\"", "& echo INJECTED & rem ", "%SYSPRIMS_SECRET%"])
+        let payload = format!("& echo PWNED > \"{}\" & rem ", sentinel.display());
+        let spec = ContainedSpawnSpec::new(".\\safe-check.cmd")
+            .args([
+                "\"",
+                payload.as_str(),
+                "%SYSPRIMS_SECRET%",
+                "C:\\work\\",
+                "next",
+            ])
             .current_dir(&work)
             .env("SYSPRIMS_SECRET", "TOP_SECRET_LEAK")
             .stdout(ContainedStdio::Pipe(out_w));
 
         let mut guard = spawn_contained_spec(spec).expect("spawn relative cmd");
-        let mut stdout_str = String::new();
-        std::io::Read::read_to_string(&mut out_r, &mut stdout_str).expect("read stdout EOF");
+        let reader_thread = std::thread::spawn(move || {
+            let mut s = String::new();
+            std::io::Read::read_to_string(&mut out_r, &mut s).expect("read stdout EOF");
+            s
+        });
+        let dl = std::time::Instant::now() + Duration::from_secs(5);
+        while guard
+            .try_complete(TerminateTreeConfig::default())
+            .expect("try_complete")
+            .is_none()
+        {
+            assert!(
+                std::time::Instant::now() < dl,
+                "timed out waiting for batch child"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let stdout_str = reader_thread.join().expect("reader thread");
         assert!(
-            !stdout_str.contains("INJECTED"),
-            "command injection detected: {stdout_str}"
+            stdout_str.contains("SCRIPT_RAN_OK"),
+            "expected script execution marker, got: {stdout_str}"
+        );
+        assert!(
+            !sentinel.exists(),
+            "command injection created sentinel file: {}",
+            sentinel.display()
         );
         assert!(
             !stdout_str.contains("TOP_SECRET_LEAK"),
             "environment variable expanded: {stdout_str}"
         );
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn spawn_contained_spec_windows_unicode_env_and_concurrency_and_path_fail_closed() {
+        // 1) Non-ASCII case-insensitive env override
+        let (mut env_r, env_w) = std::io::pipe().expect("pipe");
+        let mut guard = spawn_contained_spec(
+            ContainedSpawnSpec::new("cmd.exe")
+                .args(["/C", "echo %äuth_token%"])
+                .env("ÄUTH_TOKEN", "secret")
+                .env("äuth_token", "redacted")
+                .stdout(ContainedStdio::Pipe(env_w)),
+        )
+        .expect("unicode env spawn");
+        let env_reader = std::thread::spawn(move || {
+            let mut s = String::new();
+            std::io::Read::read_to_string(&mut env_r, &mut s).expect("read EOF");
+            s
+        });
         let dl = std::time::Instant::now() + Duration::from_secs(5);
         while guard
             .try_complete(TerminateTreeConfig::default())
@@ -1829,6 +1888,12 @@ mod tests {
             assert!(std::time::Instant::now() < dl);
             std::thread::sleep(Duration::from_millis(10));
         }
+        let env_out = env_reader.join().expect("env reader");
+        assert!(
+            env_out.contains("redacted"),
+            "expected redacted, got: {env_out}"
+        );
+        assert!(!env_out.contains("secret"), "secret leaked: {env_out}");
 
         // 2) Concurrent spawns with separate pipes observe clean EOF without handle leaks
         let mut handles = Vec::new();
@@ -1841,9 +1906,11 @@ mod tests {
                         .stdout(ContainedStdio::Pipe(w)),
                 )
                 .expect("concurrent spawn");
-                let mut s = String::new();
-                std::io::Read::read_to_string(&mut r, &mut s).expect("concurrent EOF");
-                assert!(s.contains(&format!("worker-{idx}")), "got: {s}");
+                let reader = std::thread::spawn(move || {
+                    let mut s = String::new();
+                    std::io::Read::read_to_string(&mut r, &mut s).expect("concurrent EOF");
+                    s
+                });
                 let d = std::time::Instant::now() + Duration::from_secs(5);
                 while g
                     .try_complete(TerminateTreeConfig::default())
@@ -1853,6 +1920,8 @@ mod tests {
                     assert!(std::time::Instant::now() < d);
                     std::thread::sleep(Duration::from_millis(10));
                 }
+                let s = reader.join().expect("worker reader");
+                assert!(s.contains(&format!("worker-{idx}")), "got: {s}");
             }));
         }
         for h in handles {
@@ -1860,16 +1929,26 @@ mod tests {
         }
 
         // 3) Bare program absent from PATH fails closed even when present in cwd
+        let base = std::env::temp_dir().join(format!(
+            "sysprims-win-path-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("clock")
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&base).expect("create temp dir");
+        std::fs::write(base.join("local-only.cmd"), "@echo off\r\necho HI\r\n")
+            .expect("write local-only.cmd");
         let err = match spawn_contained_spec(
-            ContainedSpawnSpec::new("echo-args.cmd")
-                .current_dir(&work)
+            ContainedSpawnSpec::new("local-only.cmd")
+                .current_dir(&base)
                 .env_clear(),
         ) {
             Ok(_) => panic!("bare program absent from PATH must fail closed"),
             Err(err) => err,
         };
         assert!(matches!(err, ContainedSpawnError::NotStarted { .. }));
-
         let _ = std::fs::remove_dir_all(&base);
     }
 }

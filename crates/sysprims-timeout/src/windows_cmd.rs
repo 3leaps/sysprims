@@ -160,21 +160,43 @@ pub(crate) fn build_bat_command_line_utf16(
         }
         cmd.push(b' ' as u16);
         // Every argument is enclosed in balanced double quotes.
-        // Literal `"` is doubled (`""`) so quote parity stays even across all
-        // arguments; `%` is replaced with `%%cd:~,%` so cmd.exe /e:ON /v:OFF
-        // cannot expand `%VAR%` environment variables.
+        // - Backslash runs before `"` or the closing `"` are doubled so
+        //   downstream MSVCRT executables invoked via `%*` preserve trailing
+        //   backslashes and embedded quotes.
+        // - Literal `"` is doubled (`""`) so cmd.exe quote parity stays even
+        //   across all arguments.
+        // - `%` is replaced with `%%cd:~,%` so cmd.exe /e:ON /v:OFF cannot
+        //   expand `%VAR%` environment variables.
         cmd.push(b'"' as u16);
+        let mut backslashes = 0usize;
         for &c in arg {
-            if c == b'"' as u16 {
+            if c == b'\\' as u16 {
+                backslashes += 1;
+            } else if c == b'"' as u16 {
+                for _ in 0..(backslashes * 2) {
+                    cmd.push(b'\\' as u16);
+                }
+                backslashes = 0;
                 cmd.push(b'"' as u16);
                 cmd.push(b'"' as u16);
             } else if c == b'%' as u16 {
+                for _ in 0..backslashes {
+                    cmd.push(b'\\' as u16);
+                }
+                backslashes = 0;
                 for unit in "%%cd:~,%".encode_utf16() {
                     cmd.push(unit);
                 }
             } else {
+                for _ in 0..backslashes {
+                    cmd.push(b'\\' as u16);
+                }
+                backslashes = 0;
                 cmd.push(c);
             }
+        }
+        for _ in 0..(backslashes * 2) {
+            cmd.push(b'\\' as u16);
         }
         cmd.push(b'"' as u16);
     }
@@ -192,23 +214,30 @@ fn is_cmd_meta(c: u16) -> bool {
     ) && c <= 0x7f
 }
 
-/// Case-insensitive UTF-16 key for Windows environment variable sorting.
+/// Case-insensitive UTF-16 key for Windows environment variable merging & sorting.
+///
+/// Uses Unicode uppercase folding (decoding valid UTF-16 scalar values via
+/// `char::decode_utf16` and preserving unpaired surrogates verbatim) so
+/// non-ASCII variable names (e.g. `ÄUTH_TOKEN` / `äuth_token`) merge and sort
+/// case-insensitively.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct WinEnvKey(Vec<u16>);
 
 impl WinEnvKey {
     fn from_utf16(units: &[u16]) -> Self {
-        let upper = units
-            .iter()
-            .map(|&u| {
-                if (b'a' as u16..=b'z' as u16).contains(&u) {
-                    u - (b'a' as u16 - b'A' as u16)
-                } else {
-                    u
+        let mut folded = Vec::with_capacity(units.len());
+        let mut buf = [0u16; 2];
+        for decoded in char::decode_utf16(units.iter().copied()) {
+            match decoded {
+                Ok(ch) => {
+                    for upper in ch.to_uppercase() {
+                        folded.extend_from_slice(upper.encode_utf16(&mut buf));
+                    }
                 }
-            })
-            .collect();
-        Self(upper)
+                Err(unpaired) => folded.push(unpaired.unpaired_surrogate()),
+            }
+        }
+        Self(folded)
     }
 }
 
@@ -331,25 +360,40 @@ mod tests {
             assert!(matches!(err, SysprimsError::InvalidArgument { .. }));
         }
 
-        // Neutralizes %SECRET% expansion and cross-argument quote breakout
+        // Neutralizes %SECRET% expansion, cross-argument quote breakout, and
+        // doubles backslashes before internal/closing quotes.
         let cmd = build_bat_command_line_utf16(
             &u16s("C:\\Windows\\System32\\cmd.exe"),
             &u16s("C:\\work\\run.cmd"),
-            &[u16s("\""), u16s("& echo INJECTED & rem "), u16s("%SECRET%")],
+            &[
+                u16s("\""),
+                u16s("& echo INJECTED & rem "),
+                u16s("%SECRET%"),
+                u16s("C:\\work\\"),
+                u16s("a\\\"b"),
+            ],
         )
         .unwrap();
         let rendered = from_u16z(&cmd);
         assert_eq!(
             rendered,
-            "C:\\Windows\\System32\\cmd.exe /e:ON /v:OFF /d /c \"\"C:\\work\\run.cmd\" \"\"\"\" \"& echo INJECTED & rem \" \"%%cd:~,%SECRET%%cd:~,%\"\""
+            "C:\\Windows\\System32\\cmd.exe /e:ON /v:OFF /d /c \"\"C:\\work\\run.cmd\" \"\"\"\" \"& echo INJECTED & rem \" \"%%cd:~,%SECRET%%cd:~,%\" \"C:\\work\\\\\" \"a\\\\\"\"b\"\""
         );
     }
 
     #[test]
     fn env_block_merges_case_insensitively_and_rejects_invalid_names() {
         let block = build_env_block_utf16(
-            vec![(u16s("PATH"), u16s("C:\\old")), (u16s("KEEP"), u16s("1"))],
-            &[(u16s("path"), u16s("C:\\new")), (u16s("AAA"), u16s("2"))],
+            vec![
+                (u16s("PATH"), u16s("C:\\old")),
+                (u16s("KEEP"), u16s("1")),
+                (u16s("ÄUTH_TOKEN"), u16s("secret")),
+            ],
+            &[
+                (u16s("path"), u16s("C:\\new")),
+                (u16s("AAA"), u16s("2")),
+                (u16s("äuth_token"), u16s("redacted")),
+            ],
         )
         .unwrap();
         // Double NUL terminated
@@ -358,7 +402,10 @@ mod tests {
             .split(|&c| c == 0)
             .map(|s| String::from_utf16(s).unwrap())
             .collect();
-        assert_eq!(entries, vec!["AAA=2", "KEEP=1", "path=C:\\new"]);
+        assert_eq!(
+            entries,
+            vec!["AAA=2", "KEEP=1", "path=C:\\new", "äuth_token=redacted"]
+        );
 
         assert!(build_env_block_utf16(vec![], &[(u16s("A=B"), u16s("1"))]).is_err());
         assert!(build_env_block_utf16(vec![], &[(u16s(""), u16s("1"))]).is_err());

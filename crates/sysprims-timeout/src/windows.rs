@@ -1186,7 +1186,13 @@ pub fn run_with_timeout_impl(
     };
 
     // Spawn the child process
-    let mut child = Command::new(command).args(args).spawn().map_err(|e| {
+    let mut child = {
+        let _inherit_guard = WINDOWS_SPAWN_INHERIT_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        Command::new(command).args(args).spawn()
+    }
+    .map_err(|e| {
         // Clean up job handle on error
         if let Some(job) = job_handle {
             unsafe { CloseHandle(job) };
