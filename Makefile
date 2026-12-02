@@ -693,7 +693,7 @@ release-crates-dry-run: release-require-tag ## Per-crate cargo publish --dry-run
 	./scripts/release-crates-dry-run.sh
 
 release-crates-publish: release-require-tag ## Maintainer-cued crates.io upload, one crate at a time
-	@token_file="$(SYSPRIMS_CARGO_TOKEN_FILE)"; \
+	@token_file="$${SYSPRIMS_CARGO_TOKEN_FILE:-}"; \
 	if [ -z "$$token_file" ] || [ "$${token_file#/}" = "$$token_file" ] || [ ! -f "$$token_file" ] || [ -L "$$token_file" ] || [ ! -s "$$token_file" ] || ! grep -q '[^[:space:]]' "$$token_file"; then \
 		echo "error: SYSPRIMS_CARGO_TOKEN_FILE must be an absolute path to an existing, non-empty regular file holding your crates.io token" >&2; \
 		exit 1; \

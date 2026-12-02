@@ -59,14 +59,28 @@ def sparse_index_relpath(crate: str) -> str:
     return f"{lower[:2]}/{lower[2:4]}/{lower}"
 
 
+class SchemeCheckedRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def __init__(self, allowed_schemes: tuple[str, ...]) -> None:
+        super().__init__()
+        self._allowed_schemes = allowed_schemes
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        parsed = urllib.parse.urlparse(resolved)
+        if parsed.scheme not in self._allowed_schemes:
+            raise urllib.error.URLError(f"disallowed redirect URL scheme in {resolved}")
+        return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+
 def http_get_text(url: str, timeout: float, allow_http: bool) -> tuple[int, str]:
     parsed = urllib.parse.urlparse(url)
     allowed_schemes = ("http", "https") if allow_http else ("https",)
     if parsed.scheme not in allowed_schemes:
         raise ValueError(f"disallowed URL scheme in {url}")
+    opener = urllib.request.build_opener(SchemeCheckedRedirectHandler(allowed_schemes))
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with opener.open(req, timeout=timeout) as resp:
             return resp.status, resp.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
         return exc.code, ""

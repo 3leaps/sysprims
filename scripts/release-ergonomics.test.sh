@@ -276,6 +276,22 @@ try:
         capture_output=True, text=True, check=False,
     )
     assert res.returncode == 1, "expected http:// rejection without --allow-http"
+
+    # HTTPS -> HTTP redirect downgrade must be rejected when allow_http=False
+    import importlib.util
+    import urllib.error
+    import urllib.request
+    spec = importlib.util.spec_from_file_location("release_registry_status", script)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    handler = mod.SchemeCheckedRedirectHandler(("https",))
+    req = urllib.request.Request("https://registry.npmjs.org/@3leaps%2Fsysprims/1.2.3")
+    try:
+        handler.redirect_request(req, None, 302, "Found", {}, f"{base}/npm/@3leaps%2Fsysprims/1.2.3")
+    except urllib.error.URLError as exc:
+        assert "disallowed redirect URL scheme" in str(exc), str(exc)
+    else:
+        raise AssertionError("expected HTTPS->HTTP redirect downgrade to be rejected")
 finally:
     srv.shutdown()
     srv.server_close()
@@ -312,5 +328,25 @@ expect_fail_with 'SYSPRIMS_CARGO_TOKEN_FILE must be an absolute path' \
 expect_fail_with 'SYSPRIMS_CARGO_TOKEN_FILE must be an absolute path' \
 	env -u RELEASE_TAG SYSPRIMS_RELEASE_TAG=v1.2.3 SYSPRIMS_CARGO_TOKEN_FILE="relative.token" \
 	make -s -C "$fixture_root" release-crates-publish
+
+# Shell metacharacters in SYSPRIMS_CARGO_TOKEN_FILE must never execute commands.
+pwn_marker="$fixture_dir/pwned"
+expect_fail_with 'SYSPRIMS_CARGO_TOKEN_FILE must be an absolute path' \
+	env -u RELEASE_TAG SYSPRIMS_RELEASE_TAG=v1.2.3 \
+	SYSPRIMS_CARGO_TOKEN_FILE="/tmp/\$(touch $pwn_marker)" \
+	make -s -C "$fixture_root" release-crates-publish
+[[ ! -e "$pwn_marker" ]] || {
+	echo "error: metacharacter env SYSPRIMS_CARGO_TOKEN_FILE executed shell command" >&2
+	exit 1
+}
+
+expect_fail_with 'SYSPRIMS_CARGO_TOKEN_FILE must be an absolute path' \
+	env -u RELEASE_TAG SYSPRIMS_RELEASE_TAG=v1.2.3 \
+	make -s -C "$fixture_root" release-crates-publish \
+	"SYSPRIMS_CARGO_TOKEN_FILE=/tmp/\$(touch $pwn_marker)"
+[[ ! -e "$pwn_marker" ]] || {
+	echo "error: metacharacter CLI SYSPRIMS_CARGO_TOKEN_FILE executed shell command" >&2
+	exit 1
+}
 
 echo '[ok] release ergonomics controls passed'
