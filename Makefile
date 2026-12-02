@@ -20,13 +20,13 @@
 .PHONY: check-windows check-windows-msvc check-windows-gnu
 .PHONY: build-release typescript-api-generate typescript-api-check
 .PHONY: go-test
-.PHONY: release release-check release-clean release-download release-checksums release-sign
+.PHONY: release release-check release-clean release-find-run release-download release-checksums release-sign
 .PHONY: release-export-keys release-verify-checksums release-verify-signatures
 .PHONY: release-stage-anchors release-fetch-anchors
 .PHONY: release-verify-keys release-notes release-create-draft release-preflight
 .PHONY: release-plan-check release-guard-provenance release-guard-tag-version release-guard-tag-version-post
 .PHONY: release-guard-downloaded release-guard-checksummed release-guard-signed
-.PHONY: release-guard-uploaded release-guard-remote release-publish
+.PHONY: release-guard-uploaded release-guard-remote release-publish release-publish-registries release-registry-status
 .PHONY: release-stage-published release-stage-published-pypi release-stage-published-npm release-verify-registries release-pack-npm-redirector release-source-check
 .PHONY: release-require-checksummed
 .PHONY: version-patch version-minor version-major version-set version-sync
@@ -34,7 +34,7 @@
 
 # Every target that reads the release tag runs its prerequisites serially, so
 # release-require-tag (always first) finishes before any other prerequisite.
-.NOTPARALLEL: release release-checksums release-stage release-stage-anchors release-fetch-anchors release-crates-dry-run release-crates-publish release-download release-export-keys release-guard-checksummed release-guard-downloaded release-guard-provenance release-guard-remote release-guard-signed release-guard-tag-version release-guard-tag-version-post release-guard-uploaded release-notes release-preflight release-prepare-tag-message release-publish release-push-tag release-require-checksummed release-sign release-stage-published release-stage-published-pypi release-stage-published-npm release-tag release-create-draft release-verify release-verify-registries release-verify-remote-tag release-verify-signatures release-verify-tag
+.NOTPARALLEL: release release-checksums release-stage release-stage-anchors release-fetch-anchors release-find-run release-crates-dry-run release-crates-publish release-download release-export-keys release-guard-checksummed release-guard-downloaded release-guard-provenance release-guard-remote release-guard-signed release-guard-tag-version release-guard-tag-version-post release-guard-uploaded release-notes release-preflight release-prepare-tag-message release-publish release-publish-registries release-push-tag release-registry-status release-require-checksummed release-sign release-stage-published release-stage-published-pypi release-stage-published-npm release-tag release-create-draft release-verify release-verify-registries release-verify-remote-tag release-verify-signatures release-verify-tag
 
 # -----------------------------------------------------------------------------
 # Configuration
@@ -98,6 +98,7 @@ help: ## Show available targets
 	@echo "Release (manual signing workflow):"
 	@echo "  release-preflight     Verify all pre-tag requirements (REQUIRED before tagging)"
 	@echo "  release-check         Version consistency + cargo package (does not publish)"
+	@echo "  release-find-run      Locate Release workflow run id and attempt for SYSPRIMS_RELEASE_TAG"
 	@echo "  release-download      Fetch the CI payload artifact (SYSPRIMS_RELEASE_RUN_ID, SYSPRIMS_RELEASE_RUN_ATTEMPT)"
 	@echo "  release-stage         After download: notes, anchors, payload check, checksums (in order)"
 	@echo "  release-checksums     Generate SHA256SUMS and SHA512SUMS"
@@ -107,6 +108,8 @@ help: ## Show available targets
 	@echo "  release-verify        Verify checksums, signatures, and keys"
 	@echo "  release-create-draft  Create the draft release with every signed asset"
 	@echo "  release-publish       Verify remote draft and promote to immutable release"
+	@echo "  release-publish-registries Dispatch registry-publish.yml (DRY_RUN=true|false, REGISTRY=all|pypi|npm)"
+	@echo "  release-registry-status   Check version visibility on crates.io, PyPI, and npm"
 	@echo "  release-stage-published   Download and verify the published GitHub release into dist/published"
 	@echo "  release-verify-registries Verify crates.io, Go proxy, and npm (with SLSA provenance)"
 	@echo "  release-pack-npm-redirector Build bare-name npm redirector tarball"
@@ -690,7 +693,15 @@ release-crates-dry-run: release-require-tag ## Per-crate cargo publish --dry-run
 	./scripts/release-crates-dry-run.sh
 
 release-crates-publish: release-require-tag ## Maintainer-cued crates.io upload, one crate at a time
+	@token_file="$(SYSPRIMS_CARGO_TOKEN_FILE)"; \
+	if [ -z "$$token_file" ] || [ "$${token_file#/}" = "$$token_file" ] || [ ! -f "$$token_file" ] || [ -L "$$token_file" ] || [ ! -s "$$token_file" ] || ! grep -q '[^[:space:]]' "$$token_file"; then \
+		echo "error: SYSPRIMS_CARGO_TOKEN_FILE must be an absolute path to an existing, non-empty regular file holding your crates.io token" >&2; \
+		exit 1; \
+	fi
 	./scripts/release-crates-dry-run.sh --publish
+
+release-find-run: release-require-tag ## Print SYSPRIMS_RELEASE_RUN_ID and SYSPRIMS_RELEASE_RUN_ATTEMPT for SYSPRIMS_RELEASE_TAG
+	./scripts/release-find-run.sh
 
 release-tooling-test: ## Synthetic release-tooling controls (no operator keys)
 	./scripts/release-tooling-test.sh
@@ -785,6 +796,12 @@ release-create-draft: release-require-tag release-guard-tag-version-post release
 
 release-publish: release-require-tag release-guard-tag-version-post release-guard-provenance ## Publish the verified draft release and require .immutable == true
 	@node scripts/release-integrity.mjs publish --dir $(DIST_RELEASE)
+
+release-publish-registries: release-require-tag release-guard-tag-version-post ## Dispatch registry-publish.yml after verifying immutable release (DRY_RUN=true|false, REGISTRY=all|pypi|npm)
+	./scripts/release-publish-registries.sh
+
+release-registry-status: release-require-tag ## Check published version visibility across crates.io, PyPI, and all 8 npm packages
+	@$(PYTHON) -I -B scripts/release-registry-status.py --tag "$(SYSPRIMS_RELEASE_TAG)"
 
 release-stage-published: release-require-tag release-guard-tag-version-post ## Download and verify the published GitHub release into dist/published
 	rm -rf $(DIST_PUBLISHED) $(DIST_PUBLISHED).anchor

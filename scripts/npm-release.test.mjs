@@ -177,6 +177,7 @@ test("npm live registry path consumes dotted npm-view metadata", () => {
 	const { stage, manifest } = fixture();
 	const bin = join(dirname(stage), "bin");
 	mkdirSync(bin);
+	writeFileSync(join(bin, "package.json"), '{"type":"commonjs"}\n');
 	const mapping = Object.fromEntries(
 		manifest.packages.map((entry) => [
 			`${entry.name}@${entry.version}`,
@@ -285,6 +286,7 @@ test("npm publish fails after exhausting bounded post-publish poll attempts", ()
 test("npm publish fails when post-publish polling exceeds overall deadline", () => {
 	const { stage, manifest } = fixture();
 	let clock = 1000;
+	let published = false;
 	assert.throws(
 		() =>
 			publishResumably(stage, manifest, {
@@ -297,9 +299,13 @@ test("npm publish fails when post-publish polling exceeds overall deadline", () 
 				sleepFn(ms) {
 					clock += ms;
 				},
-				publishPackage() {},
-				queryState() {
-					clock += 60;
+				publishPackage() {
+					published = true;
+				},
+				queryState(entry) {
+					if (entry.name !== manifest.packages[0].name)
+						return { state: "present", sha256: entry.sha256, sri: entry.sri };
+					if (published) clock += 60;
 					return { state: "absent" };
 				},
 			}),
@@ -353,6 +359,8 @@ test("npm publish rejects late present query that overruns post-publish deadline
 					publishedFirst = true;
 				},
 				queryState(entry, _registryDir, options) {
+					if (entry.name !== manifest.packages[0].name)
+						return { state: "present", sha256: entry.sha256, sri: entry.sri };
 					seenTimeouts.push(options?.timeoutMs);
 					if (!publishedFirst) return { state: "absent" };
 					clock += 150;
@@ -366,6 +374,58 @@ test("npm publish rejects late present query that overruns post-publish deadline
 		/exceeded 20ms deadline/,
 	);
 	assert.deepEqual(seenTimeouts, [20, 20]);
+});
+
+test("npm publish uploads all absent native packages before polling visibility in one shared window", () => {
+	const { stage, manifest } = fixture();
+	const events = [];
+	const pollCounts = new Map();
+	let clock = 0;
+	const sleeps = [];
+	const result = publishResumably(stage, manifest, {
+		pollAttempts: 10,
+		pollSleepMs: 100,
+		pollDeadlineMs: 500,
+		nowFn: () => clock,
+		sleepFn(ms) {
+			sleeps.push(ms);
+			clock += ms;
+		},
+		publishPackage(entry) {
+			events.push(`publish:${entry.name}`);
+			pollCounts.set(entry.name, 0);
+		},
+		queryState(entry) {
+			if (!pollCounts.has(entry.name)) return { state: "absent" };
+			const count = pollCounts.get(entry.name) + 1;
+			pollCounts.set(entry.name, count);
+			events.push(`poll:${entry.name}:${count}`);
+			// Stagger visibility across 3 shared poll rounds (native packages arrive on rounds 1..3).
+			const needed =
+				entry.name === "@3leaps/sysprims"
+					? 1
+					: (manifest.packages.findIndex((p) => p.name === entry.name) % 3) + 1;
+			if (count < needed) return { state: "absent" };
+			return { state: "present", sha256: entry.sha256, sri: entry.sri };
+		},
+	});
+	assert.equal(result.length, 8);
+	assert.equal(
+		result.every((entry) => entry.state === "identical"),
+		true,
+	);
+	// All 7 native packages must be published BEFORE the first post-publish poll runs.
+	const firstPollIndex = events.findIndex((e) => e.startsWith("poll:"));
+	const nativePublishes = events.slice(0, firstPollIndex);
+	assert.deepEqual(
+		nativePublishes,
+		manifest.packages.slice(0, 7).map((entry) => `publish:${entry.name}`),
+	);
+	// Root package must publish ONLY after all 7 native packages are verified.
+	const rootPublishIndex = events.indexOf("publish:@3leaps/sysprims");
+	assert.equal(rootPublishIndex > firstPollIndex, true);
+	// Shared poll window only slept twice (between rounds 1->2 and 2->3), not 7x sequentially.
+	assert.deepEqual(sleeps, [100, 100]);
 });
 
 test("npm live registry query kills hung npm view subprocess at deadline", () => {
