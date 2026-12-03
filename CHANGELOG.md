@@ -10,6 +10,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-02
+
+### Added
+
+- Creation-owned contained spawn (`sysprims_timeout::spawn_contained_spec`,
+  `ContainedSpawnSpec`, `ContainedStdio`, `ContainedChild`,
+  `ContainedSpawnError`) across Unix and Windows, with `CREATE_SUSPENDED`
+  non-breakaway `KILL_ON_JOB_CLOSE` Job Object assignment, `IsProcessInJob`
+  verification, `PROC_THREAD_ATTRIBUTE_HANDLE_LIST`, explicit `PATH`-only
+  lookup, `GetSystemDirectoryW` `cmd.exe` resolution, CVE-2024-24576 `.bat`/`.cmd`
+  escaping, and Unicode case-folding environment blocks.
+- Pure-Go Windows creation-owned `timeout.SpawnContained` (`CGO_ENABLED=0`)
+  with pinned Job Object buffers (`runtime.Pinner`), canonical merged `PATH`
+  precedence, and bounded suspended-child cleanup.
+- Pure-Go `proc.MemoryFootprintBytes(pid)` across macOS (`proc_pid_rusage`
+  `RUSAGE_INFO_V2` `ri_phys_footprint`), Linux (raw-byte `/proc/[pid]/status`
+  `RssAnon + VmSwap`), and Windows (`GetProcessMemoryInfo`
+  `PROCESS_MEMORY_COUNTERS_EX.PrivateUsage`), matching Rust
+  `sysprims_proc::memory_footprint_bytes`.
+- `docs/standards/cross-language-conformance.md` documenting shared conformance
+  vectors and RFC 8785 (JCS) NDJSON differential testing across Rust, pure Go,
+  TypeScript, and Python.
+- Release ceremony helpers (`make release-find-run`,
+  `make release-publish-registries`, `make release-registry-status`) and
+  fail-fast `SYSPRIMS_CARGO_TOKEN_FILE` validation.
+
+### Changed
+
+- Unified Rust `sysprims_timeout::managed::spawn` on `ContainedChild` +
+  `spawn_contained_spec` across Unix and Windows, enabling Windows `guaranteed`
+  / `kernel_enforced_job` managed containment across Rust, Go, Python, and
+  TypeScript, and updated `testdata/conformance/timeout/vectors.json` and all
+  four conformance runners (including `env-key-with-equals`).
+- Batched npm native package uploads with a shared visibility poll in
+  `scripts/npm-release.mjs`.
+
+### Fixed
+
+- Aligned Windows `ERROR_ACCESS_DENIED` spawn mapping to
+  `PermissionDeniedCommand` in Rust `sysprims-timeout`.
+- Stabilized `adopted_guard_completes_after_leader_exit` in privileged timeout
+  tests and moved the Unix-only grace-period wait Go test into
+  `timeout/timeout_unix_test.go`.
+
 ## [0.5.2] - 2026-12-01
 
 ### Added
@@ -1037,7 +1081,8 @@ TypeScript bindings parity release for proc/ports/signals. Node.js developers no
   - Signal tests now use deterministic patterns: reject pid=0, spawn-and-kill for terminate/forceKill
   - Eliminates flakiness from arbitrary PIDs that may exist on CI runners
 
-[Unreleased]: https://github.com/3leaps/sysprims/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/3leaps/sysprims/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/3leaps/sysprims/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/3leaps/sysprims/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/3leaps/sysprims/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/3leaps/sysprims/compare/v0.4.0...v0.5.0
