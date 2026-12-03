@@ -12,7 +12,7 @@ A PR is mergeable only if all gates pass.
 | License           | `cargo deny check licenses`                             | Block merge                      |
 | Advisories        | `cargo deny check advisories`                           | Block merge                      |
 | Schema validation | Golden tests + meta-validation                          | Block merge                      |
-| Conformance       | Rust + Go + Python + TypeScript vectors                 | Block merge                      |
+| Conformance       | Rust + Go + Python + TypeScript vectors ([standard](cross-language-conformance.md)) | Block merge                      |
 
 Note: The repo includes a minimal root `go.mod` plus `go.work` to support repo-root Go tooling (goneat/golangci-lint).
 Go sources are pure-Go packages in the root module (`syserror/`, `signal/`, `session/`, `timeout/`, `proc/`,
@@ -103,5 +103,6 @@ These conditions MUST block all merges until resolved:
 ## References
 
 - [SAFETY.md](../../SAFETY.md)
+- [Cross-Language Conformance Standard](cross-language-conformance.md)
 - [Schema Validation Policy](schema-validation-policy.md)
 - [MAINTAINERS.md](../../MAINTAINERS.md)

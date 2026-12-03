@@ -53,7 +53,8 @@ Go consumers use pure-Go (`CGO_ENABLED=0`) packages in the root module
 `github.com/3leaps/sysprims` (`syserror`, `signal`, `session`, `timeout`,
 `proc`, `evidence`, `procobserve`). They implement the same primitives in Go
 (using `golang.org/x/sys`) and are held to Rust behavior by shared conformance
-vectors under `testdata/conformance/`.
+vectors under `testdata/conformance/` (see
+[Cross-Language Conformance Standard](../standards/cross-language-conformance.md)).
 
 ### 2. Zero License Toxicity
 
