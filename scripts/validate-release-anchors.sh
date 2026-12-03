@@ -43,7 +43,7 @@ if lines != ['gpg ' + g['fingerprint'], 'minisign ' + m['fingerprint']]:
 PY
 "$RELEASE_DECERNOR_BIN" fingerprint verify --anchors "$txt" --anchors-ndjson "$ndjson" \
 	--gpg "$asc" --minisign "$pub" >/dev/null || {
-	echo 'error: decernor does not verify the public exports against the anchors' >&2
-	exit 1
-}
+		echo 'error: decernor does not verify the public exports against the anchors' >&2
+		exit 1
+	}
 echo '[ok] public exports verify against the committed anchors'
