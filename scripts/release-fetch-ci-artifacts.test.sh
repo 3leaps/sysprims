@@ -168,9 +168,9 @@ fetch_refuses() {
 	reset_listings
 	(cd "$repo" && env FIXTURE_ATTEMPT="$good" "$@" env SYSPRIMS_RELEASE_TAG=v1.2.3 ./scripts/release-fetch-ci-artifacts.sh "$dir") \
 		>"$scratch/out" 2>&1 && {
-		echo "error: expected rejection: $reason" >&2
-		exit 1
-	}
+			echo "error: expected rejection: $reason" >&2
+			exit 1
+		}
 	grep -q "$reason" "$scratch/out" || {
 		echo "error: missing named rejection: $reason" >&2
 		cat "$scratch/out" >&2

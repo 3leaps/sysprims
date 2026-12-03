@@ -172,9 +172,9 @@ esac
 
 "${venv_python}" -I scripts/host-path-check.py "${wheels[0]}" \
 	"${here}" "${cargo_home}" "${rustup_home}" "${home}" || {
-	echo "python-check: the wheel embeds a build-host path" >&2
-	exit 1
-}
+		echo "python-check: the wheel embeds a build-host path" >&2
+		exit 1
+	}
 
 "${venv_python}" -I -m pip install --quiet --disable-pip-version-check --no-index --no-deps "${wheels[0]}"
 "${venv_python}" -I - "${version}" <<'PY'
@@ -278,9 +278,9 @@ cmp -s "${sdist}" "${sdist_repeat}" || {
 }
 "${venv_python}" -I scripts/host-path-check.py "${sdist}" \
 	"${here}" "${cargo_home}" "${rustup_home}" "${home}" || {
-	echo "python-check: the sdist embeds a build-host path" >&2
-	exit 1
-}
+		echo "python-check: the sdist embeds a build-host path" >&2
+		exit 1
+	}
 mkdir -p "${work}/sdist-src"
 "${venv_python}" -I - "${sdist}" "${work}/sdist-src" "${version}" <<'PY'
 import os

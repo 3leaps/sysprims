@@ -168,8 +168,8 @@ Targets that read no tag (for example `release-guard-provenance`,
   ```bash
   unset RELEASE_TAG
   export SYSPRIMS_RELEASE_TAG="v$(cat VERSION)"
-  source ~/devsecops/vars/3leaps-sysprims-cicd.sh
-  # SYSPRIMS_TAG_MESSAGE_DIR=$HOME/devsecops/releases/github/3leaps/sysprims/$SYSPRIMS_RELEASE_TAG
+  # Export required maintainer release environment variables:
+  # SYSPRIMS_TAG_MESSAGE_DIR=/path/outside/the/repository/$SYSPRIMS_RELEASE_TAG
   # SYSPRIMS_DECERNOR_BIN=/absolute/path/to/decernor   (>= 0.1.8; no PATH fallback)
   # SYSPRIMS_YAMLPRIMS_BIN=/absolute/path/to/yamlprims (config/yamlprims-cli.txt; no PATH fallback)
   # SYSPRIMS_TAGGER_NAME / SYSPRIMS_TAGGER_EMAIL       (config/release/tagger-identity.txt)
@@ -370,11 +370,7 @@ cargo publish --dry-run -p sysprims-ts-napi
 ### Set Environment Variables
 
 ```bash
-# Source the vars file or set manually:
-source ~/devsecops/vars/3leaps-sysprims-cicd.sh
-
-# Or set individually:
-export SYSPRIMS_RELEASE_TAG=v$(cat VERSION)
+export SYSPRIMS_RELEASE_TAG="v$(cat VERSION)"
 export SYSPRIMS_MINISIGN_KEY=/path/to/signing.key
 export SYSPRIMS_PGP_KEY_ID="keyid!"
 export SYSPRIMS_GPG_HOMEDIR=/path/to/gpg/homedir  # optional
@@ -677,10 +673,10 @@ git push origin main
 
 ### "SYSPRIMS_MINISIGN_KEY not set"
 
-Source the vars file or set the environment variable:
+Export the path to your minisign secret key outside the repository:
 
 ```bash
-source ~/devsecops/vars/3leaps-sysprims-cicd.sh
+export SYSPRIMS_MINISIGN_KEY=/path/to/signing.key
 ```
 
 ### "No release notes found"

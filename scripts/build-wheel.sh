@@ -237,9 +237,9 @@ if [ "${target}" = "sdist" ]; then
 	}
 	"${build_python}" -I scripts/host-path-check.py "${work}/sdist/${artifact}" \
 		"${here}" "${cargo_home}" "${rustup_home}" "${home}" || {
-		echo "build-wheel: the sdist embeds a build-host path" >&2
-		exit 1
-	}
+			echo "build-wheel: the sdist embeds a build-host path" >&2
+			exit 1
+		}
 	mkdir -p "${work}/sdist-src"
 	"${build_python}" -I - "${work}/sdist/${artifact}" "${work}/sdist-src" "${version}" <<'PY'
 import email
@@ -376,9 +376,9 @@ fi
 
 "${build_python}" -I scripts/host-path-check.py "${work}/wheels/${wheel}" \
 	"${here}" "${cargo_home}" "${rustup_home}" "${home}" || {
-	echo "build-wheel: the wheel embeds a build-host path" >&2
-	exit 1
-}
+		echo "build-wheel: the wheel embeds a build-host path" >&2
+		exit 1
+	}
 
 # Verify wheel archive structure, METADATA, licenses, and py.typed unconditionally.
 "${build_python}" -I - "${work}/wheels/${wheel}" "${version}" <<'PY'
