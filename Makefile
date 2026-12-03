@@ -437,6 +437,10 @@ fmt: ## Format code (cargo fmt + goneat assess format --fix)
 	else \
 		echo "[!!] goneat not found — skipping non-Rust formatting (run 'make bootstrap')"; \
 	fi
+	@if command -v shfmt >/dev/null 2>&1; then \
+		echo "Formatting shell scripts (shfmt)..."; \
+		shfmt -w $$(git ls-files '*.sh'); \
+	fi
 	@echo "[ok] Formatting complete"
 
 fmt-check: goneat-version ## Check formatting without modifying
