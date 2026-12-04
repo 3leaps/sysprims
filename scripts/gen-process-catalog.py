@@ -27,8 +27,10 @@ committed files stay gofmt-clean). No YAML, no network. Rust output carries
 
 from __future__ import annotations
 
+import hashlib
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -92,6 +94,38 @@ def need_int(v, lo: int, hi: int, where: str) -> int:
     return v
 
 
+# Strings the generator emits as identifiers (not as string literals) must
+# match these patterns exactly, so a catalog value can never inject code.
+IDENT = {
+    "signal_id": re.compile(r"[a-z][a-z0-9]*"),
+    "signal_name": re.compile(r"SIG[A-Z][A-Z0-9]*"),
+    "signal_alias": re.compile(r"[A-Z][A-Z0-9]*"),
+    "exit_name": re.compile(r"EXIT_[A-Z0-9]+(?:_[A-Z0-9]+)*"),
+    "bsd_name": re.compile(r"EX_[A-Z]+"),
+}
+PIN_FORMAT = {
+    "crucible_repository": re.compile(r"https://github\.com/3leaps/crucible"),
+    "crucible_ref": re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+"),
+    "crucible_commit": re.compile(r"[0-9a-f]{40}"),
+    "contract": re.compile(r"contract:process-catalog/v0"),
+    "contract_version": re.compile(r"[0-9]+\.[0-9]+\.[0-9]+"),
+    "manifest_digest": re.compile(r"sha256:[0-9a-f]{64}"),
+}
+
+
+def need_ident(v, kind: str, where: str) -> str:
+    if not isinstance(v, str) or not IDENT[kind].fullmatch(v):
+        fail(f"{where}: {v!r} is not a valid {kind}")
+    return v
+
+
+def ident(v: str, kind: str) -> str:
+    # Emitter-side guard: refuse to write anything validation did not admit.
+    if not isinstance(v, str) or not IDENT[kind].fullmatch(v):
+        raise CatalogError(f"refusing to emit {kind} {v!r}")
+    return v
+
+
 def need_str(v, where: str) -> str:
     if not isinstance(v, str) or not v:
         fail(f"{where}: expected non-empty string, got {v!r}")
@@ -132,6 +166,12 @@ def load_pin() -> dict[str, str]:
     ):
         if not pin.get(k):
             fail(f"PIN: missing {k}")
+    for k, pattern in PIN_FORMAT.items():
+        if not pattern.fullmatch(pin[k]):
+            fail(f"PIN: {k} {pin[k]!r} is malformed")
+    manifest = "sha256:" + hashlib.sha256((SRC / "MANIFEST.json").read_bytes()).hexdigest()
+    if pin["manifest_digest"] != manifest:
+        fail(f"PIN: manifest_digest {pin['manifest_digest']} != vendored {manifest}")
     return pin
 
 
@@ -170,7 +210,7 @@ def validate_signals(doc: dict) -> dict:
     tokens: dict[str, str] = {}
     numbers: dict[str, dict[int, str]] = {p: {} for p in UNIX_PLATFORMS}
     for s in sigs:
-        sid = need_str(s.get("id"), "signals[].id")
+        sid = need_ident(s.get("id"), "signal_id", "signals[].id")
         w = f"signal {sid}"
         keys(
             s,
@@ -188,14 +228,13 @@ def validate_signals(doc: dict) -> dict:
             {"double_tap_defaults"},
             where=w,
         )
-        name = need_str(s["name"], w + ".name")
-        if not name.startswith("SIG"):
-            fail(f"{w}: name {name!r} lacks SIG prefix")
+        name = need_ident(s["name"], "signal_name", w + ".name")
         need_str(s["description"], w + ".description")
         if not isinstance(s["aliases"], list) or s["aliases"] != sorted(s["aliases"]):
             fail(f"{w}: aliases must be a sorted list")
+        for alias in s["aliases"]:
+            need_ident(alias, "signal_alias", w + ".alias")
         for tok in [sid, name, *s["aliases"]]:
-            need_str(tok, w + ".alias")
             low = tok.lower()
             if tokens.get(low, sid) != sid:
                 fail(f"{w}: token {tok!r} collides with signal {tokens[low]}")
@@ -345,9 +384,7 @@ def validate_exit_codes(doc: dict, signals: dict) -> dict:
         if e["aliases"] != sorted(e["aliases"]):
             fail(f"{w}: aliases not sorted")
         for tok in [e["name"], *e["aliases"]]:
-            need_str(tok, w + ".name")
-            if not tok.startswith("EXIT_"):
-                fail(f"{w}: {tok!r} lacks EXIT_ prefix")
+            need_ident(tok, "exit_name", w + ".name")
             if tok in names:
                 fail(f"{w}: name/alias {tok} already used by {names[tok]}")
             names[tok] = code
@@ -428,6 +465,7 @@ def validate_exit_codes(doc: dict, signals: dict) -> dict:
     for b in bsd["codes"]:
         keys(b, {"code", "name", "description"}, where=f"bsd code {b.get('code')}")
         need_int(b["code"], 64, 78, "bsd code")
+        need_ident(b["name"], "bsd_name", f"bsd code {b['code']}.name")
         if b["code"] in bsd_codes or b["name"] in {
             v["name"] for v in bsd_codes.values()
         }:
@@ -725,8 +763,9 @@ def emit_rust_signals(pin: dict, sig: dict) -> str:
             f"pub mod {mod} {{",
         ]
         for s in sorted(sig["signals"], key=lambda s: s["platform_numbers"][p]):
-            L.append(f"    /// `{s['name']}` on {p}.")
-            L.append(f"    pub const {s['name']}: i32 = {s['platform_numbers'][p]};")
+            name = ident(s["name"], "signal_name")
+            L.append(f"    /// `{name}` on {p}.")
+            L.append(f"    pub const {name}: i32 = {s['platform_numbers'][p]};")
         L += ["}", ""]
     return "\n".join(L)
 
@@ -743,7 +782,7 @@ def emit_rust_exit_codes(pin: dict, ec: dict) -> str:
     ]
     for e in ec["exit_codes"]:
         L.append("/// " + " ".join(e["description"].split()))
-        L.append(f"pub const {e['name']}: i32 = {e['code']};")
+        L.append(f"pub const {ident(e['name'], 'exit_name')}: i32 = {e['code']};")
     L.append("")
     L += [
         "/// Exit-code categories, by `range.min` ascending.",
@@ -974,7 +1013,9 @@ def emit_go_signals(pin: dict, sig: dict) -> str:
             "const (",
         ]
         for s in sorted(sig["signals"], key=lambda s: s["platform_numbers"][p]):
-            L.append(f"\t{title}{s['name']} = {s['platform_numbers'][p]}")
+            L.append(
+                f"\t{title}{ident(s['name'], 'signal_name')} = {s['platform_numbers'][p]}"
+            )
         L += [")", ""]
     return "\n".join(L)
 
@@ -997,7 +1038,8 @@ def emit_go_exit_codes(pin: dict, ec: dict) -> str:
         "const (",
     ]
     for e in ec["exit_codes"]:
-        L.append(f"\t{go_exit_const(e['name'])} = {e['code']} // {e['name']}")
+        name = ident(e["name"], "exit_name")
+        L.append(f"\t{go_exit_const(name)} = {e['code']} // {name}")
     L += [
         ")",
         "",

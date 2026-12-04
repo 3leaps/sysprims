@@ -17,6 +17,7 @@ import copy
 import hashlib
 import importlib.util
 import json
+import os
 import pathlib
 import re
 import shutil
@@ -204,6 +205,106 @@ def check_manifest_controls() -> None:
             raise SystemExit("FAIL: tampered vector file accepted")
 
 
+# Local controls beyond the crucible rejects: identifier injection, PIN
+# provenance, and tree shape.
+INJECTIONS = {
+    "signal name": lambda s, e: sig_by(s, "term").__setitem__(
+        "name", 'SIGTERM: i32 = 15;\n}\nfn x() {} //'
+    ),
+    "signal id": lambda s, e: sig_by(s, "usr2").__setitem__("id", "usr2\nx"),
+    "signal alias": lambda s, e: sig_by(s, "hup")["aliases"].__setitem__(0, "HUP x"),
+    "exit name": lambda s, e: ec_by(e, 125).__setitem__(
+        "name", 'EXIT_TIMEOUT_INTERNAL = 125\n)\nfunc init() { println("x") }\nconst (\n\tQ = 0 //'
+    ),
+    "exit alias": lambda s, e: ec_by(e, 143)["aliases"].__setitem__(0, "EXIT_SIG TERM"),
+    "bsd name": lambda s, e: e["bsd_sysexits"]["codes"][0].__setitem__("name", "EX_USAGE;"),
+}
+
+
+def check_local_controls() -> None:
+    for label, mutate in INJECTIONS.items():
+        s, e = copy.deepcopy(SIG), copy.deepcopy(EC)
+        mutate(s, e)
+        try:
+            sv = gen.validate_signals(s)
+            gen.validate_exit_codes(e, sv)
+        except gen.CatalogError:
+            pass
+        else:
+            raise SystemExit(f"FAIL: injected {label} was accepted by the validator")
+        # Names are emitted as identifiers, so the emitter-side guard must
+        # refuse them even without validation. Other fields are emitted only
+        # as escaped string literals.
+        if label not in ("signal name", "exit name"):
+            continue
+        try:
+            for emit in (gen.emit_rust_signals, gen.emit_go_signals):
+                emit(gen.load_pin(), s)
+            for emit in (gen.emit_rust_exit_codes, gen.emit_go_exit_codes):
+                emit(gen.load_pin(), e)
+        except (gen.CatalogError, KeyError, TypeError):
+            continue
+        raise SystemExit(f"FAIL: injected {label} was emitted")
+
+    # PIN: every field is format-checked and the digest must match MANIFEST.
+    real_src = gen.SRC
+    pin_text = (real_src / "PIN").read_text(encoding="utf-8")
+    bad_pins = {
+        "ref": pin_text.replace("crucible_ref v0.2.17", "crucible_ref EVIL"),
+        "repository": pin_text.replace(
+            "https://github.com/3leaps/crucible", "https://evil.example"
+        ),
+        "commit": re.sub(r"crucible_commit [0-9a-f]{40}", "crucible_commit 0000", pin_text),
+        "digest": re.sub(
+            r"manifest_digest sha256:[0-9a-f]{64}", "manifest_digest sha256:" + "0" * 64, pin_text
+        ),
+    }
+    with tempfile.TemporaryDirectory() as tmp:
+        work = pathlib.Path(tmp) / "export"
+        shutil.copytree(real_src, work)
+        gen.SRC = work
+        try:
+            for label, text in bad_pins.items():
+                (work / "PIN").write_text(text, encoding="utf-8")
+                try:
+                    gen.load_pin()
+                except gen.CatalogError:
+                    continue
+                raise SystemExit(f"FAIL: PIN with bad {label} accepted")
+        finally:
+            gen.SRC = real_src
+
+    # Tree shape: nested MANIFEST.json/PIN, symlinks, and FIFOs are refused.
+    verify = ROOT / "scripts/process-catalog-verify.py"
+    shapes = {
+        "nested MANIFEST.json": lambda w: (w / "rejects/MANIFEST.json").write_text("{}"),
+        "nested PIN": lambda w: (w / "vectors/PIN").write_text("x"),
+        "symlinked artifact": lambda w: (
+            shutil.copy(w / "signals.data.json", w.parent / "copy.json"),
+            (w / "signals.data.json").unlink(),
+            (w / "signals.data.json").symlink_to(w.parent / "copy.json"),
+        ),
+        "dangling symlink": lambda w: (w / "extra").symlink_to(w.parent / "nope"),
+        "directory symlink": lambda w: (w / "linkdir").symlink_to(w.parent),
+        "fifo": lambda w: os.mkfifo(w / "pipe"),
+    }
+    if os.name == "nt":
+        # Symlinks need privilege and FIFOs do not exist on Windows; the
+        # Linux and macOS runs of this test cover those shapes.
+        shapes = {k: v for k, v in shapes.items() if k.startswith("nested")}
+    for label, mutate in shapes.items():
+        with tempfile.TemporaryDirectory() as tmp:
+            work = pathlib.Path(tmp) / "export"
+            shutil.copytree(real_src, work)
+            args = [sys.executable, "-I", "-B", str(verify), str(work)]
+            args += ["contract:process-catalog/v0", "0.1.0"]
+            if subprocess.run(args, capture_output=True).returncode != 0:
+                raise SystemExit("FAIL: verifier rejects an unmodified copy")
+            mutate(work)
+            if subprocess.run(args, capture_output=True).returncode == 0:
+                raise SystemExit(f"FAIL: verifier accepted {label}")
+
+
 NON_DATA = {
     "manifest_digest_mismatch": check_manifest_controls,
     "manifest_provenance_drift": check_manifest_controls,
@@ -232,8 +333,10 @@ def main() -> int:
     unused = set(DATA_MUTATIONS) - seen
     if unused:
         raise SystemExit(f"FAIL: mutations with no crucible reject: {sorted(unused)}")
+    check_local_controls()
     print(
         f"[ok] process-catalog validator refuses all {len(rejects)} crucible reject mutations"
+        f" and {len(INJECTIONS)} identifier injections; PIN and tree-shape controls hold"
     )
     return 0
 

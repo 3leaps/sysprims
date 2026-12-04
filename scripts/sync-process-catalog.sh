@@ -11,8 +11,13 @@
 # requires the file set to equal the MANIFEST artifact set exactly. It records
 # the pin in PIN and never edits the export. --check fails unless the vendored
 # tree already equals <ref>. --verify needs no crucible checkout: it checks the
-# vendored tree against the pinned manifest digest, its own MANIFEST, and PIN
-# (the offline CI drift gate).
+# vendored tree against the pinned manifest digest, its own MANIFEST, and the
+# exact PIN this script would write (the offline CI drift gate).
+#
+# Re-pinning is a reviewed edit: set EXPECTED_CRUCIBLE_REF,
+# EXPECTED_CRUCIBLE_COMMIT, and EXPECTED_MANIFEST_DIGEST below to the new
+# crucible release, then run with that ref. A ref resolving to any other
+# commit is refused.
 #
 # The vendored tree is the input to scripts/gen-process-catalog.py and to the
 # catalog conformance runners. Shipped crates and Go packages consume the
@@ -22,6 +27,8 @@ set -euo pipefail
 CONTRACT_ID="contract:process-catalog/v0"
 CONTRACT_VERSION="0.1.0"
 EXPECTED_MANIFEST_DIGEST="sha256:bf311d1eb3ef3b7a09fd083ee5321ac38b5d4f1f371acae34f3a34459412fdb0"
+EXPECTED_CRUCIBLE_REF="v0.2.17"
+EXPECTED_CRUCIBLE_COMMIT="8404affe1659731bcccc6be2d39140414c5d2c0d"
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DEST="${ROOT}/testdata/conformance/catalog/process-catalog-v0"
@@ -31,6 +38,16 @@ sha256() {
 	if command -v sha256sum >/dev/null 2>&1; then
 		sha256sum "$1" | cut -d' ' -f1
 	else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
+
+expected_pin() {
+	printf '%s\n' \
+		"crucible_repository https://github.com/3leaps/crucible" \
+		"crucible_ref ${EXPECTED_CRUCIBLE_REF}" \
+		"crucible_commit ${EXPECTED_CRUCIBLE_COMMIT}" \
+		"contract ${CONTRACT_ID}" \
+		"contract_version ${CONTRACT_VERSION}" \
+		"manifest_digest ${EXPECTED_MANIFEST_DIGEST}"
 }
 
 verify_tree() {
@@ -51,11 +68,11 @@ ref="${1:-}"
 mode="${2:-}"
 if [[ "$ref" == "--verify" && -z "$mode" ]]; then
 	verify_tree "$DEST"
-	grep -qx "manifest_digest ${EXPECTED_MANIFEST_DIGEST}" "${DEST}/PIN" || {
-		echo "error: ${DEST#"${ROOT}"/}/PIN does not record ${EXPECTED_MANIFEST_DIGEST}" >&2
+	if [[ -L "${DEST}/PIN" || "$(cat "${DEST}/PIN")" != "$(expected_pin)" ]]; then
+		echo "error: ${DEST#"${ROOT}"/}/PIN is not the pinned ${EXPECTED_CRUCIBLE_REF} record" >&2
 		exit 1
-	}
-	echo "[ok] vendored process-catalog/v0 matches its pinned manifest ($(sed -n 's/^crucible_ref //p' "${DEST}/PIN"))"
+	fi
+	echo "[ok] vendored process-catalog/v0 matches its pinned manifest (${EXPECTED_CRUCIBLE_REF} ${EXPECTED_CRUCIBLE_COMMIT})"
 	exit 0
 fi
 if [[ -z "$ref" || (-n "$mode" && "$mode" != "--check") ]]; then
@@ -64,8 +81,13 @@ if [[ -z "$ref" || (-n "$mode" && "$mode" != "--check") ]]; then
 fi
 
 commit="$(git -C "$CRUCIBLE_DIR" rev-parse --verify "${ref}^{commit}")"
+if [[ "$ref" != "$EXPECTED_CRUCIBLE_REF" || "$commit" != "$EXPECTED_CRUCIBLE_COMMIT" ]]; then
+	echo "error: ${ref} (${commit}) is not the pinned ${EXPECTED_CRUCIBLE_REF} (${EXPECTED_CRUCIBLE_COMMIT}); edit the EXPECTED_* pins to re-pin" >&2
+	exit 1
+fi
 work="$(mktemp -d "${TMPDIR:-/tmp}/sysprims-process-catalog.XXXXXX")"
-trap 'rm -rf "$work"' EXIT
+staged=""
+trap 'rm -rf "$work" ${staged:+"$staged"}' EXIT
 
 git -C "$CRUCIBLE_DIR" archive --format=tar "$commit" schemas/process-catalog/v0 | tar -xf - -C "$work"
 src="${work}/schemas/process-catalog/v0"
@@ -76,28 +98,23 @@ src="${work}/schemas/process-catalog/v0"
 
 verify_tree "$src"
 
-cat >"${src}/PIN" <<PIN
-crucible_repository https://github.com/3leaps/crucible
-crucible_ref ${ref}
-crucible_commit ${commit}
-contract ${CONTRACT_ID}
-contract_version ${CONTRACT_VERSION}
-manifest_digest ${EXPECTED_MANIFEST_DIGEST}
-PIN
+expected_pin >"${src}/PIN"
 
 if [[ "$mode" == "--check" ]]; then
 	# The ref spelling is recorded for humans; equality is judged on content.
-	if [[ ! -d "$DEST" ]] || ! diff -r -x PIN "$src" "$DEST" >/dev/null ||
-		! grep -qx "manifest_digest ${EXPECTED_MANIFEST_DIGEST}" "${DEST}/PIN"; then
+	if [[ ! -d "$DEST" ]] || ! diff -r "$src" "$DEST" >/dev/null; then
 		echo "error: vendored process-catalog/v0 differs from ${ref} (${commit})" >&2
-		[[ -d "$DEST" ]] && diff -r -x PIN "$src" "$DEST" >&2 || true
+		[[ -d "$DEST" ]] && diff -r "$src" "$DEST" >&2 || true
 		exit 1
 	fi
 	echo "[ok] vendored process-catalog/v0 equals ${ref} (${commit})"
 	exit 0
 fi
 
-rm -rf "$DEST"
+# Stage beside DEST, then swap, so a failed copy never leaves a partial tree.
 mkdir -p "$(dirname "$DEST")"
-cp -R "$src" "$DEST"
+staged="$(mktemp -d "${DEST}.staged.XXXXXX")"
+cp -R "${src}/." "$staged/"
+rm -rf "$DEST"
+mv "$staged" "$DEST"
 echo "[ok] vendored process-catalog/v0 from ${ref} (${commit}) into ${DEST#"${ROOT}"/}"

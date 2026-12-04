@@ -10,8 +10,10 @@ scripts/sync-process-catalog.sh.
 """
 
 import hashlib
+import os
 import json
 import pathlib
+import stat
 import sys
 
 
@@ -46,11 +48,20 @@ def main(argv: list[str]) -> int:
             sys.exit(f"error: duplicate manifest path {path}")
         listed[path] = artifact
 
-    present = {
-        p.relative_to(src).as_posix()
-        for p in src.rglob("*")
-        if p.is_file() and p.name not in ("MANIFEST.json", "PIN")
-    }
+    # Walk without following links. Every entry must be a plain directory or a
+    # regular file; only the top-level MANIFEST.json and PIN are unlisted.
+    present = set()
+    for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
+        for entry in dirnames + filenames:
+            full = pathlib.Path(dirpath) / entry
+            mode = full.lstat().st_mode
+            rel = full.relative_to(src).as_posix()
+            if stat.S_ISDIR(mode):
+                continue
+            if not stat.S_ISREG(mode):
+                sys.exit(f"error: {rel} is not a regular file")
+            if rel not in ("MANIFEST.json", "PIN"):
+                present.add(rel)
     if set(listed) != present:
         sys.exit(f"error: manifest/file set mismatch: {sorted(set(listed) ^ present)}")
 

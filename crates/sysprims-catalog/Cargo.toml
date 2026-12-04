@@ -11,6 +11,8 @@ publish = true
 description = "Process reference data (contract: process-catalog/v0): signals, exit codes and directional profile mappings as generated static tables"
 documentation = "https://docs.rs/sysprims-catalog"
 readme = "README.md"
+# Tests read the vendored export under ../../testdata, which is not packaged.
+exclude = ["tests/"]
 keywords = ["signals", "exit-codes", "process", "catalog"]
 categories = ["no-std", "os"]
 
