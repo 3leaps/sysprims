@@ -208,8 +208,9 @@ def check_manifest_controls() -> None:
 # Local controls beyond the crucible rejects: identifier injection, PIN
 # provenance, and tree shape.
 INJECTIONS = {
-    "signal name": lambda s, e: sig_by(s, "term").__setitem__(
-        "name", 'SIGTERM: i32 = 15;\n}\nfn x() {} //'
+    "signal name": lambda s, e: rename_signal(s, e, "SIGTERM", 'SIGTERM: i32 = 0; //'),
+    "signal name newline": lambda s, e: rename_signal(
+        s, e, "SIGTERM", "SIGTERM: i32 = 15;\n}\nfn x() {} //"
     ),
     "signal id": lambda s, e: sig_by(s, "usr2").__setitem__("id", "usr2\nx"),
     "signal alias": lambda s, e: sig_by(s, "hup")["aliases"].__setitem__(0, "HUP x"),
@@ -217,8 +218,28 @@ INJECTIONS = {
         "name", 'EXIT_TIMEOUT_INTERNAL = 125\n)\nfunc init() { println("x") }\nconst (\n\tQ = 0 //'
     ),
     "exit alias": lambda s, e: ec_by(e, 143)["aliases"].__setitem__(0, "EXIT_SIG TERM"),
-    "bsd name": lambda s, e: e["bsd_sysexits"]["codes"][0].__setitem__("name", "EX_USAGE;"),
+    "bsd name": lambda s, e: rename_bsd(e, "EX_USAGE", "EX_USAGE;"),
 }
+
+
+def rename_signal(s, e, old, new):
+    # Rename consistently so only the identifier check can refuse it.
+    sig = next(x for x in s["signals"] if x["name"] == old)
+    sig["name"] = new
+    for p in e["shell_presentation"]["signal_projections"]:
+        if p["signal_name"] == old:
+            p["signal_name"] = new
+
+
+def rename_bsd(e, old, new):
+    bsd = e["bsd_sysexits"]
+    for row in bsd["codes"]:
+        if row["name"] == old:
+            row["name"] = new
+    for table in ("bsd_to_fulmen", "fulmen_to_bsd", "numeric_coincidences"):
+        for row in bsd[table]:
+            if row.get("bsd_name") == old:
+                row["bsd_name"] = new
 
 
 def check_local_controls() -> None:
@@ -235,7 +256,7 @@ def check_local_controls() -> None:
         # Names are emitted as identifiers, so the emitter-side guard must
         # refuse them even without validation. Other fields are emitted only
         # as escaped string literals.
-        if label not in ("signal name", "exit name"):
+        if label not in ("signal name", "signal name newline", "exit name"):
             continue
         try:
             for emit in (gen.emit_rust_signals, gen.emit_go_signals):
