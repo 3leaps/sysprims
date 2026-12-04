@@ -113,8 +113,9 @@ pub use sysprims_catalog as catalog;
 pub use sysprims_catalog::Signal;
 
 // Native numbers for the compile target. Darwin and FreeBSD use their own
-// tables; every other target (including Windows, where these numbers select
-// the console-event / TerminateProcess mapping) uses the Linux table.
+// tables; Linux and Windows (where these numbers select the console-event /
+// TerminateProcess mapping) use the Linux table. The ABI check below refuses
+// any other Unix target.
 #[cfg(target_os = "macos")]
 use sysprims_catalog::darwin as native;
 #[cfg(target_os = "freebsd")]
@@ -140,6 +141,49 @@ pub const SIGPIPE: i32 = native::SIGPIPE;
 pub const SIGALRM: i32 = native::SIGALRM;
 /// Termination request.
 pub const SIGTERM: i32 = native::SIGTERM;
+
+// The catalog numbers must equal the target ABI. A Unix target the catalog
+// does not cover (for example linux/mips, NetBSD, Solaris) fails to compile
+// here rather than sending the wrong signal.
+#[cfg(unix)]
+const _: () = {
+    assert!(
+        SIGHUP == libc::SIGHUP,
+        "catalog SIGHUP differs from the target ABI"
+    );
+    assert!(
+        SIGINT == libc::SIGINT,
+        "catalog SIGINT differs from the target ABI"
+    );
+    assert!(
+        SIGQUIT == libc::SIGQUIT,
+        "catalog SIGQUIT differs from the target ABI"
+    );
+    assert!(
+        SIGKILL == libc::SIGKILL,
+        "catalog SIGKILL differs from the target ABI"
+    );
+    assert!(
+        SIGUSR1 == libc::SIGUSR1,
+        "catalog SIGUSR1 differs from the target ABI"
+    );
+    assert!(
+        SIGUSR2 == libc::SIGUSR2,
+        "catalog SIGUSR2 differs from the target ABI"
+    );
+    assert!(
+        SIGPIPE == libc::SIGPIPE,
+        "catalog SIGPIPE differs from the target ABI"
+    );
+    assert!(
+        SIGALRM == libc::SIGALRM,
+        "catalog SIGALRM differs from the target ABI"
+    );
+    assert!(
+        SIGTERM == libc::SIGTERM,
+        "catalog SIGTERM differs from the target ABI"
+    );
+};
 
 /// The platform whose numbers [`get_signal_number`] and the `SIG*` constants
 /// use for this compile target.

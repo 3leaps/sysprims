@@ -9,18 +9,8 @@ import (
 	"github.com/3leaps/sysprims/syserror"
 )
 
-// Standard signal constants for the compile target, from the generated
-// process catalog (package catalog). SIGUSR1/SIGUSR2 are per-OS (see
-// signals_*.go).
-const (
-	SIGHUP  = catalog.LinuxSIGHUP
-	SIGINT  = catalog.LinuxSIGINT
-	SIGQUIT = catalog.LinuxSIGQUIT
-	SIGKILL = catalog.LinuxSIGKILL
-	SIGPIPE = catalog.LinuxSIGPIPE
-	SIGALRM = catalog.LinuxSIGALRM
-	SIGTERM = catalog.LinuxSIGTERM
-)
+// The SIG* constants for the compile target are defined per OS in
+// signals_*.go from the generated process catalog (package catalog).
 
 // ListSignalNames returns the canonical signal names in catalog order (ID
 // ascending).

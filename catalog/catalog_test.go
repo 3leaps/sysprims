@@ -102,8 +102,10 @@ func runVector(t *testing.T, op string, in obj) obj {
 			out["event"] = s.WindowsMapping.Event
 			out["event_code"] = s.WindowsMapping.EventCode
 		default:
+			// The vector shape has no api field: a TerminateProcess mapping
+			// reports null convention, event, and event_code.
 			out["kind"] = string(s.WindowsMapping.Kind)
-			out["api"] = s.WindowsMapping.API
+			out["convention"], out["event"], out["event_code"] = nil, nil, nil
 		}
 		return out
 	case "resolve_exit_code":
@@ -153,11 +155,14 @@ func runVector(t *testing.T, op string, in obj) obj {
 		var r ExitInterpretation
 		switch in["observed_kind"] {
 		case "exited":
-			r = InterpretObservedExit(ObservedExited, num(in["exit_code"]), p)
+			r, err = InterpretObservedExit(ObservedExited, num(in["exit_code"]), p)
 		case "signaled":
-			r = InterpretObservedExit(ObservedSignaled, num(in["signal_number"]), p)
+			r, err = InterpretObservedExit(ObservedSignaled, num(in["signal_number"]), p)
 		default:
 			t.Fatalf("unknown observed_kind %v", in["observed_kind"])
+		}
+		if err != nil {
+			t.Fatal(err)
 		}
 		var cand any
 		if r.CandidateShellPresentationSignal != nil {
@@ -346,5 +351,22 @@ func TestPlatformConstants(t *testing.T) {
 	}
 	if Source.Contract != "contract:process-catalog/v0" || len(Source.Commit) != 40 {
 		t.Fatalf("source pin missing: %+v", Source)
+	}
+}
+
+// Go's Platform and ObservedKind are open strings; Rust's are closed enums.
+// Every entry point refuses values the Rust types cannot hold.
+func TestRejectsUnknownPlatformAndKind(t *testing.T) {
+	if _, err := ShellSignalExitCode("term", "plan9"); err != ErrUnknownPlatform {
+		t.Fatalf("ShellSignalExitCode(plan9) err = %v, want %v", err, ErrUnknownPlatform)
+	}
+	if _, err := InterpretObservedExit(ObservedSignaled, 15, "plan9"); err != ErrUnknownPlatform {
+		t.Fatalf("InterpretObservedExit(plan9) err = %v, want %v", err, ErrUnknownPlatform)
+	}
+	if _, err := InterpretObservedExit("stopped", 15, Linux); err != ErrUnknownObservedKind {
+		t.Fatalf("InterpretObservedExit(stopped) err = %v, want %v", err, ErrUnknownObservedKind)
+	}
+	if _, err := ResolveSignalNumber("plan9", 15); err != ErrUnknownPlatform {
+		t.Fatalf("ResolveSignalNumber(plan9) err = %v, want %v", err, ErrUnknownPlatform)
 	}
 }

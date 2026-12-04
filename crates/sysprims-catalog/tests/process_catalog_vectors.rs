@@ -93,9 +93,12 @@ fn run(op: &str, input: &Value) -> Value {
                     "kind": "console_event", "convention": convention,
                     "event": event, "event_code": event_code,
                 }),
-                Some(WindowsMapping::TerminateProcess { api }) => json!({
+                // The vector shape has no api field: a TerminateProcess mapping
+                // reports null convention, event, and event_code.
+                Some(WindowsMapping::TerminateProcess { .. }) => json!({
                     "windows_support": support, "is_native": is_native,
-                    "kind": "terminate_process", "api": api,
+                    "kind": "terminate_process",
+                    "convention": null, "event": null, "event_code": null,
                 }),
                 None => json!({
                     "windows_support": support, "is_native": is_native,

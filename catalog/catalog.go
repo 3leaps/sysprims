@@ -234,6 +234,9 @@ func CompareProfileCode(code int, left, right ExitProfile) ProfileComparison {
 // on a Unix platform. It is a presentation convention, not an observation.
 // Windows returns ErrUnsupportedPlatformNumbering.
 func ShellSignalExitCode(signalID string, p Platform) (int, error) {
+	if _, err := ParsePlatform(string(p)); err != nil {
+		return 0, err
+	}
 	s, ok := SignalByID(signalID)
 	if !ok {
 		return 0, ErrUnknownSignal
@@ -271,9 +274,13 @@ type ExitInterpretation struct {
 
 // InterpretObservedExit interprets an observed termination without
 // over-claiming. value is the exit code for ObservedExited and the native
-// signal number for ObservedSignaled.
-func InterpretObservedExit(kind ObservedKind, value int, p Platform) ExitInterpretation {
+// signal number for ObservedSignaled. An unknown platform returns
+// ErrUnknownPlatform and an unknown kind returns ErrUnknownObservedKind.
+func InterpretObservedExit(kind ObservedKind, value int, p Platform) (ExitInterpretation, error) {
 	var r ExitInterpretation
+	if _, err := ParsePlatform(string(p)); err != nil {
+		return r, err
+	}
 	switch kind {
 	case ObservedExited:
 		for i := range signals {
@@ -287,8 +294,10 @@ func InterpretObservedExit(kind ObservedKind, value int, p Platform) ExitInterpr
 		if s, err := ResolveSignalNumber(p, value); err == nil {
 			r.TerminatingSignal = s
 		}
+	default:
+		return r, ErrUnknownObservedKind
 	}
-	return r
+	return r, nil
 }
 
 func isASCIISpace(b byte) bool {

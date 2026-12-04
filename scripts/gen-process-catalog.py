@@ -113,6 +113,81 @@ PIN_FORMAT = {
 }
 
 
+SEMVER = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+KEY = re.compile(r"[a-z][a-z0-9_]*")
+MAX_STRING = 1024
+
+
+# Keys whose value is always a string or always a boolean wherever they
+# appear in the export (signals and exit-codes schemas).
+STRING_KEYS = frozenset(
+    {
+        "description",
+        "notes",
+        "legacy_behavior",
+        "implementation",
+        "disposition",
+        "array_order",
+        "convention",
+        "event",
+        "api",
+        "category",
+        "quality",
+        "semantics",
+        "profile_id",
+        "contract_id",
+        "catalog_version",
+        "bsd_name",
+        "fulmen_name",
+        "signal_name",
+        "exit_code_name",
+        "signal_id",
+        "name",
+        "id",
+        "kind",
+    }
+)
+BOOL_KEYS = frozenset(
+    {
+        "invertible",
+        "equivalent",
+        "lossy",
+        "catchable",
+        "sendable",
+        "overridable",
+        "range_exception",
+    }
+)
+
+
+def check_leaves(v, where: str) -> None:
+    # Schema-wide bounds the generator relies on: object keys are snake_case
+    # ASCII, strings are 1..1024 characters with no control characters other
+    # than LF and no Unicode line or paragraph separators.
+    if isinstance(v, dict):
+        for k, x in v.items():
+            if not KEY.fullmatch(k):
+                fail(f"{where}: key {k!r} is not snake_case ASCII")
+            if k in STRING_KEYS and not isinstance(x, str):
+                fail(f"{where}.{k}: must be a string")
+            if k in BOOL_KEYS and not isinstance(x, bool):
+                fail(f"{where}.{k}: must be a boolean")
+            check_leaves(x, f"{where}.{k}")
+    elif isinstance(v, list):
+        for i, x in enumerate(v):
+            check_leaves(x, f"{where}[{i}]")
+    elif isinstance(v, str):
+        if not 1 <= len(v) <= MAX_STRING:
+            fail(f"{where}: string length {len(v)} outside 1..{MAX_STRING}")
+        for ch in v:
+            if (ord(ch) < 0x20 and ch != "\n") or ord(ch) == 0x7F or ch in "\u2028\u2029":
+                fail(f"{where}: control or line-separator character U+{ord(ch):04X}")
+    elif v is None or isinstance(v, (bool, int)):
+        return
+    else:
+        fail(f"{where}: unsupported JSON value {type(v).__name__}")
+
+
 def need_ident(v, kind: str, where: str) -> str:
     if not isinstance(v, str) or not IDENT[kind].fullmatch(v):
         fail(f"{where}: {v!r} is not a valid {kind}")
@@ -190,7 +265,9 @@ def validate_signals(doc: dict) -> dict:
     )
     if doc["contract_id"] != "contract:process-catalog/v0/signals":
         fail(f"signals: contract_id {doc['contract_id']!r}")
-    need_str(doc["catalog_version"], "signals.catalog_version")
+    check_leaves(doc, "signals")
+    if not SEMVER.fullmatch(need_str(doc["catalog_version"], "signals.catalog_version")):
+        fail(f"signals: catalog_version {doc['catalog_version']!r} is not x.y.z")
 
     events = doc["windows_console_events"]
     event_codes: dict[str, int] = {}
@@ -319,6 +396,13 @@ def validate_signals(doc: dict) -> dict:
                 fail(f"{w}: double_tap_defaults.overridable must be true")
             need_int(dt["window_seconds"], 1, 60, w + ".double_tap.window_seconds")
             need_int(dt["exit_code"], 1, 255, w + ".double_tap.exit_code")
+        # sysprims exports a native constant for every catalog signal on every
+        # Unix platform, so each must be sendable and natively supported there.
+        if s["capabilities"]["sendable"] is not True:
+            fail(f"{w}: every catalog signal must be sendable")
+        for p in UNIX_PLATFORMS:
+            if s["platform_support"][p] != "native":
+                fail(f"{w}: {p} support {s['platform_support'][p]!r}, want native")
     return doc
 
 
@@ -339,6 +423,9 @@ def validate_exit_codes(doc: dict, signals: dict) -> dict:
     )
     if doc["contract_id"] != "contract:process-catalog/v0/exit-codes":
         fail(f"exit-codes: contract_id {doc['contract_id']!r}")
+    check_leaves(doc, "exit-codes")
+    if not SEMVER.fullmatch(need_str(doc["catalog_version"], "exit-codes.catalog_version")):
+        fail(f"exit-codes: catalog_version {doc['catalog_version']!r} is not x.y.z")
     sig_by_id = {s["id"]: s for s in signals["signals"]}
 
     cats = {}
@@ -549,6 +636,23 @@ def validate_exit_codes(doc: dict, signals: dict) -> dict:
     need_sorted(
         bsd["numeric_coincidences"], lambda n: n["code"], "numeric_coincidences"
     )
+    # Invertibility is a two-sided claim: an invertible mapping is exact and
+    # the opposite direction maps the same pair back, also invertible.
+    b2f = {m["bsd_code"]: m for m in bsd["bsd_to_fulmen"] if m["disposition"] == "mapped"}
+    f2b = {m["fulmen_code"]: m for m in bsd["fulmen_to_bsd"] if m["disposition"] == "mapped"}
+    for table, rows, back, src_key, dst_key in (
+        ("bsd_to_fulmen", b2f, f2b, "bsd_code", "fulmen_code"),
+        ("fulmen_to_bsd", f2b, b2f, "fulmen_code", "bsd_code"),
+    ):
+        for code, m in rows.items():
+            if m["invertible"] is not True:
+                continue
+            w = f"{table} {code}"
+            if m["quality"] != "exact":
+                fail(f"{w}: invertible mapping must be exact")
+            r = back.get(m[dst_key])
+            if r is None or r[dst_key] != code or r["invertible"] is not True:
+                fail(f"{w}: invertible but the reverse direction does not map back")
     return doc
 
 

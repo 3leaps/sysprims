@@ -10,8 +10,22 @@ import "github.com/3leaps/sysprims/catalog"
 const targetPlatform = catalog.FreeBSD
 
 const (
-	// SIGUSR1 is User-defined signal 1 on FreeBSD (30).
+	// SIGHUP is the hangup signal number on FreeBSD.
+	SIGHUP = catalog.FreeBSDSIGHUP
+	// SIGINT is the interrupt (Ctrl+C) signal number on FreeBSD.
+	SIGINT = catalog.FreeBSDSIGINT
+	// SIGQUIT is the quit signal number on FreeBSD.
+	SIGQUIT = catalog.FreeBSDSIGQUIT
+	// SIGKILL is the kill (cannot be caught) signal number on FreeBSD.
+	SIGKILL = catalog.FreeBSDSIGKILL
+	// SIGUSR1 is the user-defined signal 1 signal number on FreeBSD.
 	SIGUSR1 = catalog.FreeBSDSIGUSR1
-	// SIGUSR2 is User-defined signal 2 on FreeBSD (31).
+	// SIGUSR2 is the user-defined signal 2 signal number on FreeBSD.
 	SIGUSR2 = catalog.FreeBSDSIGUSR2
+	// SIGPIPE is the broken pipe signal number on FreeBSD.
+	SIGPIPE = catalog.FreeBSDSIGPIPE
+	// SIGALRM is the alarm clock signal number on FreeBSD.
+	SIGALRM = catalog.FreeBSDSIGALRM
+	// SIGTERM is the termination request signal number on FreeBSD.
+	SIGTERM = catalog.FreeBSDSIGTERM
 )

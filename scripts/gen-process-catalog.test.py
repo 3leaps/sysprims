@@ -222,6 +222,42 @@ INJECTIONS = {
 }
 
 
+def f2b(e, code):
+    return next(m for m in e["bsd_sysexits"]["fulmen_to_bsd"] if m["fulmen_code"] == code)
+
+
+def b2f(e, code):
+    return next(m for m in e["bsd_sysexits"]["bsd_to_fulmen"] if m["bsd_code"] == code)
+
+
+def set_partial_invertible(s, e):
+    m = b2f(e, 71)
+    m["invertible"] = True
+
+
+# Schema and semantic violations the validator must refuse even though no
+# crucible reject fixture names them.
+SCHEMA_VIOLATIONS = {
+    "alias with space and glob": lambda s, e: sig_by(s, "term")["aliases"].__setitem__(0, "TE RM*"),
+    "non-ASCII alias": lambda s, e: sig_by(s, "term")["aliases"].__setitem__(0, "T\u00c9RM"),
+    "catalog_version not semver": lambda s, e: s.__setitem__("catalog_version", "not-semver"),
+    "oversized description": lambda s, e: sig_by(s, "term").__setitem__("description", "x" * 5000),
+    "control character": lambda s, e: ec_by(e, 1).__setitem__("description", "a\rb"),
+    "line separator": lambda s, e: ec_by(e, 1).__setitem__("description", "a\u2028b"),
+    "non-string notes": lambda s, e: b2f(e, 64).__setitem__("notes", 7),
+    "non-string compatibility note": lambda s, e: b2f(e, 71)["compatibility_notes"][0].__setitem__(
+        "legacy_behavior", ["x"]
+    ),
+    "kill not sendable": lambda s, e: sig_by(s, "kill")["capabilities"].__setitem__("sendable", False),
+    "term unsupported on linux": lambda s, e: sig_by(s, "term")["platform_support"].__setitem__(
+        "linux", "unsupported"
+    ),
+    "one-sided invertible (73 -> 76)": lambda s, e: f2b(e, 73).__setitem__("invertible", True),
+    "one-sided non-invertible (64)": lambda s, e: b2f(e, 64).__setitem__("invertible", False),
+    "partial but invertible": set_partial_invertible,
+}
+
+
 def rename_signal(s, e, old, new):
     # Rename consistently so only the identifier check can refuse it.
     sig = next(x for x in s["signals"] if x["name"] == old)
@@ -243,6 +279,16 @@ def rename_bsd(e, old, new):
 
 
 def check_local_controls() -> None:
+    for label, mutate in SCHEMA_VIOLATIONS.items():
+        s, e = copy.deepcopy(SIG), copy.deepcopy(EC)
+        mutate(s, e)
+        try:
+            sv = gen.validate_signals(s)
+            gen.validate_exit_codes(e, sv)
+        except gen.CatalogError:
+            continue
+        raise SystemExit(f"FAIL: {label} was accepted by the validator")
+
     for label, mutate in INJECTIONS.items():
         s, e = copy.deepcopy(SIG), copy.deepcopy(EC)
         mutate(s, e)
@@ -357,7 +403,8 @@ def main() -> int:
     check_local_controls()
     print(
         f"[ok] process-catalog validator refuses all {len(rejects)} crucible reject mutations"
-        f" and {len(INJECTIONS)} identifier injections; PIN and tree-shape controls hold"
+        f", {len(INJECTIONS)} identifier injections, and {len(SCHEMA_VIOLATIONS)}"
+        " schema/semantic violations; PIN and tree-shape controls hold"
     )
     return 0
 

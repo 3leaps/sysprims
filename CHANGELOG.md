@@ -33,8 +33,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of `rsfulmen`.
   - `sysprims_core::signals` is removed. Use `sysprims_signal` (native
     constants, lookups) or `sysprims_core::catalog` / `sysprims_catalog`.
-    `sysprims_core::exit_codes` is kept with the same constant names and values,
-    now generated from the catalog.
+    `sysprims_core::exit_codes` keeps every `EXIT_*` constant name and value,
+    now generated from the catalog. Its rsfulmen helpers are removed:
+    `ExitCategory` (with `name`, `from_code`), `ExitCode`, `lookup_exit_code`,
+    `get_exit_name`, `list_by_category`, `list_exit_codes`, `is_success`,
+    `is_signal_exit`, and `get_signal_from_exit`. Catalog equivalents:
+    `catalog::exit_code`, `catalog::exit_code_by_name`,
+    `catalog::exit_categories`, `catalog::exit_code_table`, and
+    `catalog::interpret_observed_exit` (an exit code in `129..=255` is a
+    shell-presentation candidate, not proof of signal termination).
   - `sysprims_signal` no longer glob re-exports `rsfulmen::foundry::signals`.
     It exports the nine native constants (`SIGHUP`, `SIGINT`, `SIGQUIT`,
     `SIGKILL`, `SIGUSR1`, `SIGUSR2`, `SIGPIPE`, `SIGALRM`, `SIGTERM`), the
@@ -61,14 +68,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Rust, Go, Python, and TypeScript. This changes the name order in the
     "matched multiple signals" error and in `testdata/conformance/signal`
     `match-star-all`.
-  - Name resolution trims ASCII whitespace only.
+  - Name resolution trims ASCII whitespace and folds ASCII case only, in Rust
+    and Go (Go previously used Unicode `strings.ToUpper` / `TrimSpace`).
+  - `sysprims-signal` and the Go `signal` package check every native constant
+    against the target ABI at compile time (`libc` / `syscall`). Unix targets
+    the catalog does not cover (for example `linux/mips`, NetBSD, OpenBSD,
+    Solaris) now fail to compile instead of using Linux numbers.
 - `sysprims kill --list` prints the signal table ordered by signal number.
-- Go `signal` package delegates lookups to the new `catalog` package.
+- Go `signal` package delegates lookups to the new `catalog` package and
+  defines its `SIG*` constants per OS from the catalog tables.
 
 ### Fixed
 
 - `SIGUSR1` / `SIGUSR2` on FreeBSD now use the FreeBSD numbers (30 / 31) in
-  Rust and Go. They previously used the Linux values (10 / 12).
+  Rust and Go. They previously used the Linux values (10 / 12). The signal
+  conformance vectors carry a `freebsd` entry and both difftools select it.
 - `make release-find-run` suggests `make release-clean` first when
   `dist/release` already holds a staged release.
 

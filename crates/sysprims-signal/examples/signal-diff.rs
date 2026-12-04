@@ -111,6 +111,8 @@ fn run_vectors(vectors_path: &Path) {
 
     let plat_key = if cfg!(target_os = "macos") {
         "darwin"
+    } else if cfg!(target_os = "freebsd") {
+        "freebsd"
     } else {
         "other"
     };

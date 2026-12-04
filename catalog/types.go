@@ -287,4 +287,7 @@ const (
 	ErrUnsupportedPlatformNumbering Error = "unsupported_platform_numbering"
 	ErrUnknownPlatform              Error = "unknown_platform"
 	ErrUnknownExitCode              Error = "unknown_exit_code"
+	// ErrUnknownObservedKind is Go-only: Rust's ObservedTermination enum
+	// cannot hold an unknown kind.
+	ErrUnknownObservedKind Error = "unknown_observed_kind"
 )
