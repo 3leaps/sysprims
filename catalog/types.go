@@ -128,7 +128,9 @@ type Signal struct {
 }
 
 // Number returns the native signal number on p. It returns false on Windows
-// (no POSIX numbers) and where the platform does not support the signal.
+// (no POSIX numbers), where the platform does not support the signal, and for
+// a Platform value that is not one of the declared constants. Use
+// ParsePlatform to tell an unknown platform apart from missing support.
 func (s *Signal) Number(p Platform) (int, bool) {
 	var support UnixSupport
 	switch p {

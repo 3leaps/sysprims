@@ -68,7 +68,7 @@ ref="${1:-}"
 mode="${2:-}"
 if [[ "$ref" == "--verify" && -z "$mode" ]]; then
 	verify_tree "$DEST"
-	if [[ -L "${DEST}/PIN" || "$(cat "${DEST}/PIN")" != "$(expected_pin)" ]]; then
+	if [[ -L "${DEST}/PIN" ]] || ! cmp -s "${DEST}/PIN" <(expected_pin); then
 		echo "error: ${DEST#"${ROOT}"/}/PIN is not the pinned ${EXPECTED_CRUCIBLE_REF} record" >&2
 		exit 1
 	fi
@@ -112,9 +112,16 @@ if [[ "$mode" == "--check" ]]; then
 fi
 
 # Stage beside DEST, then swap, so a failed copy never leaves a partial tree.
+# An interrupted swap leaves the previous tree in ${DEST}.previous.*.
 mkdir -p "$(dirname "$DEST")"
 staged="$(mktemp -d "${DEST}.staged.XXXXXX")"
 cp -R "${src}/." "$staged/"
-rm -rf "$DEST"
+previous=""
+if [[ -e "$DEST" ]]; then
+	previous="$(mktemp -d "${DEST}.previous.XXXXXX")"
+	rmdir "$previous"
+	mv "$DEST" "$previous"
+fi
 mv "$staged" "$DEST"
+[[ -z "$previous" ]] || rm -rf "$previous"
 echo "[ok] vendored process-catalog/v0 from ${ref} (${commit}) into ${DEST#"${ROOT}"/}"

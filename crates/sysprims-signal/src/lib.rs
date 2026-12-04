@@ -112,15 +112,15 @@ pub use sysprims_catalog as catalog;
 /// A catalog signal record (returned by [`list_signals`]).
 pub use sysprims_catalog::Signal;
 
-// Native numbers for the compile target. Darwin and FreeBSD use their own
-// tables; Linux and Windows (where these numbers select the console-event /
+// Native numbers for the compile target. Apple targets (Darwin numbering)
+// and FreeBSD use their own tables; Linux and Windows (where these numbers select the console-event /
 // TerminateProcess mapping) use the Linux table. The ABI check below refuses
 // any other Unix target.
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 use sysprims_catalog::darwin as native;
 #[cfg(target_os = "freebsd")]
 use sysprims_catalog::freebsd as native;
-#[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
+#[cfg(not(any(target_vendor = "apple", target_os = "freebsd")))]
 use sysprims_catalog::linux as native;
 
 /// Hangup.
@@ -188,7 +188,7 @@ const _: () = {
 /// The platform whose numbers [`get_signal_number`] and the `SIG*` constants
 /// use for this compile target.
 const fn target_platform() -> sysprims_catalog::Platform {
-    if cfg!(target_os = "macos") {
+    if cfg!(target_vendor = "apple") {
         sysprims_catalog::Platform::Darwin
     } else if cfg!(target_os = "freebsd") {
         sysprims_catalog::Platform::FreeBsd

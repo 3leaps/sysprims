@@ -58,7 +58,7 @@ impl Platform {
     /// Returns `None` on targets outside the catalog, and on Linux
     /// architectures whose signal table differs from the amd64/arm64 ABI.
     pub const fn current() -> Option<Platform> {
-        if cfg!(target_os = "macos") {
+        if cfg!(target_vendor = "apple") {
             Some(Platform::Darwin)
         } else if cfg!(target_os = "freebsd") {
             Some(Platform::FreeBsd)

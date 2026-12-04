@@ -51,12 +51,14 @@ def main(argv: list[str]) -> int:
     # Walk without following links. Every entry must be a plain directory or a
     # regular file; only the top-level MANIFEST.json and PIN are unlisted.
     present = set()
+    dirs = set()
     for dirpath, dirnames, filenames in os.walk(src, followlinks=False):
         for entry in dirnames + filenames:
             full = pathlib.Path(dirpath) / entry
             mode = full.lstat().st_mode
             rel = full.relative_to(src).as_posix()
             if stat.S_ISDIR(mode):
+                dirs.add(rel)
                 continue
             if not stat.S_ISREG(mode):
                 sys.exit(f"error: {rel} is not a regular file")
@@ -64,6 +66,15 @@ def main(argv: list[str]) -> int:
                 present.add(rel)
     if set(listed) != present:
         sys.exit(f"error: manifest/file set mismatch: {sorted(set(listed) ^ present)}")
+    # Every directory must hold a listed artifact (no empty or stray dirs).
+    needed = {
+        p.as_posix()
+        for a in listed
+        for p in pathlib.PurePosixPath(a).parents
+        if p.as_posix() != "."
+    }
+    if dirs != needed:
+        sys.exit(f"error: unexpected directories: {sorted(dirs - needed)}")
 
     for path, artifact in sorted(listed.items()):
         data = (src / path).read_bytes()

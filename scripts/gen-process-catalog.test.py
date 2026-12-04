@@ -255,7 +255,38 @@ SCHEMA_VIOLATIONS = {
     "one-sided invertible (73 -> 76)": lambda s, e: f2b(e, 73).__setitem__("invertible", True),
     "one-sided non-invertible (64)": lambda s, e: b2f(e, 64).__setitem__("invertible", False),
     "partial but invertible": set_partial_invertible,
+    "bidi override in description": lambda s, e: ec_by(e, 1).__setitem__("description", "a\u202eb"),
+    "Go name collision (EXIT_FOO_1 / EXIT_FOO1)": lambda s, e: (
+        ec_by(e, 10).__setitem__("name", "EXIT_FOO1"),
+        ec_by(e, 11).__setitem__("name", "EXIT_FOO_1"),
+    ),
+    "reserved Rust name": lambda s, e: ec_by(e, 10).__setitem__("name", "EXIT_CODES"),
+    "reserved Go name": lambda s, e: ec_by(e, 10).__setitem__("name", "EXIT_CODES_CATALOG_VERSION"),
 }
+
+
+def mirror_71_33(s, e):
+    # A correctly mirrored exact invertible pair with different numbers.
+    m = b2f(e, 71)
+    m["quality"], m["invertible"] = "exact", True
+    r = f2b(e, 33)
+    r.clear()
+    r.update(
+        {
+            "fulmen_code": 33,
+            "fulmen_name": "EXIT_RESOURCE_EXHAUSTED",
+            "bsd_code": 71,
+            "bsd_name": "EX_OSERR",
+            "disposition": "mapped",
+            "quality": "exact",
+            "invertible": True,
+            "notes": "test mirror",
+        }
+    )
+
+
+# Valid variations the validator must accept (guards against over-rejection).
+ACCEPTED_VARIATIONS = {"mirrored invertible pair 71 <-> 33": mirror_71_33}
 
 
 def rename_signal(s, e, old, new):
@@ -288,6 +319,13 @@ def check_local_controls() -> None:
         except gen.CatalogError:
             continue
         raise SystemExit(f"FAIL: {label} was accepted by the validator")
+    for label, mutate in ACCEPTED_VARIATIONS.items():
+        s, e = copy.deepcopy(SIG), copy.deepcopy(EC)
+        mutate(s, e)
+        try:
+            gen.validate_exit_codes(e, gen.validate_signals(s))
+        except gen.CatalogError as exc:
+            raise SystemExit(f"FAIL: valid {label} was refused: {exc}")
 
     for label, mutate in INJECTIONS.items():
         s, e = copy.deepcopy(SIG), copy.deepcopy(EC)
@@ -346,6 +384,7 @@ def check_local_controls() -> None:
     shapes = {
         "nested MANIFEST.json": lambda w: (w / "rejects/MANIFEST.json").write_text("{}"),
         "nested PIN": lambda w: (w / "vectors/PIN").write_text("x"),
+        "empty directory": lambda w: (w / "vectors/evil.json").mkdir(),
         "symlinked artifact": lambda w: (
             shutil.copy(w / "signals.data.json", w.parent / "copy.json"),
             (w / "signals.data.json").unlink(),

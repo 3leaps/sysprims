@@ -179,9 +179,11 @@ def check_leaves(v, where: str) -> None:
     elif isinstance(v, str):
         if not 1 <= len(v) <= MAX_STRING:
             fail(f"{where}: string length {len(v)} outside 1..{MAX_STRING}")
+        # Printable ASCII plus LF only: no controls, no bidi or line
+        # separators, nothing a doc comment or string literal must defend.
         for ch in v:
-            if (ord(ch) < 0x20 and ch != "\n") or ord(ch) == 0x7F or ch in "\u2028\u2029":
-                fail(f"{where}: control or line-separator character U+{ord(ch):04X}")
+            if not (0x20 <= ord(ch) < 0x7F or ch == "\n"):
+                fail(f"{where}: character U+{ord(ch):04X} is not printable ASCII or LF")
     elif v is None or isinstance(v, (bool, int)):
         return
     else:
@@ -636,6 +638,16 @@ def validate_exit_codes(doc: dict, signals: dict) -> dict:
     need_sorted(
         bsd["numeric_coincidences"], lambda n: n["code"], "numeric_coincidences"
     )
+    # Exit-code names become Rust constants as written and Go constants via
+    # go_exit_const; both spellings must be unique and unreserved.
+    go_names: dict[str, str] = {}
+    for e in doc["exit_codes"]:
+        if e["name"] in RESERVED_RUST_EXIT_NAMES:
+            fail(f"exit code {e['code']}: name {e['name']} is reserved")
+        g = go_exit_const(e["name"])
+        if g in RESERVED_GO_EXIT_NAMES or g in go_names:
+            fail(f"exit code {e['code']}: Go name {g} collides ({go_names.get(g, 'reserved')})")
+        go_names[g] = e["name"]
     # Invertibility is a two-sided claim: an invertible mapping is exact and
     # the opposite direction maps the same pair back, also invertible.
     b2f = {m["bsd_code"]: m for m in bsd["bsd_to_fulmen"] if m["disposition"] == "mapped"}
@@ -651,7 +663,7 @@ def validate_exit_codes(doc: dict, signals: dict) -> dict:
             if m["quality"] != "exact":
                 fail(f"{w}: invertible mapping must be exact")
             r = back.get(m[dst_key])
-            if r is None or r[dst_key] != code or r["invertible"] is not True:
+            if r is None or r[src_key] != code or r["invertible"] is not True:
                 fail(f"{w}: invertible but the reverse direction does not map back")
     return doc
 
@@ -885,7 +897,7 @@ def emit_rust_exit_codes(pin: dict, ec: dict) -> str:
         "",
     ]
     for e in ec["exit_codes"]:
-        L.append("/// " + " ".join(e["description"].split()))
+        L.append("/// " + doc_text(e["description"]))
         L.append(f"pub const {ident(e['name'], 'exit_name')}: i32 = {e['code']};")
     L.append("")
     L += [
@@ -1124,6 +1136,20 @@ def emit_go_signals(pin: dict, sig: dict) -> str:
     return "\n".join(L)
 
 
+def doc_text(text: str) -> str:
+    # One line of rustdoc text: whitespace collapsed and HTML metacharacters,
+    # backticks, and backslashes escaped so catalog prose renders as text.
+    return re.sub(r"([<>&`\\])", r"\\\1", " ".join(text.split()))
+
+
+# Names the exit-code modules already declare; an exit-code constant must
+# not collide with them (Rust names as written, Go names after go_exit_const).
+RESERVED_RUST_EXIT_NAMES = frozenset(
+    {"EXIT_CODES", "EXIT_CATEGORIES", "EXIT_CODES_CATALOG_VERSION"}
+)
+RESERVED_GO_EXIT_NAMES = frozenset({"ExitCodesCatalogVersion"})
+
+
 def go_exit_const(name: str) -> str:
     # EXIT_SIGNAL_TERM -> ExitSignalTerm
     return "".join(part.capitalize() for part in name.split("_"))
@@ -1283,7 +1309,8 @@ def main(argv: list[str]) -> int:
     for path, text in outputs.items():
         rel = path.relative_to(ROOT).as_posix()
         if check:
-            if not path.exists() or path.read_text(encoding="utf-8") != text:
+            # Compare bytes: read_text would fold CR/CRLF into LF.
+            if not path.exists() or path.read_bytes() != text.encode("utf-8"):
                 drift.append(rel)
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
