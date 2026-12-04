@@ -24,6 +24,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   glob matching; Windows mapping; exit-code lookup; BSD sysexits mappings in
   both directions; profile comparison; lossy shell `128+N` projection; and
   observed-exit interpretation.
+- Python and TypeScript catalog lookups: `catalog_source` / `catalogSource`,
+  `list_catalog_signals` / `listCatalogSignals`, `resolve_signal` /
+  `resolveSignal`, `resolve_signal_number` / `resolveSignalNumber`,
+  `exit_code_info` / `exitCodeInfo`, `map_bsd_to_fulmen` / `mapBsdToFulmen`,
+  `map_fulmen_to_bsd` / `mapFulmenToBsd`, `compare_profile_code` /
+  `compareProfileCode`, `shell_presentation` / `shellPresentation`,
+  `shell_signal_exit_code` / `shellSignalExitCode`, and
+  `interpret_observed_exit` / `interpretObservedExit`. Lookup failures raise
+  `CatalogError` carrying the contract error code. Both bindings run the 36
+  crucible vectors.
 - `make catalog-pin-check` (part of `make check`) and
   `make catalog-sync CRUCIBLE_REF=<tag>`.
 
