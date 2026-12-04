@@ -238,11 +238,16 @@ Consequences pinned by the vectors:
      default runs.
    - Release removes the registration. No handler is left behind.
 2. For `CTRL_CLOSE_EVENT` the OS ends the process when the routine returns.
-   So after recording a subscribed `term`, the routine waits until the
-   reducer reaches `stopped` or the OS deadline, whichever comes first, and
-   only then returns. This wait is the only window in which shutdown hooks
-   can run. The OS deadline can end the process before any configured
-   grace.
+   So after recording a subscribed `term`, the routine waits and only then
+   returns. The wait has two bounds, and the first one reached ends it:
+   - the reducer reaches `stopped`;
+   - the native runtime's own cap of 10 s (`CLOSE_WAIT`) passes, after which
+     the routine returns `TRUE` and the OS ends the process.
+
+   The OS also ends the process at its own close deadline (about 5 s by
+   default), which can come before either bound. This wait is the only
+   window in which shutdown hooks can run. The OS deadline can end the
+   process before any configured grace.
 
 ### 3.3 Go backend (`os/signal`)
 
