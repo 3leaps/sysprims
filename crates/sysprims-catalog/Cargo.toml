@@ -1,0 +1,21 @@
+[package]
+name = "sysprims-catalog"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+publish = true
+description = "Process reference data (contract: process-catalog/v0): signals, exit codes and directional profile mappings as generated static tables"
+documentation = "https://docs.rs/sysprims-catalog"
+readme = "README.md"
+keywords = ["signals", "exit-codes", "process", "catalog"]
+categories = ["no-std", "os"]
+
+# No dependencies by design: catalog-only consumers compile no OS signal code.
+[dependencies]
+
+[dev-dependencies]
+serde_json.workspace = true

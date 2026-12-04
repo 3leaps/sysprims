@@ -906,6 +906,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "sysprims-catalog"
+version = "0.5.3"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "sysprims-cli"
 version = "0.5.3"
 dependencies = [

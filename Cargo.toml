@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/sysprims-catalog",
     "crates/sysprims-core",
     "crates/sysprims-timeout",
     "crates/sysprims-signal",
@@ -23,6 +24,7 @@ authors = ["3leaps Architecture Council"]
 publish = false
 
 [workspace.dependencies]
+sysprims-catalog = { version = "0.5.3", path = "crates/sysprims-catalog" }
 sysprims-core = { version = "0.5.3", path = "crates/sysprims-core" }
 sysprims-timeout = { version = "0.5.3", path = "crates/sysprims-timeout" }
 sysprims-signal = { version = "0.5.3", path = "crates/sysprims-signal" }
