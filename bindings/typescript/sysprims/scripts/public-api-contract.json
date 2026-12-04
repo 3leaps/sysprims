@@ -1,6 +1,7 @@
 {
-  "matrixSha256": "7775269b2fd338ce070847411abee8efaa5ef63d2ac20abf11acf6e8e154e1fd",
+  "matrixSha256": "7b080340bd71cb6f8261a027ed212873dcf00fedcd1b156a7949686e989cf76b",
   "publicValues": {
+    "CatalogError": "Process catalog lookups",
     "ContainedProcess": "Managed containment lifecycle",
     "MAX_SAFE_PID": "Signal one process",
     "ProcessHandle": "Process-bound signal and exit handle",
@@ -16,27 +17,38 @@
     "SysprimsError": "Error values",
     "SysprimsErrorCode": "Error values",
     "ancestors": "Ancestor traversal",
+    "catalogSource": "Process catalog lookups",
+    "compareProfileCode": "Process catalog lookups",
     "descendants": "Descendant traversal",
+    "exitCodeInfo": "Process catalog lookups",
     "forceKill": "Forced direct termination",
     "forceKillGroup": "Signal one process group",
     "forceKillMany": "JavaScript batch signal conveniences",
     "guardStep": "Stateless guard evaluation",
+    "interpretObservedExit": "Process catalog lookups",
     "killByName": "Signal catalog and name-based dispatch",
     "killDescendants": "Descendant remediation",
     "killGroupByName": "Signal catalog and name-based dispatch",
     "killMany": "JavaScript batch signal conveniences",
+    "listCatalogSignals": "Process catalog lookups",
     "listFds": "File descriptor listing",
     "listeningPorts": "Listening ports",
+    "mapBsdToFulmen": "Process catalog lookups",
+    "mapFulmenToBsd": "Process catalog lookups",
     "matchSignalNames": "Signal catalog and name-based dispatch",
     "openProcessHandle": "Process-bound signal and exit handle",
     "openProcessHandleVerified": "Process-bound signal and exit handle",
     "procGet": "Process lookup",
     "processList": "Process snapshot",
+    "resolveSignal": "Process catalog lookups",
     "resolveSignalName": "Signal catalog and name-based dispatch",
+    "resolveSignalNumber": "Process catalog lookups",
     "runNohup": "Nohup spawn",
     "runSetsid": "New session spawn",
     "selfPGID": "Current process group",
     "selfSID": "Current session",
+    "shellPresentation": "Process catalog lookups",
+    "shellSignalExitCode": "Process catalog lookups",
     "signalSend": "Signal one process",
     "signalSendGroup": "Signal one process group",
     "spawnContained": "Managed contained spawn",
@@ -54,6 +66,22 @@
     "AncestorsResult": "Ancestor traversal",
     "BatchKillFailure": "JavaScript batch signal conveniences",
     "BatchKillResult": "JavaScript batch signal conveniences",
+    "CatalogDoubleTapDefaults": "Process catalog lookups",
+    "CatalogError": "Process catalog lookups",
+    "CatalogErrorCode": "Process catalog lookups",
+    "CatalogExitCode": "Process catalog lookups",
+    "CatalogExitInterpretation": "Process catalog lookups",
+    "CatalogExitProfile": "Process catalog lookups",
+    "CatalogMappedCode": "Process catalog lookups",
+    "CatalogObservedKind": "Process catalog lookups",
+    "CatalogPlatform": "Process catalog lookups",
+    "CatalogProfileComparison": "Process catalog lookups",
+    "CatalogShellCodes": "Process catalog lookups",
+    "CatalogShellPresentation": "Process catalog lookups",
+    "CatalogSignal": "Process catalog lookups",
+    "CatalogSignalNumbers": "Process catalog lookups",
+    "CatalogSource": "Process catalog lookups",
+    "CatalogWindowsMapping": "Process catalog lookups",
     "ContainedProcess": "Managed containment lifecycle",
     "ContainedProcessWaitOptions": "Managed containment lifecycle",
     "ContainmentCompletion": "Managed containment lifecycle",
@@ -106,6 +134,78 @@
     "sysprimsAbiVersion": {
       "disposition": "internal-only",
       "public": []
+    },
+    "sysprimsCatalogCompareProfileCode": {
+      "disposition": "exposed",
+      "public": [
+        "compareProfileCode"
+      ]
+    },
+    "sysprimsCatalogExitCode": {
+      "disposition": "exposed",
+      "public": [
+        "exitCodeInfo"
+      ]
+    },
+    "sysprimsCatalogExitCodeByName": {
+      "disposition": "exposed",
+      "public": [
+        "exitCodeInfo"
+      ]
+    },
+    "sysprimsCatalogInterpretObservedExit": {
+      "disposition": "exposed",
+      "public": [
+        "interpretObservedExit"
+      ]
+    },
+    "sysprimsCatalogMapBsdToFulmen": {
+      "disposition": "exposed",
+      "public": [
+        "mapBsdToFulmen"
+      ]
+    },
+    "sysprimsCatalogMapFulmenToBsd": {
+      "disposition": "exposed",
+      "public": [
+        "mapFulmenToBsd"
+      ]
+    },
+    "sysprimsCatalogResolveSignal": {
+      "disposition": "exposed",
+      "public": [
+        "resolveSignal"
+      ]
+    },
+    "sysprimsCatalogResolveSignalNumber": {
+      "disposition": "exposed",
+      "public": [
+        "resolveSignalNumber"
+      ]
+    },
+    "sysprimsCatalogShellPresentation": {
+      "disposition": "exposed",
+      "public": [
+        "shellPresentation"
+      ]
+    },
+    "sysprimsCatalogShellSignalExitCode": {
+      "disposition": "exposed",
+      "public": [
+        "shellSignalExitCode"
+      ]
+    },
+    "sysprimsCatalogSignals": {
+      "disposition": "exposed",
+      "public": [
+        "listCatalogSignals"
+      ]
+    },
+    "sysprimsCatalogSource": {
+      "disposition": "exposed",
+      "public": [
+        "catalogSource"
+      ]
     },
     "sysprimsContainmentClose": {
       "disposition": "exposed",

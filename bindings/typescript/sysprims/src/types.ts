@@ -444,3 +444,127 @@ export interface ContainmentSnapshot {
 	completion?: ContainmentCompletion;
 	warnings: string[];
 }
+
+// Process catalog (pinned crucible process-catalog/v0). Record keys keep the
+// contract's snake_case spellings.
+
+/**
+ * Contract error codes raised by process-catalog lookups, plus the
+ * binding-local argument codes `unknown_profile` and `unknown_observed_kind`.
+ */
+export type CatalogErrorCode =
+	| "unknown_signal"
+	| "unknown_signal_number"
+	| "unsupported_platform_numbering"
+	| "unknown_platform"
+	| "unknown_exit_code"
+	| "unknown_profile"
+	| "unknown_observed_kind";
+
+/** A catalog platform spelling. Windows has no POSIX signal numbers. */
+export type CatalogPlatform = "linux" | "darwin" | "freebsd" | "windows";
+
+/** Provenance of the generated catalog tables. */
+export interface CatalogSource {
+	repository: string;
+	ref: string;
+	commit: string;
+	contract: string;
+	contract_version: string;
+	manifest_digest: string;
+}
+
+/** Native signal number per Unix platform; `null` where unsupported. */
+export interface CatalogSignalNumbers {
+	linux: number | null;
+	darwin: number | null;
+	freebsd: number | null;
+}
+
+/** `128 + N` shell presentation code per Unix platform. */
+export interface CatalogShellCodes {
+	linux: number;
+	darwin: number;
+	freebsd: number;
+}
+
+/**
+ * Windows mapping for a signal under a named convention. Never native support:
+ * Windows has no POSIX signals.
+ */
+export type CatalogWindowsMapping =
+	| {
+			kind: "console_event";
+			convention: string;
+			event: string;
+			event_code: number;
+	  }
+	| { kind: "terminate_process"; api: string };
+
+/** Overridable double-tap defaults. */
+export interface CatalogDoubleTapDefaults {
+	window_seconds: number;
+	exit_code: number;
+	overridable: boolean;
+}
+
+/** A full catalog signal record. */
+export interface CatalogSignal {
+	id: string;
+	name: string;
+	aliases: string[];
+	description: string;
+	sendable: boolean;
+	catchable: boolean;
+	numbers: CatalogSignalNumbers;
+	windows_support: "mapped" | "unsupported";
+	windows_mapping: CatalogWindowsMapping | null;
+	shell_presentation_exit_codes: CatalogShellCodes;
+	double_tap_defaults: CatalogDoubleTapDefaults | null;
+}
+
+/** A Fulmen exit-code profile row. */
+export interface CatalogExitCode {
+	code: number;
+	name: string;
+	category: string;
+	aliases: string[];
+	description: string;
+	signal_id: string | null;
+}
+
+/** The target of a directional exit-code profile mapping. */
+export interface CatalogMappedCode {
+	code: number;
+	name: string;
+	quality: "exact" | "partial";
+	invertible: boolean;
+}
+
+/** An application exit-code profile. */
+export type CatalogExitProfile = "fulmen" | "bsd-sysexits";
+
+/** One numeric code compared across two profiles. */
+export interface CatalogProfileComparison {
+	equivalent: boolean;
+	left_name: string | null;
+	right_name: string | null;
+}
+
+/** How a process ended, as observed. */
+export type CatalogObservedKind = "exited" | "signaled";
+
+/** What an observed termination does and does not establish (signal ids). */
+export interface CatalogExitInterpretation {
+	proves_signal_termination: boolean;
+	candidate_shell_presentation_signal: string | null;
+	terminating_signal: string | null;
+}
+
+/** The `128 + N` shell presentation convention (a lossy projection). */
+export interface CatalogShellPresentation {
+	offset: number;
+	lossy: boolean;
+	semantics: string;
+	description: string;
+}

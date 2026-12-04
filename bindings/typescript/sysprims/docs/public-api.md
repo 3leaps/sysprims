@@ -4,10 +4,11 @@
 
 This document is generated from emitted package declarations and the reviewed native surface contract. See [Capability Intent Matrix](capability-intent-matrix.md) for policy and lifecycle rationale.
 
-Summary: 47 public values, 51 public types, and 36 N-API callables.
+Summary: 59 public values, 67 public types, and 48 N-API callables.
 
 ## Public Values
 
+- `CatalogError`: `class` (Process catalog lookups)
 - `ContainedProcess`: `class` (Managed containment lifecycle)
 - `MAX_SAFE_PID`: `2147483647` (Signal one process)
 - `ProcessHandle`: `class` (Process-bound signal and exit handle)
@@ -23,27 +24,38 @@ Summary: 47 public values, 51 public types, and 36 N-API callables.
 - `SysprimsError`: `class` (Error values)
 - `SysprimsErrorCode`: `{ readonly Ok: 0; readonly InvalidArgument: 1; readonly SpawnFailed: 2; readonly Timeout: 3; readonly PermissionDenied: 4; readonly NotFound: 5; readonly NotSupported: 6; readonly GroupCreationFailed: 7; readonly System: 8; readonly Internal: 99; }` (Error values)
 - `ancestors`: `(pid: number, options?: AncestorsOptions \| undefined): AncestorsResult` (Ancestor traversal)
+- `catalogSource`: `(): CatalogSource` (Process catalog lookups)
+- `compareProfileCode`: `(code: number, leftProfile: CatalogExitProfile, rightProfile: CatalogExitProfile): CatalogProfileComparison` (Process catalog lookups)
 - `descendants`: `(pid: number, options?: DescendantsOptions \| undefined): DescendantsResult` (Descendant traversal)
+- `exitCodeInfo`: `(codeOrName: string \| number): CatalogExitCode` (Process catalog lookups)
 - `forceKill`: `(pid: number): void` (Forced direct termination)
 - `forceKillGroup`: `(pgid: number): void` (Signal one process group)
 - `forceKillMany`: `(pids: number[]): BatchKillResult` (JavaScript batch signal conveniences)
 - `guardStep`: `(config: GuardConfig): GuardEvent` (Stateless guard evaluation)
+- `interpretObservedExit`: `(kind: CatalogObservedKind, value: number, platform: CatalogPlatform): CatalogExitInterpretation` (Process catalog lookups)
 - `killByName`: `(pid: number, signalName: string): void` (Signal catalog and name-based dispatch)
 - `killDescendants`: `(pid: number, signal?: number \| undefined, options?: KillDescendantsOptions \| undefined): KillDescendantsResult` (Descendant remediation)
 - `killGroupByName`: `(pgid: number, signalName: string): void` (Signal catalog and name-based dispatch)
 - `killMany`: `(pids: number[], signal: number): BatchKillResult` (JavaScript batch signal conveniences)
+- `listCatalogSignals`: `(): CatalogSignal[]` (Process catalog lookups)
 - `listFds`: `(pid: number, filter?: FdFilter \| undefined): FdSnapshot` (File descriptor listing)
 - `listeningPorts`: `(filter?: PortFilter \| undefined): PortBindingsSnapshot` (Listening ports)
+- `mapBsdToFulmen`: `(code: number): CatalogMappedCode \| null` (Process catalog lookups)
+- `mapFulmenToBsd`: `(code: number): CatalogMappedCode \| null` (Process catalog lookups)
 - `matchSignalNames`: `(pattern: string): string[]` (Signal catalog and name-based dispatch)
 - `openProcessHandle`: `(pid: number, options?: OpenProcessHandleOptions \| undefined): ProcessHandle` (Process-bound signal and exit handle)
 - `openProcessHandleVerified`: `(pid: number, expectedStartIdentity: string): ProcessHandle` (Process-bound signal and exit handle)
 - `procGet`: `(pid: number, options?: ProcessOptions \| undefined): ProcessInfo` (Process lookup)
 - `processList`: `(filter?: ProcessFilter \| undefined, options?: ProcessOptions \| undefined): ProcessSnapshot` (Process snapshot)
+- `resolveSignal`: `(query: string): CatalogSignal` (Process catalog lookups)
 - `resolveSignalName`: `(signalName: string): number` (Signal catalog and name-based dispatch)
+- `resolveSignalNumber`: `(platform: CatalogPlatform, number: number): CatalogSignal` (Process catalog lookups)
 - `runNohup`: `(config: RunNohupConfig): SessionSpawnResult` (Nohup spawn)
 - `runSetsid`: `(config: RunSetsidConfig): SessionSpawnResult` (New session spawn)
 - `selfPGID`: `(): number` (Current process group)
 - `selfSID`: `(): number` (Current session)
+- `shellPresentation`: `(): CatalogShellPresentation` (Process catalog lookups)
+- `shellSignalExitCode`: `(signalId: string, platform: CatalogPlatform): number` (Process catalog lookups)
 - `signalSend`: `(pid: number, signal: number): void` (Signal one process)
 - `signalSendGroup`: `(pgid: number, signal: number): void` (Signal one process group)
 - `spawnContained`: `(argv: string[], options?: SpawnContainedOptions \| undefined): Promise<ContainedProcess>` (Managed contained spawn)
@@ -62,6 +74,22 @@ Summary: 47 public values, 51 public types, and 36 N-API callables.
 - `AncestorsResult`: export interface AncestorsResult { schema_id: string; timestamp: string; platform: string; pid: number; chain: ProcessInfo[]; warnings: string[]; } (Ancestor traversal)
 - `BatchKillFailure`: export interface BatchKillFailure { pid: number; error: string; } (JavaScript batch signal conveniences)
 - `BatchKillResult`: export interface BatchKillResult { succeeded: number[]; failed: BatchKillFailure[]; } (JavaScript batch signal conveniences)
+- `CatalogDoubleTapDefaults`: export interface CatalogDoubleTapDefaults { window_seconds: number; exit_code: number; overridable: boolean; } (Process catalog lookups)
+- `CatalogError`: export declare class CatalogError extends Error { readonly code: CatalogErrorCode; readonly detail: string; constructor(code: CatalogErrorCode, detail: string); } (Process catalog lookups)
+- `CatalogErrorCode`: export type CatalogErrorCode = "unknown_signal" | "unknown_signal_number" | "unsupported_platform_numbering" | "unknown_platform" | "unknown_exit_code" | "unknown_profile" | "unknown_observed_kind"; (Process catalog lookups)
+- `CatalogExitCode`: export interface CatalogExitCode { code: number; name: string; category: string; aliases: string[]; description: string; signal_id: string | null; } (Process catalog lookups)
+- `CatalogExitInterpretation`: export interface CatalogExitInterpretation { proves_signal_termination: boolean; candidate_shell_presentation_signal: string | null; terminating_signal: string | null; } (Process catalog lookups)
+- `CatalogExitProfile`: export type CatalogExitProfile = "fulmen" | "bsd-sysexits"; (Process catalog lookups)
+- `CatalogMappedCode`: export interface CatalogMappedCode { code: number; name: string; quality: "exact" | "partial"; invertible: boolean; } (Process catalog lookups)
+- `CatalogObservedKind`: export type CatalogObservedKind = "exited" | "signaled"; (Process catalog lookups)
+- `CatalogPlatform`: export type CatalogPlatform = "linux" | "darwin" | "freebsd" | "windows"; (Process catalog lookups)
+- `CatalogProfileComparison`: export interface CatalogProfileComparison { equivalent: boolean; left_name: string | null; right_name: string | null; } (Process catalog lookups)
+- `CatalogShellCodes`: export interface CatalogShellCodes { linux: number; darwin: number; freebsd: number; } (Process catalog lookups)
+- `CatalogShellPresentation`: export interface CatalogShellPresentation { offset: number; lossy: boolean; semantics: string; description: string; } (Process catalog lookups)
+- `CatalogSignal`: export interface CatalogSignal { id: string; name: string; aliases: string[]; description: string; sendable: boolean; catchable: boolean; numbers: CatalogSignalNumbers; windows_support: "mapped" | "unsupported"; windows_mapping: CatalogWindowsMapping | null; shell_presentation_exit_codes: CatalogShellCodes; double_tap_defaults: CatalogDoubleTapDefaults | null; } (Process catalog lookups)
+- `CatalogSignalNumbers`: export interface CatalogSignalNumbers { linux: number | null; darwin: number | null; freebsd: number | null; } (Process catalog lookups)
+- `CatalogSource`: export interface CatalogSource { repository: string; ref: string; commit: string; contract: string; contract_version: string; manifest_digest: string; } (Process catalog lookups)
+- `CatalogWindowsMapping`: export type CatalogWindowsMapping = { kind: "console_event"; convention: string; event: string; event_code: number; } | { kind: "terminate_process"; api: string; }; (Process catalog lookups)
 - `ContainedProcess`: export declare class ContainedProcess { #private; private constructor(); identity(): Promise<ContainmentSnapshot>; poll(): Promise<ContainmentSnapshot>; wait(options?: ContainedProcessWaitOptions): Promise<ContainmentSnapshot>; terminate(): Promise<ContainmentSnapshot>; close(): Promise<void>; [Symbol.asyncDispose](): Promise<void>; } (Managed containment lifecycle)
 - `ContainedProcessWaitOptions`: export interface ContainedProcessWaitOptions { timeoutMs?: number; signal?: AbortSignal; } (Managed containment lifecycle)
 - `ContainmentCompletion`: export interface ContainmentCompletion { status: "empty" | "survivors" | "unknown"; observation: string; observed_count?: number; survivor_pids?: number[]; } (Managed containment lifecycle)
@@ -113,6 +141,18 @@ Summary: 47 public values, 51 public types, and 36 N-API callables.
 ## N-API Runtime Callables
 
 - `sysprimsAbiVersion`: internal-only; public mapping: none
+- `sysprimsCatalogCompareProfileCode`: exposed; public mapping: `compareProfileCode`
+- `sysprimsCatalogExitCode`: exposed; public mapping: `exitCodeInfo`
+- `sysprimsCatalogExitCodeByName`: exposed; public mapping: `exitCodeInfo`
+- `sysprimsCatalogInterpretObservedExit`: exposed; public mapping: `interpretObservedExit`
+- `sysprimsCatalogMapBsdToFulmen`: exposed; public mapping: `mapBsdToFulmen`
+- `sysprimsCatalogMapFulmenToBsd`: exposed; public mapping: `mapFulmenToBsd`
+- `sysprimsCatalogResolveSignal`: exposed; public mapping: `resolveSignal`
+- `sysprimsCatalogResolveSignalNumber`: exposed; public mapping: `resolveSignalNumber`
+- `sysprimsCatalogShellPresentation`: exposed; public mapping: `shellPresentation`
+- `sysprimsCatalogShellSignalExitCode`: exposed; public mapping: `shellSignalExitCode`
+- `sysprimsCatalogSignals`: exposed; public mapping: `listCatalogSignals`
+- `sysprimsCatalogSource`: exposed; public mapping: `catalogSource`
 - `sysprimsContainmentClose`: exposed; public mapping: `ContainedProcess`
 - `sysprimsContainmentIdentity`: exposed; public mapping: `ContainedProcess`
 - `sysprimsContainmentPoll`: exposed; public mapping: `ContainedProcess`
