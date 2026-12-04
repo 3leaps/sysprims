@@ -76,7 +76,7 @@ impl GuardSignals {
         let flag = Arc::clone(&stop_flag);
         let mgr = manager.clone();
         let _term_reg = manager
-            .handle(crate::signals::SIGTERM, move || {
+            .handle(rsfulmen::foundry::signals::SIGTERM, move || {
                 flag.store(true, Ordering::SeqCst);
                 mgr.stop();
                 Ok(())
@@ -87,7 +87,7 @@ impl GuardSignals {
         let flag = Arc::clone(&stop_flag);
         let mgr = manager.clone();
         let _int_reg = manager
-            .handle(crate::signals::SIGINT, move || {
+            .handle(rsfulmen::foundry::signals::SIGINT, move || {
                 flag.store(true, Ordering::SeqCst);
                 mgr.stop();
                 Ok(())
@@ -170,7 +170,7 @@ impl Drop for GuardSignals {
         //
         // In all cases, our registered SIGTERM handler fires, which sets
         // our stop_flag and calls manager.stop(), cleanly exiting listen().
-        let _ = self.injector.inject(crate::signals::SIGTERM);
+        let _ = self.injector.inject(rsfulmen::foundry::signals::SIGTERM);
         if let Some(handle) = self.listener_thread.take() {
             let _ = handle.join();
         }
@@ -212,7 +212,7 @@ mod tests {
         let inj = test_injector(&gs);
 
         // Inject SIGTERM
-        inj.inject(crate::signals::SIGTERM)
+        inj.inject(rsfulmen::foundry::signals::SIGTERM)
             .expect("inject should succeed");
 
         #[cfg(windows)]

@@ -21,7 +21,7 @@ cross-user-tests = []
 
 [dependencies]
 sysprims-core.workspace = true
-rsfulmen = { workspace = true }
+sysprims-catalog.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }

@@ -935,6 +935,7 @@ name = "sysprims-core"
 version = "0.5.3"
 dependencies = [
  "rsfulmen",
+ "sysprims-catalog",
  "thiserror 2.0.21",
  "time",
 ]
@@ -998,8 +999,8 @@ dependencies = [
  "canonprims-core",
  "canonprims-json",
  "libc",
- "rsfulmen",
  "serde_json",
+ "sysprims-catalog",
  "sysprims-core",
  "windows-sys",
 ]

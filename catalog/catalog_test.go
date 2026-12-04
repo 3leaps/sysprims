@@ -11,11 +11,18 @@ import (
 	"testing"
 )
 
-const exportDir = "../testdata/conformance/catalog/process-catalog-v0"
+// exportDir is the vendored process-catalog/v0 export. PROCESS_CATALOG_EXPORT_DIR
+// overrides it for out-of-tree module runs.
+func exportDir() string {
+	if dir := os.Getenv("PROCESS_CATALOG_EXPORT_DIR"); dir != "" {
+		return dir
+	}
+	return "../testdata/conformance/catalog/process-catalog-v0"
+}
 
 func loadJSON(t *testing.T, rel string) any {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join(exportDir, rel))
+	b, err := os.ReadFile(filepath.Join(exportDir(), rel))
 	if err != nil {
 		t.Fatalf("read %s: %v", rel, err)
 	}

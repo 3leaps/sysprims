@@ -1292,20 +1292,22 @@ fn run_kill_list(signal_name: Option<String>) -> Result<i32, SysprimsError> {
     Ok(0)
 }
 
-/// Print all signals in table format (similar to `kill -l`).
+/// Print all signals in table format, ordered by signal number (like `kill -l`).
 fn print_signal_table() {
     use sysprims_signal::list_signals;
 
-    let signals = list_signals();
+    let mut rows: Vec<(i32, &str)> = list_signals()
+        .iter()
+        .filter_map(|s| sysprims_signal::get_signal_number(s.name).map(|n| (n, s.name)))
+        .collect();
+    rows.sort_unstable();
     let mut col = 0;
 
-    for signal in signals {
-        if let Some(num) = sysprims_signal::get_signal_number(&signal.name) {
-            print!("{:>2}) {:<10}", num, signal.name);
-            col += 1;
-            if col % 4 == 0 {
-                println!();
-            }
+    for (num, name) in rows {
+        print!("{:>2}) {:<10}", num, name);
+        col += 1;
+        if col % 4 == 0 {
+            println!();
         }
     }
 
@@ -1319,17 +1321,25 @@ fn print_signal_table() {
 // Timeout command
 // ============================================================================
 
-/// Exit codes per GNU timeout convention:
-/// - 124: Command timed out
-/// - 125: Timeout command itself failed
-/// - 126: Command found but cannot be invoked
-/// - 127: Command not found
+/// Exit codes per GNU timeout convention, from the process catalog's shell
+/// timeout rows:
+/// - 124: Command timed out (`EXIT_TIMEOUT`)
+/// - 125: Timeout command itself failed (`EXIT_TIMEOUT_INTERNAL`)
+/// - 126: Command found but cannot be invoked (`EXIT_CANNOT_EXECUTE`)
+/// - 127: Command not found (`EXIT_NOT_FOUND`)
 /// - 137: Command killed by SIGKILL (128 + 9)
 mod exit_codes {
-    pub const TIMEOUT: i32 = 124;
-    pub const INTERNAL_ERROR: i32 = 125;
-    pub const CANNOT_INVOKE: i32 = 126;
-    pub const NOT_FOUND: i32 = 127;
+    use sysprims_core::exit_codes as catalog;
+
+    pub const TIMEOUT: i32 = catalog::EXIT_TIMEOUT;
+    pub const INTERNAL_ERROR: i32 = catalog::EXIT_TIMEOUT_INTERNAL;
+    pub const CANNOT_INVOKE: i32 = catalog::EXIT_CANNOT_EXECUTE;
+    pub const NOT_FOUND: i32 = catalog::EXIT_NOT_FOUND;
+
+    // The CLI's documented statuses are pinned; a catalog change must not
+    // move them silently.
+    const _: () = assert!(TIMEOUT == 124 && INTERNAL_ERROR == 125);
+    const _: () = assert!(CANNOT_INVOKE == 126 && NOT_FOUND == 127);
 }
 
 fn run_timeout(args: TimeoutArgs) -> Result<i32, SysprimsError> {

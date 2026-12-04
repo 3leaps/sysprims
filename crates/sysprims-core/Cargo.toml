@@ -13,6 +13,9 @@ documentation = "https://docs.rs/sysprims-core"
 readme = "README.md"
 
 [dependencies]
+sysprims-catalog.workspace = true
+# Only guard_signals still uses rsfulmen (SignalManager); it moves to
+# sysprims-signal and rsfulmen is dropped before v0.6.0.
 rsfulmen = { workspace = true }
 thiserror = { workspace = true }
 time = { workspace = true }

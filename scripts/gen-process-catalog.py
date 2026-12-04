@@ -41,6 +41,24 @@ GO_DIR = ROOT / "catalog"
 
 UNIX_PLATFORMS = ("linux", "darwin", "freebsd")
 
+# Independent pins, checked against the export (not derived from it).
+# Win32 console control event codes (wincon.h).
+WIN32_CONSOLE_EVENTS = {
+    "CTRL_C_EVENT": 0,
+    "CTRL_BREAK_EVENT": 1,
+    "CTRL_CLOSE_EVENT": 2,
+    "CTRL_LOGOFF_EVENT": 5,
+    "CTRL_SHUTDOWN_EVENT": 6,
+}
+# The fulmen-v1 console-event convention: signal id -> event name.
+FULMEN_V1_CONSOLE_EVENTS = {
+    "int": "CTRL_C_EVENT",
+    "quit": "CTRL_BREAK_EVENT",
+    "term": "CTRL_CLOSE_EVENT",
+}
+# Reviewed exit codes allowed outside their category range: (code, name, category).
+REVIEWED_RANGE_EXCEPTIONS = frozenset({(64, "EXIT_USAGE", "usage")})
+
 
 class CatalogError(Exception):
     pass
@@ -143,6 +161,8 @@ def validate_signals(doc: dict) -> dict:
         if name in event_codes:
             fail(f"{w}: duplicate event {name}")
         event_codes[name] = need_int(ev["code"], 0, 255, w + ".code")
+        if WIN32_CONSOLE_EVENTS.get(name) != event_codes[name]:
+            fail(f"{w}: {name}={event_codes[name]} is not the Win32 console event code")
     need_sorted(events, lambda e: e["code"], "windows_console_events")
 
     sigs = doc["signals"]
@@ -207,6 +227,10 @@ def validate_signals(doc: dict) -> dict:
         if wm is None:
             if s["platform_support"]["windows"] != "unsupported":
                 fail(f"{w}: windows mapped without windows_mapping")
+            if sid in FULMEN_V1_CONSOLE_EVENTS:
+                fail(
+                    f"{w}: fulmen-v1 maps {sid} to {FULMEN_V1_CONSOLE_EVENTS[sid]} but export has none"
+                )
         else:
             if s["platform_support"]["windows"] != "mapped":
                 fail(f"{w}: windows_mapping present but support is not mapped")
@@ -223,6 +247,8 @@ def validate_signals(doc: dict) -> dict:
                     fail(
                         f"{w}: event {wm['event']}={wm['event_code']} not in windows_console_events"
                     )
+                if FULMEN_V1_CONSOLE_EVENTS.get(sid) != wm["event"]:
+                    fail(f"{w}: fulmen-v1 does not pair {sid} with {wm['event']}")
                 if not s["capabilities"]["catchable"]:
                     fail(f"{w}: console_event mapping on a non-catchable signal")
             elif kind == "terminate_process":
@@ -312,6 +338,8 @@ def validate_exit_codes(doc: dict, signals: dict) -> dict:
             need_bool(e["range_exception"], w + ".range_exception")
             if in_range:
                 fail(f"{w}: range_exception on an in-range code")
+            if (code, e["name"], e["category"]) not in REVIEWED_RANGE_EXCEPTIONS:
+                fail(f"{w}: range_exception is not a reviewed exception")
         elif not in_range:
             fail(f"{w}: outside category {e['category']} range without range_exception")
         if e["aliases"] != sorted(e["aliases"]):
@@ -360,8 +388,18 @@ def validate_exit_codes(doc: dict, signals: dict) -> dict:
         for p in UNIX_PLATFORMS:
             if pr[f"{p}_code"] != sig["shell_presentation_exit_codes"][p]:
                 fail(f"{w}: {p}_code disagrees with signals.data.json")
-        if pr["exit_code_name"] not in names:
-            fail(f"{w}: unknown exit_code_name {pr['exit_code_name']}")
+        target = by_code.get(names.get(pr["exit_code_name"], -1))
+        if target is None or target["name"] != pr["exit_code_name"]:
+            fail(
+                f"{w}: exit_code_name {pr['exit_code_name']} is not a canonical exit code name"
+            )
+        if (
+            target.get("signal_id") != pr["signal_id"]
+            or target["code"] != pr["linux_code"]
+        ):
+            fail(
+                f"{w}: exit_code_name {pr['exit_code_name']} does not project {pr['signal_id']}"
+            )
         projected.add(pr["signal_id"])
     if projected != set(sig_by_id):
         fail(
@@ -455,6 +493,21 @@ def validate_exit_codes(doc: dict, signals: dict) -> dict:
         ):
             fail(f"{w}: names do not match both profiles at this code")
         need_bool(nc["equivalent"], w)
+        if nc["equivalent"]:
+            # Equivalence is expressed by an exact, invertible mapping at the
+            # same code, never by a coincidence row.
+            m = next(
+                (x for x in bsd["fulmen_to_bsd"] if x["fulmen_code"] == nc["code"]),
+                None,
+            )
+            if not (
+                m
+                and m["disposition"] == "mapped"
+                and m["bsd_code"] == nc["code"]
+                and m["quality"] == "exact"
+                and m["invertible"]
+            ):
+                fail(f"{w}: equivalent=true without an exact invertible mapping")
     need_sorted(
         bsd["numeric_coincidences"], lambda n: n["code"], "numeric_coincidences"
     )

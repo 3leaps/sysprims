@@ -102,86 +102,119 @@ mod unix;
 #[cfg(windows)]
 mod windows;
 
-// Re-export rsfulmen signal constants and helpers for convenience.
-//
-// This crate is explicitly about signals, so re-exporting these at the crate
-// root is intentional and ergonomic.
-pub use rsfulmen::foundry::signals::*;
+// ---------------------------------------------------------------------------
+// Process catalog (signals)
+// ---------------------------------------------------------------------------
 
-/// User-defined signal 1 (`30` on macOS, `10` on Linux and other platforms).
+/// The workspace process catalog: signals, exit codes and profile mappings,
+/// generated from the pinned crucible `process-catalog/v0` export.
+pub use sysprims_catalog as catalog;
+/// A catalog signal record (returned by [`list_signals`]).
+pub use sysprims_catalog::Signal;
+
+// Native numbers for the compile target. Darwin and FreeBSD use their own
+// tables; every other target (including Windows, where these numbers select
+// the console-event / TerminateProcess mapping) uses the Linux table.
 #[cfg(target_os = "macos")]
-pub const SIGUSR1: i32 = 30;
-/// User-defined signal 1 (`30` on macOS, `10` on Linux and other platforms).
-#[cfg(not(target_os = "macos"))]
-pub const SIGUSR1: i32 = 10;
+use sysprims_catalog::darwin as native;
+#[cfg(target_os = "freebsd")]
+use sysprims_catalog::freebsd as native;
+#[cfg(not(any(target_os = "macos", target_os = "freebsd")))]
+use sysprims_catalog::linux as native;
 
-/// User-defined signal 2 (`31` on macOS, `12` on Linux and other platforms).
-#[cfg(target_os = "macos")]
-pub const SIGUSR2: i32 = 31;
-/// User-defined signal 2 (`31` on macOS, `12` on Linux and other platforms).
-#[cfg(not(target_os = "macos"))]
-pub const SIGUSR2: i32 = 12;
+/// Hangup.
+pub const SIGHUP: i32 = native::SIGHUP;
+/// Interrupt (Ctrl+C).
+pub const SIGINT: i32 = native::SIGINT;
+/// Quit.
+pub const SIGQUIT: i32 = native::SIGQUIT;
+/// Kill (cannot be caught).
+pub const SIGKILL: i32 = native::SIGKILL;
+/// User-defined signal 1 (`30` on macOS and FreeBSD, `10` on Linux).
+pub const SIGUSR1: i32 = native::SIGUSR1;
+/// User-defined signal 2 (`31` on macOS and FreeBSD, `12` on Linux).
+pub const SIGUSR2: i32 = native::SIGUSR2;
+/// Broken pipe.
+pub const SIGPIPE: i32 = native::SIGPIPE;
+/// Alarm clock.
+pub const SIGALRM: i32 = native::SIGALRM;
+/// Termination request.
+pub const SIGTERM: i32 = native::SIGTERM;
 
-fn resolve_signal_number(signal_name: &str) -> Option<i32> {
-    let trimmed = signal_name.trim();
-    if trimmed.is_empty() {
-        return None;
+/// The platform whose numbers [`get_signal_number`] and the `SIG*` constants
+/// use for this compile target.
+const fn target_platform() -> sysprims_catalog::Platform {
+    if cfg!(target_os = "macos") {
+        sysprims_catalog::Platform::Darwin
+    } else if cfg!(target_os = "freebsd") {
+        sysprims_catalog::Platform::FreeBsd
+    } else {
+        sysprims_catalog::Platform::Linux
     }
-
-    if let Some(num) = get_signal_number(trimmed) {
-        return Some(num);
-    }
-
-    let upper = trimmed.to_ascii_uppercase();
-    if let Some(num) = get_signal_number(&upper) {
-        return Some(num);
-    }
-
-    if !upper.starts_with("SIG") {
-        let with_sig = format!("SIG{upper}");
-        if let Some(num) = get_signal_number(&with_sig) {
-            return Some(num);
-        }
-    }
-
-    let lower = trimmed.to_ascii_lowercase();
-    lookup_signal_by_id(&lower).and_then(|signal| get_signal_number(&signal.name))
 }
 
-fn glob_match(pattern: &str, text: &str) -> bool {
-    let pattern = pattern.as_bytes();
-    let text = text.as_bytes();
-    let mut p_idx = 0;
-    let mut t_idx = 0;
-    let mut star_idx: Option<usize> = None;
-    let mut match_idx = 0;
+fn target_number(signal: &Signal) -> Option<i32> {
+    signal.number(target_platform())
+}
 
-    while t_idx < text.len() {
-        if p_idx < pattern.len() && (pattern[p_idx] == b'?' || pattern[p_idx] == text[t_idx]) {
-            p_idx += 1;
-            t_idx += 1;
-            continue;
-        }
-        if p_idx < pattern.len() && pattern[p_idx] == b'*' {
-            star_idx = Some(p_idx);
-            match_idx = t_idx;
-            p_idx += 1;
-            continue;
-        }
-        if let Some(star) = star_idx {
-            p_idx = star + 1;
-            match_idx += 1;
-            t_idx = match_idx;
-            continue;
-        }
-        return false;
-    }
+/// All catalog signals, sorted by id ascending (contract order).
+pub fn list_signals() -> &'static [Signal] {
+    sysprims_catalog::signals()
+}
 
-    while p_idx < pattern.len() && pattern[p_idx] == b'*' {
-        p_idx += 1;
-    }
+/// The catalog signal with this exact canonical name (`SIGTERM`).
+pub fn lookup_signal(name: &str) -> Option<&'static Signal> {
+    sysprims_catalog::signal_by_name(name)
+}
 
-    p_idx == pattern.len()
+/// The catalog signal with this exact short id (`term`).
+pub fn lookup_signal_by_id(id: &str) -> Option<&'static Signal> {
+    sysprims_catalog::signal_by_id(id)
+}
+
+/// The number of the signal with this exact canonical name (`SIGTERM`) for
+/// the compile target (see the `SIG*` constants).
+pub fn get_signal_number(name: &str) -> Option<i32> {
+    lookup_signal(name).and_then(target_number)
+}
+
+fn resolve_signal_number(signal_name: &str) -> Option<i32> {
+    sysprims_catalog::resolve_signal_name(signal_name)
+        .ok()
+        .and_then(target_number)
+}
+
+/// Resolve a signal number by name (`SIGTERM`, `TERM`, `sigterm`, or short ID `term`).
+///
+/// Surrounding ASCII whitespace is ignored and matching is ASCII
+/// case-insensitive. The number is for the compile target.
+pub fn resolve_signal_name(signal_name: &str) -> SysprimsResult<i32> {
+    resolve_signal_number(signal_name).ok_or_else(|| {
+        SysprimsError::invalid_argument(format!("unknown signal name: {signal_name}"))
+    })
+}
+
+/// Send a signal to a process, resolving the signal number by name.
+///
+/// Uses the process catalog's name resolution:
+/// - Accepts `SIGTERM`, `TERM`, or `sigterm`
+/// - Accepts short IDs like `term` or `int`
+///
+/// # Examples
+///
+/// ```rust,no_run
+/// // Replaces: kill -TERM 1234
+/// sysprims_signal::kill_by_name(1234, "TERM").ok();
+/// ```
+pub fn kill_by_name(pid: u32, signal_name: &str) -> SysprimsResult<()> {
+    let signal = resolve_signal_name(signal_name)?;
+    kill(pid, signal)
+}
+
+/// Send a signal to a process group, resolving the signal number by name.
+pub fn kill_group_by_name(pgid: u32, signal_name: &str) -> SysprimsResult<()> {
+    let signal = resolve_signal_name(signal_name)?;
+    killpg(pgid, signal)
 }
 
 /// Send a signal to a process.
@@ -272,36 +305,6 @@ pub fn force_kill_many(pids: &[u32]) -> SysprimsResult<BatchKillResult> {
     kill_many(pids, SIGKILL)
 }
 
-/// Resolve a signal number by name (`SIGTERM`, `TERM`, `sigterm`, or short ID `term`).
-pub fn resolve_signal_name(signal_name: &str) -> SysprimsResult<i32> {
-    resolve_signal_number(signal_name).ok_or_else(|| {
-        SysprimsError::invalid_argument(format!("unknown signal name: {signal_name}"))
-    })
-}
-
-/// Send a signal to a process, resolving the signal number by name.
-///
-/// This uses rsfulmen's catalog plus a small normalization layer:
-/// - Accepts `SIGTERM`, `TERM`, or `sigterm`
-/// - Accepts short IDs like `term` or `int`
-///
-/// # Examples
-///
-/// ```rust,no_run
-/// // Replaces: kill -TERM 1234
-/// sysprims_signal::kill_by_name(1234, "TERM").ok();
-/// ```
-pub fn kill_by_name(pid: u32, signal_name: &str) -> SysprimsResult<()> {
-    let signal = resolve_signal_name(signal_name)?;
-    kill(pid, signal)
-}
-
-/// Send a signal to a process group, resolving the signal number by name.
-pub fn kill_group_by_name(pgid: u32, signal_name: &str) -> SysprimsResult<()> {
-    let signal = resolve_signal_name(signal_name)?;
-    killpg(pgid, signal)
-}
-
 /// Send a signal to a process group.
 ///
 /// On Windows, this always returns `NotSupported`.
@@ -336,10 +339,11 @@ pub fn killpg(pgid: u32, signal: i32) -> SysprimsResult<()> {
     }
 }
 
-/// Return signal names that match a simple glob pattern.
+/// Return signal names that match a simple glob pattern, in catalog order
+/// (id ascending).
 ///
-/// Supports `*` (any sequence) and `?` (single char). Matching is
-/// ASCII case-insensitive and checks both the signal name and short ID.
+/// Supports `*` (any sequence) and `?` (single char). Matching is ASCII
+/// case-insensitive against the signal name, short ID and aliases.
 ///
 /// # Examples
 ///
@@ -349,25 +353,7 @@ pub fn killpg(pgid: u32, signal: i32) -> SysprimsResult<()> {
 /// assert!(matches.iter().any(|name| *name == "SIGTERM"));
 /// ```
 pub fn match_signal_names(pattern: &str) -> Vec<&'static str> {
-    let trimmed = pattern.trim();
-    if trimmed.is_empty() {
-        return Vec::new();
-    }
-
-    let pattern = trimmed.to_ascii_lowercase();
-    let mut matches = Vec::new();
-
-    for signal in list_signals() {
-        let name = signal.name.to_ascii_lowercase();
-        let id = signal.id.to_ascii_lowercase();
-        if (glob_match(&pattern, &name) || glob_match(&pattern, &id))
-            && !matches.iter().any(|&item| item == signal.name)
-        {
-            matches.push(signal.name.as_str());
-        }
-    }
-
-    matches
+    sysprims_catalog::match_signal_names(pattern)
 }
 
 /// Convenience wrapper: send `SIGTERM` (or Windows terminate).
@@ -492,13 +478,15 @@ mod tests {
     }
 
     // ========================================================================
-    // rsfulmen Integration Tests
+    // Catalog-backed constants
     // ========================================================================
 
     #[test]
-    fn rsfulmen_constants_available() {
+    fn catalog_constants_available() {
         assert_eq!(SIGTERM, 15);
         assert_eq!(SIGKILL, 9);
+        assert_eq!(get_signal_number("SIGUSR1"), Some(SIGUSR1));
+        assert_eq!(lookup_signal_by_id("usr2").unwrap().name, "SIGUSR2");
     }
 
     // ========================================================================

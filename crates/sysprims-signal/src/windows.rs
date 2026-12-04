@@ -10,7 +10,7 @@ pub fn kill_impl(pid: u32, signal: i32) -> SysprimsResult<()> {
     // - Map SIGTERM/SIGKILL to TerminateProcess
     // - Best-effort SIGINT via GenerateConsoleCtrlEvent
     match signal {
-        rsfulmen::foundry::signals::SIGTERM | rsfulmen::foundry::signals::SIGKILL => unsafe {
+        crate::SIGTERM | crate::SIGKILL => unsafe {
             let handle = OpenProcess(PROCESS_TERMINATE, 0, pid);
             if handle.is_null() {
                 let error = GetLastError();
@@ -39,7 +39,7 @@ pub fn kill_impl(pid: u32, signal: i32) -> SysprimsResult<()> {
                 ))
             }
         },
-        rsfulmen::foundry::signals::SIGINT => unsafe {
+        crate::SIGINT => unsafe {
             let ok = GenerateConsoleCtrlEvent(CTRL_C_EVENT, pid);
             if ok != 0 {
                 Ok(())
@@ -68,7 +68,7 @@ mod tests {
 
     #[test]
     fn unsupported_signal_is_not_supported() {
-        let err = kill_impl(1234, rsfulmen::foundry::signals::SIGHUP).unwrap_err();
+        let err = kill_impl(1234, crate::SIGHUP).unwrap_err();
         assert!(matches!(err, SysprimsError::NotSupported { .. }));
     }
 }

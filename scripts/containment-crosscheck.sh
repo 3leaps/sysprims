@@ -41,6 +41,9 @@ mkdir -p "${work}/oot"
 cp go.mod go.sum "${work}/oot/"
 cp -R syserror "${work}/oot/syserror"
 cp -R signal "${work}/oot/signal"
+mkdir -p "${work}/oot/catalog"
+cp catalog/*.go "${work}/oot/catalog/"
+rm -f "${work}/oot/catalog/"*_test.go
 cp -R session "${work}/oot/session"
 cp -R timeout "${work}/oot/timeout"
 (
