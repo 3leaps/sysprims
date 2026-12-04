@@ -63,4 +63,13 @@ read -r run_id run_attempt head_sha <<<"$match"
 echo "SYSPRIMS_RELEASE_RUN_ID=$run_id"
 echo "SYSPRIMS_RELEASE_RUN_ATTEMPT=$run_attempt"
 echo "# commit: $head_sha"
-echo "# next:   make release-download SYSPRIMS_RELEASE_RUN_ID=$run_id SYSPRIMS_RELEASE_RUN_ATTEMPT=$run_attempt"
+download="make release-download SYSPRIMS_RELEASE_RUN_ID=$run_id SYSPRIMS_RELEASE_RUN_ATTEMPT=$run_attempt"
+# release-download refuses an existing dist/release.anchor or leftover payload;
+# say so up front instead of after the refusal.
+if [[ -e "$root/dist/release.anchor" ]] ||
+	{ [[ -d "$root/dist/release" ]] && [[ -n "$(ls -A "$root/dist/release" 2>/dev/null)" ]]; }; then
+	echo "# note:   dist/release is not empty (earlier payload or release.anchor present)"
+	echo "# next:   make release-clean && $download"
+else
+	echo "# next:   $download"
+fi
