@@ -1,0 +1,6 @@
+{
+  "target": "signals",
+  "mutation": "duplicate_signal_alias",
+  "expected_error": "duplicate_signal_alias",
+  "notes": "Duplicate or colliding signal aliases must fail closed."
+}

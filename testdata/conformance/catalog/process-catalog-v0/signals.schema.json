@@ -1,0 +1,280 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contract:process-catalog/v0/signals.schema.json",
+  "title": "Process Signal Reference Catalog",
+  "description": "Authoritative process signal reference data: stable IDs, canonical POSIX names, deliberate aliases, explicit per-platform numeric assignments, send/catch capabilities, Windows console-event/process-termination platform facts, lossy shell presentation exit codes, and overridable double-tap defaults. Excludes application policy overlays.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_id",
+    "catalog_version",
+    "description",
+    "array_order",
+    "windows_console_events",
+    "signals"
+  ],
+  "properties": {
+    "contract_id": {
+      "const": "contract:process-catalog/v0/signals"
+    },
+    "catalog_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "array_order": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "windows_console_events": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "code"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^CTRL_[A-Z_]+_EVENT$"
+          },
+          "code": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          }
+        }
+      }
+    },
+    "signals": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "aliases",
+          "description",
+          "capabilities",
+          "platform_numbers",
+          "platform_support",
+          "windows_mapping",
+          "shell_presentation_exit_codes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^SIG[A-Z0-9]+$"
+          },
+          "aliases": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Z0-9]+$"
+            }
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "capabilities": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "sendable",
+              "catchable"
+            ],
+            "properties": {
+              "sendable": {
+                "type": "boolean"
+              },
+              "catchable": {
+                "type": "boolean"
+              }
+            }
+          },
+          "platform_numbers": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "linux",
+              "darwin",
+              "freebsd"
+            ],
+            "properties": {
+              "linux": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              },
+              "darwin": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              },
+              "freebsd": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64
+              }
+            }
+          },
+          "platform_support": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "linux",
+              "darwin",
+              "freebsd",
+              "windows"
+            ],
+            "properties": {
+              "linux": {
+                "enum": [
+                  "native",
+                  "unsupported"
+                ]
+              },
+              "darwin": {
+                "enum": [
+                  "native",
+                  "unsupported"
+                ]
+              },
+              "freebsd": {
+                "enum": [
+                  "native",
+                  "unsupported"
+                ]
+              },
+              "windows": {
+                "enum": [
+                  "mapped",
+                  "unsupported"
+                ]
+              }
+            }
+          },
+          "windows_mapping": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "convention",
+                  "event",
+                  "event_code"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "console_event"
+                  },
+                  "convention": {
+                    "const": "fulmen-v1"
+                  },
+                  "event": {
+                    "type": "string",
+                    "pattern": "^CTRL_[A-Z_]+_EVENT$"
+                  },
+                  "event_code": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "kind",
+                  "api"
+                ],
+                "properties": {
+                  "kind": {
+                    "const": "terminate_process"
+                  },
+                  "api": {
+                    "enum": [
+                      "TerminateProcess"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "shell_presentation_exit_codes": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "linux",
+              "darwin",
+              "freebsd"
+            ],
+            "properties": {
+              "linux": {
+                "type": "integer",
+                "minimum": 129,
+                "maximum": 192
+              },
+              "darwin": {
+                "type": "integer",
+                "minimum": 129,
+                "maximum": 192
+              },
+              "freebsd": {
+                "type": "integer",
+                "minimum": 129,
+                "maximum": 192
+              }
+            }
+          },
+          "double_tap_defaults": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "overridable",
+              "window_seconds",
+              "exit_code"
+            ],
+            "properties": {
+              "overridable": {
+                "const": true
+              },
+              "window_seconds": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 60
+              },
+              "exit_code": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 255
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

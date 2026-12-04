@@ -17,7 +17,7 @@ override SYSPRIMS_CARGO_TOKEN_FILE := $(value SYSPRIMS_CARGO_TOKEN_FILE)
 endif
 
 
-.PHONY: recurrence-test recurrence-crosscheck recurrence-tzdata-check
+.PHONY: recurrence-test recurrence-crosscheck recurrence-tzdata-check catalog-pin-check catalog-sync
 .PHONY: evidence-test evidence-crosscheck signal-test signal-crosscheck session-test session-crosscheck timeout-test timeout-crosscheck proc-test proc-crosscheck python-check test-python build-python
 .PHONY: release-require-tag
 .PHONY: all help bootstrap bootstrap-force tools goneat-version check test test-diabolical fmt fmt-check lint typecheck build clean version install
@@ -287,7 +287,7 @@ goneat-version: ## Print PATH goneat vs Makefile pin
 	@echo "[ok] goneat: $$(goneat version 2>&1 | head -n1)"
 	@echo "[ok] Makefile GONEAT_VERSION=$(GONEAT_VERSION)"
 
-check: fmt-check lint test evidence-test signal-test session-test timeout-test proc-test check-windows content-check workflow-pin release-source-check deny ## Run all quality checks
+check: fmt-check lint test evidence-test signal-test session-test timeout-test proc-test check-windows content-check catalog-pin-check workflow-pin release-source-check deny ## Run all quality checks
 	@echo "[ok] All quality checks passed"
 
 # The public-surface scan uses limensafe with a maintainer catalog named by
@@ -304,6 +304,15 @@ content-check: ## Refuse local paths, private keys, tokens and commit markers in
 			cmp -s "$$file" "$$dir/$$file" || { echo "error: $$dir/$$file differs from root $$file" >&2; exit 1; }; \
 		done; \
 	done
+
+# The vendored crucible process-catalog/v0 export must match its pinned
+# manifest digest and every MANIFEST artifact hash (offline; no crucible clone).
+catalog-pin-check: ## Verify vendored process-catalog/v0 against its pinned manifest
+	@./scripts/sync-process-catalog.sh --verify
+
+catalog-sync: ## Re-vendor process-catalog/v0 from CRUCIBLE_REF (needs a crucible clone; CRUCIBLE_DIR)
+	@test -n "$(CRUCIBLE_REF)" || { echo "error: CRUCIBLE_REF=<tag> is required" >&2; exit 2; }
+	@./scripts/sync-process-catalog.sh "$(CRUCIBLE_REF)"
 
 # The workflow checkers read YAML only through the yamlprims CLI named by
 # SYSPRIMS_YAMLPRIMS_BIN (absolute path; no PATH lookup, here or in CI and the

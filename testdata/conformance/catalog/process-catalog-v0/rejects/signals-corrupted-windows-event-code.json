@@ -1,0 +1,6 @@
+{
+  "target": "signals",
+  "mutation": "invalid_windows_event_code",
+  "expected_error": "invalid_windows_event_code",
+  "notes": "Non-canonical Win32 console event codes must fail closed even if self-consistent."
+}

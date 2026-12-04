@@ -1,0 +1,6 @@
+{
+  "target": "vector_schema",
+  "mutation": "unknown_vector_field",
+  "expected_error": "schema_invalid",
+  "notes": "Unknown fields in closed per-operation vector payloads must fail schema validation."
+}

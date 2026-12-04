@@ -1,0 +1,526 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contract:process-catalog/v0/exit-codes.schema.json",
+  "title": "Process Exit-Code Reference Catalog and Mapping Profiles",
+  "description": "Authoritative process exit-code reference data: Fulmen exit-code profile core rows, categories and ranges, shell timeout conventions (124-127), lossy 128+N shell presentation projection, and opt-in directional BSD sysexits.h mapping profile. Excludes Fulmen application overlays (context, retry_hint, extensions, simplified_modes, python_note, calculation doc strings).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_id",
+    "catalog_version",
+    "description",
+    "array_order",
+    "categories",
+    "exit_codes",
+    "shell_presentation",
+    "bsd_sysexits"
+  ],
+  "properties": {
+    "contract_id": {
+      "const": "contract:process-catalog/v0/exit-codes"
+    },
+    "catalog_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "array_order": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "categories": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "description",
+          "range"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "range": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "min",
+              "max"
+            ],
+            "properties": {
+              "min": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "max": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              }
+            }
+          }
+        }
+      }
+    },
+    "exit_codes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "name",
+          "category",
+          "aliases",
+          "description"
+        ],
+        "properties": {
+          "code": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 255
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^EXIT_[A-Z0-9_]+$"
+          },
+          "category": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_-]*$"
+          },
+          "aliases": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "pattern": "^EXIT_[A-Z0-9_]+$"
+            }
+          },
+          "description": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          },
+          "signal_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "range_exception": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    "shell_presentation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "offset",
+        "lossy",
+        "semantics",
+        "description",
+        "signal_projections"
+      ],
+      "properties": {
+        "offset": {
+          "const": 128
+        },
+        "lossy": {
+          "const": true
+        },
+        "semantics": {
+          "const": "presentation_projection_only"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "signal_projections": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "signal_id",
+              "signal_name",
+              "exit_code_name",
+              "linux_code",
+              "darwin_code",
+              "freebsd_code"
+            ],
+            "properties": {
+              "signal_id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              "signal_name": {
+                "type": "string",
+                "pattern": "^SIG[A-Z0-9]+$"
+              },
+              "exit_code_name": {
+                "type": "string",
+                "pattern": "^EXIT_SIGNAL_[A-Z0-9_]+$"
+              },
+              "linux_code": {
+                "type": "integer",
+                "minimum": 129,
+                "maximum": 192
+              },
+              "darwin_code": {
+                "type": "integer",
+                "minimum": 129,
+                "maximum": 192
+              },
+              "freebsd_code": {
+                "type": "integer",
+                "minimum": 129,
+                "maximum": 192
+              }
+            }
+          }
+        }
+      }
+    },
+    "bsd_sysexits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profile_id",
+        "description",
+        "codes",
+        "bsd_to_fulmen",
+        "fulmen_to_bsd",
+        "numeric_coincidences"
+      ],
+      "properties": {
+        "profile_id": {
+          "const": "bsd-sysexits"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "codes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "name",
+              "description"
+            ],
+            "properties": {
+              "code": {
+                "type": "integer",
+                "minimum": 64,
+                "maximum": 78
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^EX_[A-Z0-9_]+$"
+              },
+              "description": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            }
+          }
+        },
+        "bsd_to_fulmen": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "bsd_code",
+                  "bsd_name",
+                  "disposition",
+                  "fulmen_code",
+                  "fulmen_name",
+                  "quality",
+                  "invertible",
+                  "notes"
+                ],
+                "properties": {
+                  "bsd_code": {
+                    "type": "integer",
+                    "minimum": 64,
+                    "maximum": 78
+                  },
+                  "bsd_name": {
+                    "type": "string",
+                    "pattern": "^EX_[A-Z0-9_]+$"
+                  },
+                  "disposition": {
+                    "const": "mapped"
+                  },
+                  "fulmen_code": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  },
+                  "fulmen_name": {
+                    "type": "string",
+                    "pattern": "^EXIT_[A-Z0-9_]+$"
+                  },
+                  "quality": {
+                    "enum": [
+                      "exact",
+                      "partial"
+                    ]
+                  },
+                  "invertible": {
+                    "type": "boolean"
+                  },
+                  "notes": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "compatibility_notes": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/compatibility_note"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "bsd_code",
+                  "bsd_name",
+                  "disposition",
+                  "notes"
+                ],
+                "properties": {
+                  "bsd_code": {
+                    "type": "integer",
+                    "minimum": 64,
+                    "maximum": 78
+                  },
+                  "bsd_name": {
+                    "type": "string",
+                    "pattern": "^EX_[A-Z0-9_]+$"
+                  },
+                  "disposition": {
+                    "const": "unmapped"
+                  },
+                  "notes": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "compatibility_notes": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/compatibility_note"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "fulmen_to_bsd": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "fulmen_code",
+                  "fulmen_name",
+                  "disposition",
+                  "bsd_code",
+                  "bsd_name",
+                  "quality",
+                  "invertible",
+                  "notes"
+                ],
+                "properties": {
+                  "fulmen_code": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  },
+                  "fulmen_name": {
+                    "type": "string",
+                    "pattern": "^EXIT_[A-Z0-9_]+$"
+                  },
+                  "disposition": {
+                    "const": "mapped"
+                  },
+                  "bsd_code": {
+                    "type": "integer",
+                    "minimum": 64,
+                    "maximum": 78
+                  },
+                  "bsd_name": {
+                    "type": "string",
+                    "pattern": "^EX_[A-Z0-9_]+$"
+                  },
+                  "quality": {
+                    "enum": [
+                      "exact",
+                      "partial"
+                    ]
+                  },
+                  "invertible": {
+                    "type": "boolean"
+                  },
+                  "notes": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "compatibility_notes": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/compatibility_note"
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "fulmen_code",
+                  "fulmen_name",
+                  "disposition",
+                  "notes"
+                ],
+                "properties": {
+                  "fulmen_code": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  },
+                  "fulmen_name": {
+                    "type": "string",
+                    "pattern": "^EXIT_[A-Z0-9_]+$"
+                  },
+                  "disposition": {
+                    "const": "unmapped"
+                  },
+                  "notes": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 1024
+                  },
+                  "compatibility_notes": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/compatibility_note"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "numeric_coincidences": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "code",
+              "fulmen_name",
+              "bsd_name",
+              "equivalent",
+              "notes"
+            ],
+            "properties": {
+              "code": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 255
+              },
+              "fulmen_name": {
+                "type": "string",
+                "pattern": "^EXIT_[A-Z0-9_]+$"
+              },
+              "bsd_name": {
+                "type": "string",
+                "pattern": "^EX_[A-Z0-9_]+$"
+              },
+              "equivalent": {
+                "type": "boolean"
+              },
+              "notes": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 512
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "compatibility_note": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "implementation",
+        "legacy_behavior",
+        "disposition"
+      ],
+      "properties": {
+        "implementation": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "legacy_behavior": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "disposition": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      }
+    }
+  }
+}

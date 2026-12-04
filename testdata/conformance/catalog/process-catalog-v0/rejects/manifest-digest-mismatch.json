@@ -1,0 +1,6 @@
+{
+  "target": "manifest",
+  "mutation": "manifest_digest_mismatch",
+  "expected_error": "manifest_digest_mismatch",
+  "notes": "Tampered artifact sha256 digest in MANIFEST.json must fail closed."
+}

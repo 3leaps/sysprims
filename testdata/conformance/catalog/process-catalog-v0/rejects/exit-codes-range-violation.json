@@ -1,0 +1,6 @@
+{
+  "target": "exit_codes",
+  "mutation": "range_violation",
+  "expected_error": "range_violation",
+  "notes": "Exit code outside its category range without explicit range_exception must fail closed."
+}

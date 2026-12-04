@@ -1,0 +1,6 @@
+{
+  "target": "signals",
+  "mutation": "catchable_terminate_process",
+  "expected_error": "invalid_windows_mapping",
+  "notes": "Catchable signals must not map to Windows TerminateProcess."
+}

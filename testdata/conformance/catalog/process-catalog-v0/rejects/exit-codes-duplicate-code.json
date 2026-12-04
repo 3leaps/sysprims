@@ -1,0 +1,6 @@
+{
+  "target": "exit_codes",
+  "mutation": "duplicate_exit_code",
+  "expected_error": "duplicate_exit_code",
+  "notes": "Duplicate numeric exit codes must fail closed."
+}

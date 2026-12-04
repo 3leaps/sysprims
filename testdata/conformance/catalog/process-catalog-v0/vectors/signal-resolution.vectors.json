@@ -1,0 +1,260 @@
+{
+  "contract_id": "contract:process-catalog/v0",
+  "suite_id": "signal-resolution",
+  "description": "Independent golden and negative conformance vectors for signal identity, normalization, alias resolution, glob/prefix matching, per-platform number resolution, and Windows platform capability refusal.",
+  "vectors": [
+    {
+      "id": "sig.name.canonical-term",
+      "operation": "resolve_signal_name",
+      "input": {
+        "query": "SIGTERM"
+      },
+      "expected": {
+        "ok": true,
+        "id": "term",
+        "name": "SIGTERM",
+        "sendable": true,
+        "catchable": true
+      },
+      "notes": "Canonical uppercase POSIX name resolves directly."
+    },
+    {
+      "id": "sig.name.case-and-whitespace-normalized",
+      "operation": "resolve_signal_name",
+      "input": {
+        "query": "  sigint \t"
+      },
+      "expected": {
+        "ok": true,
+        "id": "int",
+        "name": "SIGINT",
+        "sendable": true,
+        "catchable": true
+      },
+      "notes": "Leading/trailing ASCII whitespace and lowercase input normalize before lookup."
+    },
+    {
+      "id": "sig.name.short-alias-hup",
+      "operation": "resolve_signal_name",
+      "input": {
+        "query": "hup"
+      },
+      "expected": {
+        "ok": true,
+        "id": "hup",
+        "name": "SIGHUP",
+        "sendable": true,
+        "catchable": true
+      },
+      "notes": "Deliberate short alias without SIG prefix resolves case-insensitively."
+    },
+    {
+      "id": "sig.name.kill-not-catchable",
+      "operation": "resolve_signal_name",
+      "input": {
+        "query": "SIGKILL"
+      },
+      "expected": {
+        "ok": true,
+        "id": "kill",
+        "name": "SIGKILL",
+        "sendable": true,
+        "catchable": false
+      },
+      "notes": "SIGKILL is sendable but cannot be caught or ignored."
+    },
+    {
+      "id": "sig.name.unknown-refused",
+      "operation": "resolve_signal_name",
+      "input": {
+        "query": "SIGBOGUS"
+      },
+      "expected": {
+        "ok": false,
+        "error": "unknown_signal"
+      },
+      "notes": "Unknown signal names fail closed."
+    },
+    {
+      "id": "sig.name.empty-refused",
+      "operation": "resolve_signal_name",
+      "input": {
+        "query": "   "
+      },
+      "expected": {
+        "ok": false,
+        "error": "unknown_signal"
+      },
+      "notes": "Blank or whitespace-only signal query fails closed."
+    },
+    {
+      "id": "sig.match.usr-prefix-glob",
+      "operation": "match_signal_names",
+      "input": {
+        "pattern": "SIGUSR*"
+      },
+      "expected": {
+        "ok": true,
+        "matches": [
+          "SIGUSR1",
+          "SIGUSR2"
+        ]
+      },
+      "notes": "Glob matching returns canonical names in deterministic sorted order."
+    },
+    {
+      "id": "sig.match.case-insensitive-short-prefix",
+      "operation": "match_signal_names",
+      "input": {
+        "pattern": "sig?i*"
+      },
+      "expected": {
+        "ok": true,
+        "matches": [
+          "SIGKILL",
+          "SIGPIPE"
+        ]
+      },
+      "notes": "Wildcard matching is case-insensitive and deterministic."
+    },
+    {
+      "id": "sig.match.no-match-empty",
+      "operation": "match_signal_names",
+      "input": {
+        "pattern": "SIGNOPE*"
+      },
+      "expected": {
+        "ok": true,
+        "matches": []
+      },
+      "notes": "Unmatched glob returns empty list, not an error."
+    },
+    {
+      "id": "sig.number.usr1-linux-10",
+      "operation": "resolve_signal_number",
+      "input": {
+        "platform": "linux",
+        "number": 10
+      },
+      "expected": {
+        "ok": true,
+        "id": "usr1",
+        "name": "SIGUSR1"
+      },
+      "notes": "Linux assigns signal number 10 to SIGUSR1."
+    },
+    {
+      "id": "sig.number.usr1-darwin-30",
+      "operation": "resolve_signal_number",
+      "input": {
+        "platform": "darwin",
+        "number": 30
+      },
+      "expected": {
+        "ok": true,
+        "id": "usr1",
+        "name": "SIGUSR1"
+      },
+      "notes": "Darwin assigns signal number 30 to SIGUSR1."
+    },
+    {
+      "id": "sig.number.usr1-darwin-10-refused",
+      "operation": "resolve_signal_number",
+      "input": {
+        "platform": "darwin",
+        "number": 10
+      },
+      "expected": {
+        "ok": false,
+        "error": "unknown_signal_number"
+      },
+      "notes": "Linux number 10 must not resolve to SIGUSR1 on Darwin (no universal integer table)."
+    },
+    {
+      "id": "sig.number.usr2-linux-12",
+      "operation": "resolve_signal_number",
+      "input": {
+        "platform": "linux",
+        "number": 12
+      },
+      "expected": {
+        "ok": true,
+        "id": "usr2",
+        "name": "SIGUSR2"
+      },
+      "notes": "Linux assigns signal number 12 to SIGUSR2."
+    },
+    {
+      "id": "sig.number.usr2-freebsd-31",
+      "operation": "resolve_signal_number",
+      "input": {
+        "platform": "freebsd",
+        "number": 31
+      },
+      "expected": {
+        "ok": true,
+        "id": "usr2",
+        "name": "SIGUSR2"
+      },
+      "notes": "FreeBSD assigns signal number 31 to SIGUSR2."
+    },
+    {
+      "id": "sig.number.windows-refuses-unix-number",
+      "operation": "resolve_signal_number",
+      "input": {
+        "platform": "windows",
+        "number": 15
+      },
+      "expected": {
+        "ok": false,
+        "error": "unsupported_platform_numbering"
+      },
+      "notes": "Windows does not use POSIX signal numbers; lookup must refuse Unix integers rather than implying native support."
+    },
+    {
+      "id": "sig.number.unknown-platform-refused",
+      "operation": "resolve_signal_number",
+      "input": {
+        "platform": "plan9",
+        "number": 15
+      },
+      "expected": {
+        "ok": false,
+        "error": "unknown_platform"
+      },
+      "notes": "Unknown target platforms fail closed."
+    },
+    {
+      "id": "sig.windows.mapped-convention-not-native",
+      "operation": "resolve_windows_mapping",
+      "input": {
+        "signal_id": "quit"
+      },
+      "expected": {
+        "windows_support": "mapped",
+        "is_native": false,
+        "kind": "console_event",
+        "convention": "fulmen-v1",
+        "event": "CTRL_BREAK_EVENT",
+        "event_code": 1
+      },
+      "notes": "Windows console-event mappings carry the named fulmen-v1 convention and never imply native runtime support."
+    },
+    {
+      "id": "sig.windows.unsupported-hup",
+      "operation": "resolve_windows_mapping",
+      "input": {
+        "signal_id": "hup"
+      },
+      "expected": {
+        "windows_support": "unsupported",
+        "is_native": false,
+        "kind": null,
+        "convention": null,
+        "event": null,
+        "event_code": null
+      },
+      "notes": "SIGHUP has no Windows console-event mapping and remains unsupported."
+    }
+  ]
+}

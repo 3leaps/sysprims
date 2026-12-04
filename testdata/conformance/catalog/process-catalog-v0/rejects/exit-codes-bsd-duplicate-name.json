@@ -1,0 +1,6 @@
+{
+  "target": "exit_codes",
+  "mutation": "duplicate_bsd_name",
+  "expected_error": "duplicate_bsd_name",
+  "notes": "Duplicate symbolic EX_* names in bsd_sysexits.codes must fail closed."
+}

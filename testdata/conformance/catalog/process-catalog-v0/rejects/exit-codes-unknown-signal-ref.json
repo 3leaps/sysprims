@@ -1,0 +1,6 @@
+{
+  "target": "exit_codes",
+  "mutation": "unknown_signal_ref",
+  "expected_error": "unknown_signal_ref",
+  "notes": "Exit code referencing an unknown signal_id must fail closed."
+}

@@ -1,6 +1,7 @@
-# Pinned recurrence/v0 and identity-evidence/v0 artifacts are compared by hash; keep their bytes exact.
+# Pinned recurrence/v0, identity-evidence/v0 and process-catalog/v0 artifacts are compared by hash; keep their bytes exact.
 crates/sysprims-recurrence/tests/recurrence-v0/** -text
 crates/sysprims-evidence/tests/identity-evidence-v0/** -text
+testdata/conformance/catalog/process-catalog-v0/** -text
 crates/sysprims-recurrence/tzdata/** -text
 go/recurrence/tzdata/** -text
 

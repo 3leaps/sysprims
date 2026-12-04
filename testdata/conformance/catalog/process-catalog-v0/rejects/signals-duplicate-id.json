@@ -1,0 +1,6 @@
+{
+  "target": "signals",
+  "mutation": "duplicate_signal_id",
+  "expected_error": "duplicate_signal_id",
+  "notes": "Duplicate signal IDs must fail closed (no last-writer-wins)."
+}

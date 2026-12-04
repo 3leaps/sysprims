@@ -1,0 +1,6 @@
+{
+  "target": "exit_codes",
+  "mutation": "undeclared_range_exception",
+  "expected_error": "undeclared_range_exception",
+  "notes": "Out-of-range exit codes with unreviewed range_exception=true must fail closed."
+}

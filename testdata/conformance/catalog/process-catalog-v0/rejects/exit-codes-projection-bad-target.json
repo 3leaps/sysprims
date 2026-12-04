@@ -1,0 +1,6 @@
+{
+  "target": "exit_codes",
+  "mutation": "projection_target_mismatch",
+  "expected_error": "projection_target_mismatch",
+  "notes": "Projection naming a mismatched or nonexistent exit_code_name must fail closed."
+}

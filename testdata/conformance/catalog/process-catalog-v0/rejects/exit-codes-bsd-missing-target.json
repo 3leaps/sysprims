@@ -1,0 +1,6 @@
+{
+  "target": "exit_codes",
+  "mutation": "bsd_missing_target",
+  "expected_error": "bsd_missing_target",
+  "notes": "BSD mapping targeting an unknown Fulmen exit code must fail closed."
+}

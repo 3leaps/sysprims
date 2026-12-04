@@ -1,0 +1,10 @@
+{
+  "capability": "contract: process-catalog/v0",
+  "entry_schema": "manifest.schema.json",
+  "object_schemas": {
+    "signals": "signals.schema.json",
+    "exit_codes": "exit-codes.schema.json",
+    "vector_suite": "vector-suite.schema.json"
+  },
+  "status": "proposed"
+}

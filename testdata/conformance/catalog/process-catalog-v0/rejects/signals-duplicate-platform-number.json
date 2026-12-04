@@ -1,0 +1,6 @@
+{
+  "target": "signals",
+  "mutation": "duplicate_platform_number",
+  "expected_error": "duplicate_platform_number",
+  "notes": "Duplicate per-platform signal numbers must fail closed."
+}
