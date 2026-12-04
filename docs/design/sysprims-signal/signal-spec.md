@@ -23,7 +23,7 @@ adr_refs: ["ADR-0007", "ADR-0008", "ADR-0011"]
 
 - Send signal to individual process by PID (`kill`)
 - Send signal to process group by PGID (`killpg`, Unix-only)
-- Parse signals by name/number (via rsfulmen catalog)
+- Parse signals by name/number (via the `sysprims-catalog` process catalog)
 - List/match supported signals
 - Clear error mapping (NotFound, PermissionDenied, NotSupported)
 - Convenience wrappers (`terminate`, `force_kill`)
@@ -127,12 +127,19 @@ pub fn force_kill_group(pgid: u32) -> SysprimsResult<()>; // Unix only
 
 ### 4.3 Signal Constants
 
-Re-exported from rsfulmen:
+Generated from the pinned crucible `process-catalog/v0` export via
+`sysprims-catalog` (no runtime parsing):
 
 ```rust
-pub use rsfulmen::foundry::signals::*;
-// Provides: SIGTERM, SIGKILL, SIGINT, SIGHUP, etc.
-// Plus: get_signal_number(), list_signals(), lookup_signal_by_id()
+// Native numbers for the compile target (Darwin and FreeBSD tables on those
+// targets, the Linux table elsewhere, including Windows):
+pub const SIGHUP, SIGINT, SIGQUIT, SIGKILL, SIGUSR1, SIGUSR2, SIGPIPE, SIGALRM, SIGTERM: i32;
+pub use sysprims_catalog as catalog;   // full catalog, explicit-platform lookups
+pub use sysprims_catalog::Signal;      // static catalog record
+pub fn list_signals() -> &'static [Signal];          // id ascending
+pub fn lookup_signal(name: &str) -> Option<&'static Signal>;
+pub fn lookup_signal_by_id(id: &str) -> Option<&'static Signal>;
+pub fn get_signal_number(name: &str) -> Option<i32>; // compile target
 ```
 
 ### 4.4 Error Handling

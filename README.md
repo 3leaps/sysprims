@@ -284,7 +284,7 @@ Cross-platform signal dispatch.
 ```rust
 use sysprims_signal::{kill, kill_by_name, killpg, match_signal_names, terminate, force_kill, SIGTERM};
 
-// Send specific signal (using rsfulmen constants)
+// Send specific signal (constants from the generated process catalog)
 kill(pid, SIGTERM)?;
 
 // Platform-agnostic helpers
@@ -516,7 +516,7 @@ See [docs/guides/language-bindings.md](docs/guides/language-bindings.md) for bui
 
 sysprims integrates with the [Fulmen](https://github.com/fulmenhq) ecosystem:
 
-- **[rsfulmen](https://github.com/fulmenhq/rsfulmen)**: sysprims uses rsfulmen's signal constants (`SIGTERM`, `SIGKILL`, etc.) for cross-platform consistency
+- **Process catalog**: `sysprims-catalog` (Rust) and the pure-Go `catalog` package carry the signal and exit-code tables from the 3leaps crucible `process-catalog/v0` contract as generated data. The Fulmen libraries (for example [rsfulmen](https://github.com/fulmenhq/rsfulmen)) can depend on sysprims for these primitives
 - **[sysprims-pty](https://github.com/3leaps/sysprims-pty)**: separately versioned PTY adapter for prepared Unix session acquisition and create-suspended Windows Job containment
 - **Go bindings**: Available with consistent signal semantics
 - **Python bindings**: Available through the `cp310-abi3` `sysprims` package on PyPI
