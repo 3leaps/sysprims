@@ -287,7 +287,9 @@ const (
 	ErrUnsupportedPlatformNumbering Error = "unsupported_platform_numbering"
 	ErrUnknownPlatform              Error = "unknown_platform"
 	ErrUnknownExitCode              Error = "unknown_exit_code"
-	// ErrUnknownObservedKind is Go-only: Rust's ObservedTermination enum
-	// cannot hold an unknown kind.
+	// ErrUnknownProfile and ErrUnknownObservedKind are not contract codes.
+	// They are shared by this package and the Python and TypeScript bindings
+	// for open-string arguments that Rust's closed enums cannot hold.
+	ErrUnknownProfile      Error = "unknown_profile"
 	ErrUnknownObservedKind Error = "unknown_observed_kind"
 )

@@ -129,8 +129,11 @@ func runVector(t *testing.T, op string, in obj) obj {
 	case "map_fulmen_to_bsd":
 		return mapped(MapFulmenToBsd(num(in["fulmen_code"])), "bsd_code", "bsd_name")
 	case "compare_profile_code":
-		c := CompareProfileCode(num(in["code"]),
+		c, err := CompareProfileCode(num(in["code"]),
 			ExitProfile(in["left_profile"].(string)), ExitProfile(in["right_profile"].(string)))
+		if err != nil {
+			t.Fatal(err)
+		}
 		return obj{"equivalent": c.Equivalent, "left_name": c.LeftName, "right_name": c.RightName}
 	case "project_shell_signal_exit":
 		codes := obj{}
@@ -365,6 +368,13 @@ func TestRejectsUnknownPlatformAndKind(t *testing.T) {
 	}
 	if _, err := InterpretObservedExit("stopped", 15, Linux); err != ErrUnknownObservedKind {
 		t.Fatalf("InterpretObservedExit(stopped) err = %v, want %v", err, ErrUnknownObservedKind)
+	}
+	if _, err := CompareProfileCode(1, ProfileFulmen, "posix"); err != ErrUnknownProfile {
+		t.Fatalf("CompareProfileCode(posix) err = %v, want %v", err, ErrUnknownProfile)
+	}
+	// Platform is checked before the observed kind, matching the bindings.
+	if _, err := InterpretObservedExit("stopped", 1, "plan9"); err != ErrUnknownPlatform {
+		t.Fatalf("InterpretObservedExit(stopped, plan9) err = %v, want %v", err, ErrUnknownPlatform)
 	}
 	if _, err := ResolveSignalNumber("plan9", 15); err != ErrUnknownPlatform {
 		t.Fatalf("ResolveSignalNumber(plan9) err = %v, want %v", err, ErrUnknownPlatform)

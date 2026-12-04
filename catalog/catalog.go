@@ -179,6 +179,16 @@ const (
 	ProfileBsdSysexits ExitProfile = "bsd-sysexits"
 )
 
+// ParseExitProfile parses a profile id ("fulmen" or "bsd-sysexits"). Any
+// other value returns ErrUnknownProfile.
+func ParseExitProfile(value string) (ExitProfile, error) {
+	switch ExitProfile(value) {
+	case ProfileFulmen, ProfileBsdSysexits:
+		return ExitProfile(value), nil
+	}
+	return "", ErrUnknownProfile
+}
+
 func (p ExitProfile) nameOf(code int) string {
 	switch p {
 	case ProfileFulmen:
@@ -206,8 +216,14 @@ type ProfileComparison struct {
 // CompareProfileCode compares what a numeric code means in two profiles. A
 // shared number is never treated as a shared meaning. Across Fulmen and BSD,
 // Equivalent is true only for an exact, invertible mapping to the same number.
-// A listed numeric coincidence is not equivalent.
-func CompareProfileCode(code int, left, right ExitProfile) ProfileComparison {
+// A listed numeric coincidence is not equivalent. An unknown profile returns
+// ErrUnknownProfile.
+func CompareProfileCode(code int, left, right ExitProfile) (ProfileComparison, error) {
+	for _, p := range []ExitProfile{left, right} {
+		if _, err := ParseExitProfile(string(p)); err != nil {
+			return ProfileComparison{}, err
+		}
+	}
 	c := ProfileComparison{LeftName: left.nameOf(code), RightName: right.nameOf(code)}
 	switch {
 	case c.LeftName == "" || c.RightName == "":
@@ -227,7 +243,7 @@ func CompareProfileCode(code int, left, right ExitProfile) ProfileComparison {
 			c.Equivalent = m != nil && m.Code == code && m.Quality == QualityExact && m.Invertible
 		}
 	}
-	return c
+	return c, nil
 }
 
 // ShellSignalExitCode returns the 128 + N shell presentation code for a signal
