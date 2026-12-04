@@ -385,6 +385,7 @@ jobs:
           bash scripts/sync-process-catalog.sh --verify
           python3 -I -B scripts/gen-process-catalog.py --check
           python3 -I -B scripts/gen-process-catalog.test.py
+          bash scripts/check-binding-catalog-copies.sh
       - name: Rust/Go agreement
         run: |
           bash scripts/evidence-crosscheck.sh

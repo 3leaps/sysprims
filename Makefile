@@ -311,6 +311,7 @@ catalog-pin-check: ## Verify vendored process-catalog/v0 and its generated table
 	@./scripts/sync-process-catalog.sh --verify
 	@python3 -I -B scripts/gen-process-catalog.py --check
 	@python3 -I -B scripts/gen-process-catalog.test.py
+	@./scripts/check-binding-catalog-copies.sh
 
 catalog-sync: ## Re-vendor process-catalog/v0 from CRUCIBLE_REF (needs a crucible clone; CRUCIBLE_DIR)
 	@test -n "$(CRUCIBLE_REF)" || { echo "error: CRUCIBLE_REF=<tag> is required" >&2; exit 2; }

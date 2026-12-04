@@ -308,7 +308,12 @@ class SysprimsProcessAndControlTests(unittest.TestCase):
         self.assertEqual(common["SIGPIPE"], sysprims.SIGPIPE)
         self.assertEqual(common["SIGALRM"], sysprims.SIGALRM)
         self.assertEqual(common["SIGTERM"], sysprims.SIGTERM)
-        plat_key = "darwin" if sys.platform == "darwin" else "other"
+        if sys.platform == "darwin":
+            plat_key = "darwin"
+        elif sys.platform.startswith("freebsd"):
+            plat_key = "freebsd"
+        else:
+            plat_key = "other"
         plat = constants["signals_platform"][plat_key]
         self.assertEqual(plat["SIGUSR1"], sysprims.SIGUSR1)
         self.assertEqual(plat["SIGUSR2"], sysprims.SIGUSR2)
@@ -882,7 +887,10 @@ def _catalog_call(fn: Any, *args: Any) -> dict[str, Any]:
     try:
         return fn(*args)
     except sysprims.CatalogError as exc:
-        assert str(exc).startswith(f"{exc.code}: "), str(exc)
+        if not str(exc).startswith(f"{exc.code}: "):
+            raise AssertionError(
+                f"message does not start with its code: {exc}"
+            ) from exc
         return {"ok": False, "error": exc.code}
 
 
@@ -925,11 +933,14 @@ def _run_catalog_vector(op: str, inp: dict[str, Any]) -> dict[str, Any]:
         return {"ok": True, "matches": sysprims.match_signal_names(inp["pattern"])}
     if op == "resolve_windows_mapping":
         s = sysprims.resolve_signal(inp["signal_id"])
-        assert s["id"] == inp["signal_id"]
-        # windows_support has no native value: a mapping is never native.
+        if s["id"] != inp["signal_id"]:
+            raise AssertionError(f"{inp['signal_id']!r} resolved to {s['id']!r}")
+        windows = s["platform_support"]["windows"]
+        # WindowsSupport has no native level (only mapped or unsupported), so
+        # is_native is always false by contract; the adapter still derives it.
         out: dict[str, Any] = {
-            "windows_support": s["windows_support"],
-            "is_native": s["windows_support"] == "native",
+            "windows_support": windows,
+            "is_native": windows == "native",
         }
         # The vector shape carries kind, convention, event, and event_code; a
         # terminate_process mapping reports null for the console-event fields.
@@ -1026,9 +1037,7 @@ class SysprimsProcessCatalogTests(unittest.TestCase):
                 self.assertEqual(got["sendable"], want["capabilities"]["sendable"])
                 self.assertEqual(got["catchable"], want["capabilities"]["catchable"])
                 self.assertEqual(got["numbers"], want["platform_numbers"])
-                self.assertEqual(
-                    got["windows_support"], want["platform_support"]["windows"]
-                )
+                self.assertEqual(got["platform_support"], want["platform_support"])
                 self.assertEqual(got["windows_mapping"], want["windows_mapping"])
                 self.assertEqual(
                     got["shell_presentation_exit_codes"],
@@ -1118,6 +1127,15 @@ class SysprimsProcessCatalogTests(unittest.TestCase):
                 lambda: sysprims.interpret_observed_exit("stopped", 1, "linux"),
                 "unknown_observed_kind",
             ),
+            # Platform is checked before the observed kind.
+            (
+                lambda: sysprims.interpret_observed_exit("stopped", 1, "plan9"),
+                "unknown_platform",
+            ),
+            (
+                lambda: sysprims.resolve_signal_number("plan9", 999),
+                "unknown_platform",
+            ),
         ]
         for call, code in cases:
             with self.subTest(code=code):
@@ -1139,6 +1157,78 @@ class SysprimsProcessCatalogTests(unittest.TestCase):
         self.assertEqual(
             type_ctx.exception.code, sysprims.SysprimsErrorCode.INVALID_ARGUMENT
         )
+
+        # A lone surrogate cannot cross to Rust as UTF-8: refused as an argument.
+        for call in (
+            lambda: sysprims.resolve_signal("SIG\ud800"),
+            lambda: sysprims.exit_code_info("EXIT_\udfff"),
+            lambda: sysprims.shell_signal_exit_code("term", "linux\ud800"),
+            lambda: sysprims.compare_profile_code(1, "fulmen\ud800", "fulmen"),
+        ):
+            with self.assertRaises(sysprims.SysprimsError) as sur_ctx:
+                call()
+            self.assertEqual(
+                sur_ctx.exception.code, sysprims.SysprimsErrorCode.INVALID_ARGUMENT
+            )
+
+        # Echoed input is truncated to 64 characters.
+        with self.assertRaises(sysprims.CatalogError) as long_ctx:
+            sysprims.shell_signal_exit_code("term", "x" * 500)
+        self.assertEqual(long_ctx.exception.code, "unknown_platform")
+        self.assertIn('"' + "x" * 64 + '"\u2026', str(long_ctx.exception))
+        self.assertNotIn("x" * 65, str(long_ctx.exception))
+
+    def test_exit_codes_match_export(self) -> None:
+        rows = _load_catalog_json("exit-codes.data.json")["exit_codes"]
+        self.assertEqual(len(rows), 58)
+        for row in rows:
+            want = {
+                "code": row["code"],
+                "name": row["name"],
+                "category": row["category"],
+                "aliases": row["aliases"],
+                "description": row["description"],
+                "signal_id": row.get("signal_id"),
+            }
+            with self.subTest(code=row["code"]):
+                self.assertEqual(sysprims.exit_code_info(row["code"]), want)
+                self.assertEqual(sysprims.exit_code_info(row["name"]), want)
+                for alias in row["aliases"]:
+                    self.assertEqual(sysprims.exit_code_info(alias), want)
+
+    def test_shell_presentation_matches_export(self) -> None:
+        sp = _load_catalog_json("exit-codes.data.json")["shell_presentation"]
+        self.assertEqual(
+            sysprims.shell_presentation(),
+            {
+                "offset": sp["offset"],
+                "lossy": sp["lossy"],
+                "semantics": sp["semantics"],
+                "description": sp["description"],
+            },
+        )
+
+    def test_bsd_mappings_match_export(self) -> None:
+        bsd = _load_catalog_json("exit-codes.data.json")["bsd_sysexits"]
+        directions = (
+            ("bsd_to_fulmen", "bsd_code", "fulmen", sysprims.map_bsd_to_fulmen),
+            ("fulmen_to_bsd", "fulmen_code", "bsd", sysprims.map_fulmen_to_bsd),
+        )
+        for table, source_key, target, fn in directions:
+            self.assertTrue(bsd[table], table)
+            for row in bsd[table]:
+                with self.subTest(table=table, code=row[source_key]):
+                    if row["disposition"] == "unmapped":
+                        want = None
+                    else:
+                        self.assertEqual(row["disposition"], "mapped")
+                        want = {
+                            "code": row[f"{target}_code"],
+                            "name": row[f"{target}_name"],
+                            "quality": row["quality"],
+                            "invertible": row["invertible"],
+                        }
+                    self.assertEqual(fn(row[source_key]), want)
 
 
 class SysprimsRecurrenceCorpusTests(unittest.TestCase):

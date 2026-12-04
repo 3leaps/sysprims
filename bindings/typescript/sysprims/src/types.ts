@@ -481,6 +481,17 @@ export interface CatalogSignalNumbers {
 	freebsd: number | null;
 }
 
+/**
+ * Per-platform support for a signal. Windows has no native level: `mapped`
+ * means mapped under a named convention, never native runtime support.
+ */
+export interface CatalogPlatformSupport {
+	linux: "native" | "unsupported";
+	darwin: "native" | "unsupported";
+	freebsd: "native" | "unsupported";
+	windows: "mapped" | "unsupported";
+}
+
 /** `128 + N` shell presentation code per Unix platform. */
 export interface CatalogShellCodes {
 	linux: number;
@@ -517,7 +528,7 @@ export interface CatalogSignal {
 	sendable: boolean;
 	catchable: boolean;
 	numbers: CatalogSignalNumbers;
-	windows_support: "mapped" | "unsupported";
+	platform_support: CatalogPlatformSupport;
 	windows_mapping: CatalogWindowsMapping | null;
 	shell_presentation_exit_codes: CatalogShellCodes;
 	double_tap_defaults: CatalogDoubleTapDefaults | null;

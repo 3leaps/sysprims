@@ -1,5 +1,5 @@
 {
-  "matrixSha256": "7b080340bd71cb6f8261a027ed212873dcf00fedcd1b156a7949686e989cf76b",
+  "matrixSha256": "aabfb0f3759c4d40eb9736516d3022dc6b0e20329b6384a43bd842baf98c4287",
   "publicValues": {
     "CatalogError": "Process catalog lookups",
     "ContainedProcess": "Managed containment lifecycle",
@@ -75,6 +75,7 @@
     "CatalogMappedCode": "Process catalog lookups",
     "CatalogObservedKind": "Process catalog lookups",
     "CatalogPlatform": "Process catalog lookups",
+    "CatalogPlatformSupport": "Process catalog lookups",
     "CatalogProfileComparison": "Process catalog lookups",
     "CatalogShellCodes": "Process catalog lookups",
     "CatalogShellPresentation": "Process catalog lookups",

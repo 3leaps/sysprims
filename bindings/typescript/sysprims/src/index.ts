@@ -88,6 +88,7 @@ export type {
 	CatalogMappedCode,
 	CatalogObservedKind,
 	CatalogPlatform,
+	CatalogPlatformSupport,
 	CatalogProfileComparison,
 	CatalogShellCodes,
 	CatalogShellPresentation,
@@ -765,6 +766,9 @@ export function matchSignalNames(pattern: string): string[] {
 // tables. No process control, I/O, or handler installation. Lookup failures
 // throw `CatalogError` (message starts with the catalog error code); argument
 // type and range failures throw `SysprimsError` (`InvalidArgument`).
+//
+// String arguments cross Node-API as UTF-8: a lone UTF-16 surrogate is replaced
+// with U+FFFD before the lookup, so such input never matches a catalog name.
 // -----------------------------------------------------------------------------
 
 function requireString(value: unknown, name: string): string {
@@ -800,6 +804,7 @@ export function shellPresentation(): CatalogShellPresentation {
 /**
  * Resolve a signal name, alias, or id (ASCII case-insensitive, trimmed) to its
  * full record. Throws `CatalogError` (`unknown_signal`) when nothing matches.
+ * Node-API replaces a lone UTF-16 surrogate in `query` with U+FFFD.
  */
 export function resolveSignal(query: string): CatalogSignal {
 	requireString(query, "query");
@@ -899,7 +904,8 @@ export function shellSignalExitCode(
 /**
  * Interpret an observed termination without over-claiming. An exit code in the
  * `128 + N` range yields only a candidate signal; it never proves signal
- * termination.
+ * termination. Throws `CatalogError` with `unknown_platform` first, then
+ * `unknown_observed_kind`.
  */
 export function interpretObservedExit(
 	kind: CatalogObservedKind,

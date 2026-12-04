@@ -101,10 +101,12 @@ function runVector(op: string, input: Json): Json {
 		case "resolve_windows_mapping": {
 			const s = resolveSignal(input.signal_id as string);
 			assert.equal(s.id, input.signal_id);
-			// windows_support has no native value: a mapping is never native.
+			const windows = s.platform_support.windows;
+			// WindowsSupport has no native level (only mapped or unsupported), so
+			// is_native is always false by contract; the adapter still derives it.
 			const out: Json = {
-				windows_support: s.windows_support,
-				is_native: (s.windows_support as string) === "native",
+				windows_support: windows,
+				is_native: (windows as string) === "native",
 			};
 			// The vector shape carries kind, convention, event, and event_code; a
 			// terminate_process mapping reports null for the console-event fields.
@@ -231,7 +233,7 @@ test("listCatalogSignals matches the exported signal records in order", () => {
 		assert.equal(got.sendable, caps.sendable);
 		assert.equal(got.catchable, caps.catchable);
 		assert.deepStrictEqual(got.numbers, want.platform_numbers);
-		assert.equal(got.windows_support, (want.platform_support as Json).windows);
+		assert.deepStrictEqual(got.platform_support, want.platform_support);
 		assert.deepStrictEqual(got.windows_mapping, want.windows_mapping);
 		assert.deepStrictEqual(
 			got.shell_presentation_exit_codes,
@@ -250,8 +252,14 @@ test("catalogSource matches the vendored PIN", () => {
 		fs
 			.readFileSync(path.join(exportDir(), "PIN"), "utf8")
 			.split("\n")
-			.filter((line) => line.trim().length > 0)
-			.map((line) => line.trim().split(/\s+/, 2)),
+			.map((line) => line.trimEnd())
+			.filter((line) => line.length > 0)
+			.map((line) => {
+				// Key is everything before the first space; the value keeps the rest.
+				const space = line.indexOf(" ");
+				assert.ok(space > 0, `malformed PIN line: ${line}`);
+				return [line.slice(0, space), line.slice(space + 1)];
+			}),
 	);
 	assert.deepStrictEqual(catalogSource(), {
 		repository: pin.crucible_repository,
@@ -341,6 +349,48 @@ test("catalog lookups beyond the vectors", () => {
 		),
 		"unknown_observed_kind",
 	);
+	// Platform is checked before the observed kind.
+	assert.equal(
+		codeOf(() =>
+			interpretObservedExit(
+				"stopped" as CatalogObservedKind,
+				1,
+				"plan9" as CatalogPlatform,
+			),
+		),
+		"unknown_platform",
+	);
+	assert.equal(
+		codeOf(() => resolveSignalNumber("plan9" as CatalogPlatform, 999)),
+		"unknown_platform",
+	);
+
+	// Echoed input is truncated to 64 characters.
+	const longMessage = (() => {
+		try {
+			shellSignalExitCode("term", "x".repeat(500) as CatalogPlatform);
+		} catch (err) {
+			assert.ok(err instanceof CatalogError);
+			assert.equal(err.code, "unknown_platform");
+			return err.message;
+		}
+		throw new Error("expected CatalogError");
+	})();
+	assert.ok(longMessage.includes(`"${"x".repeat(64)}"\u2026`), longMessage);
+	assert.ok(!longMessage.includes("x".repeat(65)), longMessage);
+
+	// Node-API replaces a lone surrogate with U+FFFD; the lookup then fails.
+	assert.equal(
+		codeOf(() => resolveSignal("SIG\ud800")),
+		"unknown_signal",
+	);
+	assert.throws(
+		() => shellSignalExitCode("term", "x\ud800" as CatalogPlatform),
+		(err: unknown) =>
+			err instanceof CatalogError &&
+			err.code === "unknown_platform" &&
+			err.message.includes('"x\ufffd"'),
+	);
 
 	for (const bad of [1.5, Number.NaN, 2 ** 31, -(2 ** 31) - 1]) {
 		assert.throws(
@@ -356,4 +406,68 @@ test("catalog lookups beyond the vectors", () => {
 			err instanceof SysprimsError &&
 			err.code === SysprimsErrorCode.InvalidArgument,
 	);
+});
+
+test("exitCodeInfo matches every exported exit-code row by code, name and alias", () => {
+	const rows = (load("exit-codes.data.json") as { exit_codes: Json[] })
+		.exit_codes;
+	assert.equal(rows.length, 58);
+	for (const row of rows) {
+		const want = {
+			code: row.code,
+			name: row.name,
+			category: row.category,
+			aliases: row.aliases,
+			description: row.description,
+			signal_id: row.signal_id ?? null,
+		};
+		assert.deepStrictEqual(exitCodeInfo(row.code as number), want);
+		assert.deepStrictEqual(exitCodeInfo(row.name as string), want);
+		for (const alias of row.aliases as string[]) {
+			assert.deepStrictEqual(exitCodeInfo(alias), want);
+		}
+	}
+});
+
+test("shellPresentation matches the exported convention", () => {
+	const sp = (load("exit-codes.data.json") as { shell_presentation: Json })
+		.shell_presentation;
+	assert.deepStrictEqual(shellPresentation(), {
+		offset: sp.offset,
+		lossy: sp.lossy,
+		semantics: sp.semantics,
+		description: sp.description,
+	});
+});
+
+test("BSD mappings match every exported row in both directions", () => {
+	const bsd = (load("exit-codes.data.json") as { bsd_sysexits: Json })
+		.bsd_sysexits;
+	const directions: Array<
+		[string, string, string, (code: number) => CatalogMappedCode | null]
+	> = [
+		["bsd_to_fulmen", "bsd_code", "fulmen", mapBsdToFulmen],
+		["fulmen_to_bsd", "fulmen_code", "bsd", mapFulmenToBsd],
+	];
+	for (const [table, sourceKey, target, fn] of directions) {
+		const rows = bsd[table] as Json[];
+		assert.ok(rows.length > 0, table);
+		for (const row of rows) {
+			let want: CatalogMappedCode | null = null;
+			if (row.disposition !== "unmapped") {
+				assert.equal(row.disposition, "mapped");
+				want = {
+					code: row[`${target}_code`] as number,
+					name: row[`${target}_name`] as string,
+					quality: row.quality as CatalogMappedCode["quality"],
+					invertible: row.invertible as boolean,
+				};
+			}
+			assert.deepStrictEqual(
+				fn(row[sourceKey] as number),
+				want,
+				`${table} ${row[sourceKey]}`,
+			);
+		}
+	}
 });

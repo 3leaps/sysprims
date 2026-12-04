@@ -29,7 +29,7 @@ or incompatible narrowing or widening is not.
 | N-API runtime functions | 48 | Every function is classified below. |
 | Public TypeScript functions | 44 | All remain public and patch-compatible. |
 | Other public runtime values | 15 | `SysprimsError`, `SysprimsErrorCode`, `CatalogError`, `ContainedProcess`, `ProcessHandle`, `MAX_SAFE_PID`, `SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGKILL`, `SIGPIPE`, `SIGALRM`, `SIGTERM`, `SIGUSR1`, and `SIGUSR2` remain public. |
-| Explicit package-root type exports | 60 | All remain public and patch-compatible. |
+| Explicit package-root type exports | 61 | All remain public and patch-compatible. |
 
 ## Public Capability Matrix
 
@@ -52,7 +52,7 @@ or incompatible narrowing or widening is not.
 | Signal one process | `sysprims_signal::kill`, `sysprims_signal::validate_pid` | `sysprimsSignalSend` | `signalSend`, `validatePid`; `MAX_SAFE_PID`, `SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGKILL`, `SIGPIPE`, `SIGALRM`, `SIGTERM`, `SIGUSR1`, `SIGUSR2` | exposed | Rust rejects unsafe PID values before platform conversion. Windows supports a limited signal set. |
 | Signal one process group | `sysprims_signal::killpg`, `sysprims_signal::validate_pgid` | `sysprimsSignalSendGroup` | `signalSendGroup`, `terminateGroup`, `forceKillGroup`, `validatePgid` | exposed | Unix only. Public APIs never encode groups as negative PIDs. |
 | Signal catalog and name-based dispatch | `sysprims_signal::{resolve_signal_name, match_signal_names, kill_by_name, kill_group_by_name}` | `sysprimsResolveSignalName`, `sysprimsMatchSignalNames`, `sysprimsKillByName`, `sysprimsKillGroupByName` | `resolveSignalName`, `matchSignalNames`, `killByName`, `killGroupByName` | exposed | Resolves and globs canonical signal names and short IDs across the 4-language signal conformance catalog. |
-| Process catalog lookups | `sysprims_signal::catalog::{SOURCE, signals, shell_presentation, resolve_signal_name, resolve_signal_number, exit_code, exit_code_by_name, map_bsd_to_fulmen, map_fulmen_to_bsd, compare_profile_code, shell_signal_exit_code, interpret_observed_exit}` | `sysprimsCatalogSource`, `sysprimsCatalogSignals`, `sysprimsCatalogShellPresentation`, `sysprimsCatalogResolveSignal`, `sysprimsCatalogResolveSignalNumber`, `sysprimsCatalogExitCode`, `sysprimsCatalogExitCodeByName`, `sysprimsCatalogMapBsdToFulmen`, `sysprimsCatalogMapFulmenToBsd`, `sysprimsCatalogCompareProfileCode`, `sysprimsCatalogShellSignalExitCode`, `sysprimsCatalogInterpretObservedExit` | `catalogSource`, `listCatalogSignals`, `resolveSignal`, `resolveSignalNumber`, `exitCodeInfo`, `mapBsdToFulmen`, `mapFulmenToBsd`, `compareProfileCode`, `shellSignalExitCode`, `interpretObservedExit`, `shellPresentation`, `CatalogError`; `CatalogDoubleTapDefaults`, `CatalogErrorCode`, `CatalogExitCode`, `CatalogExitInterpretation`, `CatalogExitProfile`, `CatalogMappedCode`, `CatalogObservedKind`, `CatalogPlatform`, `CatalogProfileComparison`, `CatalogShellCodes`, `CatalogShellPresentation`, `CatalogSignal`, `CatalogSignalNumbers`, `CatalogSource`, `CatalogWindowsMapping` | exposed | Pure synchronous lookups over static tables generated from the pinned crucible `process-catalog/v0` export; no process control, I/O, or handler installation. Lookup failures throw `CatalogError` carrying the catalog error code; argument type and range failures throw `SysprimsError`. Exercised by the crucible conformance vectors. |
+| Process catalog lookups | `sysprims_signal::catalog::{SOURCE, signals, shell_presentation, resolve_signal_name, resolve_signal_number, exit_code, exit_code_by_name, map_bsd_to_fulmen, map_fulmen_to_bsd, compare_profile_code, shell_signal_exit_code, interpret_observed_exit}` | `sysprimsCatalogSource`, `sysprimsCatalogSignals`, `sysprimsCatalogShellPresentation`, `sysprimsCatalogResolveSignal`, `sysprimsCatalogResolveSignalNumber`, `sysprimsCatalogExitCode`, `sysprimsCatalogExitCodeByName`, `sysprimsCatalogMapBsdToFulmen`, `sysprimsCatalogMapFulmenToBsd`, `sysprimsCatalogCompareProfileCode`, `sysprimsCatalogShellSignalExitCode`, `sysprimsCatalogInterpretObservedExit` | `catalogSource`, `listCatalogSignals`, `resolveSignal`, `resolveSignalNumber`, `exitCodeInfo`, `mapBsdToFulmen`, `mapFulmenToBsd`, `compareProfileCode`, `shellSignalExitCode`, `interpretObservedExit`, `shellPresentation`, `CatalogError`; `CatalogDoubleTapDefaults`, `CatalogErrorCode`, `CatalogExitCode`, `CatalogExitInterpretation`, `CatalogExitProfile`, `CatalogMappedCode`, `CatalogObservedKind`, `CatalogPlatform`, `CatalogPlatformSupport`, `CatalogProfileComparison`, `CatalogShellCodes`, `CatalogShellPresentation`, `CatalogSignal`, `CatalogSignalNumbers`, `CatalogSource`, `CatalogWindowsMapping` | exposed | Pure synchronous lookups over static tables generated from the pinned crucible `process-catalog/v0` export; no process control, I/O, or handler installation. Lookup failures throw `CatalogError` carrying the catalog error code; argument type and range failures throw `SysprimsError`. String arguments cross Node-API as UTF-8, which replaces a lone UTF-16 surrogate with U+FFFD. Exercised by the crucible conformance vectors. |
 | Process-bound signal and exit handle | `sysprims_signal::{open_process_handle, open_process_handle_verified, ProcessHandle}` | `sysprimsProcessHandleOpen`, `sysprimsProcessHandleExited`, `sysprimsProcessHandleSignal`, `sysprimsProcessHandleClose` | `openProcessHandle`, `openProcessHandleVerified`, `ProcessHandle`; `OpenProcessHandleOptions`, `SignalBinding` | exposed | Brackets handle registration with native process start-identity checks and binds signal delivery to an OS descriptor/handle (`pidfd` on Linux `>= 5.3`, `HANDLE` on Windows) or re-checks the `kqueue` exit watch and `kinfo_proc` start-identity before numeric `kill` on macOS. |
 | Graceful direct termination | `sysprims_signal::terminate` | `sysprimsTerminate` | `terminate` | exposed | SIGTERM on Unix; immediate `TerminateProcess` semantics on Windows. |
 | Forced direct termination | `sysprims_signal::force_kill` | `sysprimsForceKill` | `forceKill` | exposed | SIGKILL on Unix and immediate termination on Windows. |
@@ -160,14 +160,15 @@ rather than claiming physical encapsulation.
 
 ## Public Type Export Inventory
 
-The emitted package root must continue to export these 60 explicit type names:
+The emitted package root must continue to export these 61 explicit type names:
 
 `AncestorsOptions`, `AncestorsResult`, `BatchKillFailure`, `BatchKillResult`,
 `CatalogDoubleTapDefaults`, `CatalogErrorCode`, `CatalogExitCode`,
 `CatalogExitInterpretation`, `CatalogExitProfile`, `CatalogMappedCode`,
-`CatalogObservedKind`, `CatalogPlatform`, `CatalogProfileComparison`,
-`CatalogShellCodes`, `CatalogShellPresentation`, `CatalogSignal`,
-`CatalogSignalNumbers`, `CatalogSource`, `CatalogWindowsMapping`,
+`CatalogObservedKind`, `CatalogPlatform`, `CatalogPlatformSupport`,
+`CatalogProfileComparison`, `CatalogShellCodes`, `CatalogShellPresentation`,
+`CatalogSignal`, `CatalogSignalNumbers`, `CatalogSource`,
+`CatalogWindowsMapping`,
 `ContainedProcessWaitOptions`, `ContainmentCompletion`, `ContainmentIdentity`,
 `ContainmentSnapshot`, `CpuMode`, `DescendantsLevel`, `DescendantsOptions`,
 `DescendantsResult`, `FdFilter`, `FdSnapshot`, `GuardAction`, `GuardConfig`,

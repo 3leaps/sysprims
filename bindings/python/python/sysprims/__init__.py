@@ -685,6 +685,13 @@ def _require_str(value: Any, name: str) -> str:
             SysprimsErrorCode.INVALID_ARGUMENT,
             f"{name} must be a str, not {type(value).__name__}",
         )
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise SysprimsError(
+            SysprimsErrorCode.INVALID_ARGUMENT,
+            f"{name} must be encodable as UTF-8 (lone surrogates are refused)",
+        ) from None
     return value
 
 
@@ -757,9 +764,8 @@ def exit_code_info(code_or_name: int | str) -> dict[str, Any]:
     `CatalogError` (`unknown_exit_code`) when nothing matches.
     """
     if isinstance(code_or_name, str):
-        result: dict[str, Any] = _call_catalog(
-            _native.catalog_exit_code_by_name, code_or_name
-        )
+        name = _require_str(code_or_name, "code_or_name")
+        result: dict[str, Any] = _call_catalog(_native.catalog_exit_code_by_name, name)
         return result
     checked = _require_i32(code_or_name, "code_or_name")
     result = _call_catalog(_native.catalog_exit_code, checked)
@@ -822,6 +828,8 @@ def interpret_observed_exit(kind: str, value: int, platform: str) -> dict[str, A
     Returns `{proves_signal_termination, candidate_shell_presentation_signal,
     terminating_signal}` with signal ids or `None`. An exit code in the
     `128 + N` range yields only a candidate; it never proves signal termination.
+    Raises `CatalogError` with `unknown_platform` first, then
+    `unknown_observed_kind`.
     """
     checked_kind = _require_str(kind, "kind")
     checked_value = _require_i32(value, "value")

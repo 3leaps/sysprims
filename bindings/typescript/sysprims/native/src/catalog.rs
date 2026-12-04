@@ -1,19 +1,30 @@
 // SPDX-License-Identifier: MIT OR Apache-2.0
 
-//! JSON projection of the process catalog (`sysprims_signal::catalog`, the
-//! pinned crucible `process-catalog/v0` tables) for the TypeScript addon.
+//! JSON projection of the process catalog for the Python and TypeScript
+//! bindings. bindings/python/src/catalog.rs and
+//! bindings/typescript/sysprims/native/src/catalog.rs must stay byte-identical
+//! (checked by scripts/check-binding-catalog-copies.sh).
 //!
-//! The Python binding carries an identical copy of this module
-//! (`bindings/python/src/catalog.rs`); keep them in step.
-//! Record keys are the contract's snake_case spellings. Lookup failures carry
-//! the contract error code (`unknown_signal`, ...). `unknown_profile` and
-//! `unknown_observed_kind` are binding-local argument codes, not contract codes.
+//! The tables come from `sysprims_signal::catalog`, generated from the pinned
+//! crucible `process-catalog/v0` export. Record keys are the contract's
+//! snake_case spellings. Lookup failures carry the contract error code
+//! (`unknown_signal`, ...). `unknown_profile` and `unknown_observed_kind` are
+//! not contract codes; they are shared by the Go catalog package and both
+//! bindings for open-string arguments.
+//!
+//! Check order (shared with the Go catalog package): the caller validates
+//! argument shape, type and range first; then the platform
+//! (`unknown_platform`), then the profile (`unknown_profile`), then the
+//! observed kind (`unknown_observed_kind`), then the lookup itself.
 
 use serde_json::{json, Value};
 use sysprims_signal::catalog::{
     self as cat, CatalogError, ExitProfile, MappedCode, ObservedTermination, Platform, Signal,
-    WindowsMapping,
+    UnixSupport, WindowsMapping,
 };
+
+/// Longest slice of caller input echoed back in an error message, in chars.
+const MAX_ECHO_CHARS: usize = 64;
 
 /// A catalog lookup failure: a stable code plus a human message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -33,18 +44,56 @@ impl From<CatalogError> for LookupError {
 
 type LookupResult = Result<Value, LookupError>;
 
+/// Debug-quoted caller input, truncated to `MAX_ECHO_CHARS` chars.
+fn echo(value: &str) -> String {
+    let mut chars = value.chars();
+    let head: String = chars.by_ref().take(MAX_ECHO_CHARS).collect();
+    if chars.next().is_some() {
+        format!("{head:?}\u{2026}")
+    } else {
+        format!("{head:?}")
+    }
+}
+
 fn platform(value: &str) -> Result<Platform, LookupError> {
     Platform::parse(value).map_err(|err| LookupError {
         code: err.code(),
-        message: format!("unknown platform {value:?} (expected linux, darwin, freebsd or windows)"),
+        message: format!(
+            "unknown platform {} (expected linux, darwin, freebsd or windows)",
+            echo(value)
+        ),
     })
 }
 
 fn profile(value: &str) -> Result<ExitProfile, LookupError> {
     ExitProfile::parse(value).ok_or_else(|| LookupError {
         code: "unknown_profile",
-        message: format!("unknown exit profile {value:?} (expected fulmen or bsd-sysexits)"),
+        message: format!(
+            "unknown exit profile {} (expected fulmen or bsd-sysexits)",
+            echo(value)
+        ),
     })
+}
+
+fn observed(kind: &str, value: i32) -> Result<ObservedTermination, LookupError> {
+    match kind {
+        "exited" => Ok(ObservedTermination::Exited(value)),
+        "signaled" => Ok(ObservedTermination::Signaled(value)),
+        other => Err(LookupError {
+            code: "unknown_observed_kind",
+            message: format!(
+                "unknown observed kind {} (expected exited or signaled)",
+                echo(other)
+            ),
+        }),
+    }
+}
+
+const fn unix_support(support: UnixSupport) -> &'static str {
+    match support {
+        UnixSupport::Native => "native",
+        UnixSupport::Unsupported => "unsupported",
+    }
 }
 
 fn windows_mapping(mapping: Option<WindowsMapping>) -> Value {
@@ -70,6 +119,7 @@ fn windows_mapping(mapping: Option<WindowsMapping>) -> Value {
 /// The full record for one signal.
 pub(crate) fn signal_record(sig: &Signal) -> Value {
     let shell = sig.shell_presentation_exit_codes;
+    let support = sig.platform_support;
     json!({
         "id": sig.id,
         "name": sig.name,
@@ -82,7 +132,12 @@ pub(crate) fn signal_record(sig: &Signal) -> Value {
             "darwin": sig.number(Platform::Darwin),
             "freebsd": sig.number(Platform::FreeBsd),
         },
-        "windows_support": sig.platform_support.windows.as_str(),
+        "platform_support": {
+            "linux": unix_support(support.linux),
+            "darwin": unix_support(support.darwin),
+            "freebsd": unix_support(support.freebsd),
+            "windows": support.windows.as_str(),
+        },
         "windows_mapping": windows_mapping(sig.windows_mapping),
         "shell_presentation_exit_codes": {
             "linux": shell.linux,
@@ -182,7 +237,9 @@ pub(crate) fn map_fulmen_to_bsd(code: i32) -> Value {
 
 /// Compare what one numeric code means in two profiles.
 pub(crate) fn compare_profile_code(code: i32, left: &str, right: &str) -> LookupResult {
-    let c = cat::compare_profile_code(code, profile(left)?, profile(right)?);
+    let left = profile(left)?;
+    let right = profile(right)?;
+    let c = cat::compare_profile_code(code, left, right);
     Ok(json!({
         "equivalent": c.equivalent,
         "left_name": c.left_name,
@@ -198,17 +255,8 @@ pub(crate) fn shell_signal_exit_code(signal_id: &str, platform_name: &str) -> Lo
 
 /// Interpret an observed termination without over-claiming.
 pub(crate) fn interpret_observed_exit(kind: &str, value: i32, platform_name: &str) -> LookupResult {
-    let observed = match kind {
-        "exited" => ObservedTermination::Exited(value),
-        "signaled" => ObservedTermination::Signaled(value),
-        other => {
-            return Err(LookupError {
-                code: "unknown_observed_kind",
-                message: format!("unknown observed kind {other:?} (expected exited or signaled)"),
-            })
-        }
-    };
-    let r = cat::interpret_observed_exit(observed, platform(platform_name)?);
+    let p = platform(platform_name)?;
+    let r = cat::interpret_observed_exit(observed(kind, value)?, p);
     Ok(json!({
         "proves_signal_termination": r.proves_signal_termination,
         "candidate_shell_presentation_signal": r.candidate_shell_presentation_signal.map(|s| s.id),

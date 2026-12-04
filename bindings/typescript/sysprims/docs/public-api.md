@@ -4,7 +4,7 @@
 
 This document is generated from emitted package declarations and the reviewed native surface contract. See [Capability Intent Matrix](capability-intent-matrix.md) for policy and lifecycle rationale.
 
-Summary: 59 public values, 67 public types, and 48 N-API callables.
+Summary: 59 public values, 68 public types, and 48 N-API callables.
 
 ## Public Values
 
@@ -83,10 +83,11 @@ Summary: 59 public values, 67 public types, and 48 N-API callables.
 - `CatalogMappedCode`: export interface CatalogMappedCode { code: number; name: string; quality: "exact" | "partial"; invertible: boolean; } (Process catalog lookups)
 - `CatalogObservedKind`: export type CatalogObservedKind = "exited" | "signaled"; (Process catalog lookups)
 - `CatalogPlatform`: export type CatalogPlatform = "linux" | "darwin" | "freebsd" | "windows"; (Process catalog lookups)
+- `CatalogPlatformSupport`: export interface CatalogPlatformSupport { linux: "native" | "unsupported"; darwin: "native" | "unsupported"; freebsd: "native" | "unsupported"; windows: "mapped" | "unsupported"; } (Process catalog lookups)
 - `CatalogProfileComparison`: export interface CatalogProfileComparison { equivalent: boolean; left_name: string | null; right_name: string | null; } (Process catalog lookups)
 - `CatalogShellCodes`: export interface CatalogShellCodes { linux: number; darwin: number; freebsd: number; } (Process catalog lookups)
 - `CatalogShellPresentation`: export interface CatalogShellPresentation { offset: number; lossy: boolean; semantics: string; description: string; } (Process catalog lookups)
-- `CatalogSignal`: export interface CatalogSignal { id: string; name: string; aliases: string[]; description: string; sendable: boolean; catchable: boolean; numbers: CatalogSignalNumbers; windows_support: "mapped" | "unsupported"; windows_mapping: CatalogWindowsMapping | null; shell_presentation_exit_codes: CatalogShellCodes; double_tap_defaults: CatalogDoubleTapDefaults | null; } (Process catalog lookups)
+- `CatalogSignal`: export interface CatalogSignal { id: string; name: string; aliases: string[]; description: string; sendable: boolean; catchable: boolean; numbers: CatalogSignalNumbers; platform_support: CatalogPlatformSupport; windows_mapping: CatalogWindowsMapping | null; shell_presentation_exit_codes: CatalogShellCodes; double_tap_defaults: CatalogDoubleTapDefaults | null; } (Process catalog lookups)
 - `CatalogSignalNumbers`: export interface CatalogSignalNumbers { linux: number | null; darwin: number | null; freebsd: number | null; } (Process catalog lookups)
 - `CatalogSource`: export interface CatalogSource { repository: string; ref: string; commit: string; contract: string; contract_version: string; manifest_digest: string; } (Process catalog lookups)
 - `CatalogWindowsMapping`: export type CatalogWindowsMapping = { kind: "console_event"; convention: string; event: string; event_code: number; } | { kind: "terminate_process"; api: string; }; (Process catalog lookups)
