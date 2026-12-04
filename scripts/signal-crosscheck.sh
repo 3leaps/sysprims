@@ -90,6 +90,7 @@ rm -f "${work}/oot/catalog/"*_test.go
 	GOWORK=off \
 		CGO_ENABLED=0 \
 		SIGNAL_CONFORMANCE_VECTORS="${ROOT}/testdata/conformance/signal/vectors.json" \
+		SIGNAL_MANAGER_VECTORS="${ROOT}/testdata/conformance/signal-manager/reducer.vectors.json" \
 		go test -count=1 ./syserror/... ./signal/... >/dev/null
 	GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./syserror/... ./signal/...
 	GOWORK=off CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./syserror/... ./signal/...

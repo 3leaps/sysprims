@@ -54,6 +54,7 @@ cp -R proc "${work}/oot/proc"
 	GOWORK=off \
 		CGO_ENABLED=0 \
 		PROC_CONFORMANCE_VECTORS="${ROOT}/testdata/conformance/proc/vectors.json" \
+		SIGNAL_MANAGER_VECTORS="${ROOT}/testdata/conformance/signal-manager/reducer.vectors.json" \
 		go test -count=1 ./syserror/... ./signal/... ./proc/... >/dev/null
 	GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./syserror/... ./signal/... ./session/... ./timeout/... ./proc/...
 	GOWORK=off CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./syserror/... ./signal/... ./session/... ./timeout/... ./proc/...

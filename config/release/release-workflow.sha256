@@ -1,5 +1,5 @@
 4c0fbd0db0abfc23519e750c99e25c1c4c607630e63a61d2d061498250778735  .github/actions/setup-rust/action.yml
-649bfec4ca3da471f25d5a1f911bb99c322a9e3ddc52efcb33814753d06f7bd5  .github/workflows/ci.yml
+a9319d374bb8a310682bc85ffb6d2a9eb51e98b493edb0075c9ca430ed634b64  .github/workflows/ci.yml
 156318df9ebb5cf9375fb5e2073c723df9bbf251f84c3f20077d81ec7a8679f2  .github/workflows/registry-publish.yml
 559e3bdb1e5ed9bf8234a6e748d785122e61331dd11b69c3cf4fc7b1d65ef96f  .github/workflows/release.yml
 626b2c918fd42199218257685f40ee6d38a5bd45f87162a99b91f926c8abc05d  .github/workflows/typescript-bindings.yml

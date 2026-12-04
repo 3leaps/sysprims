@@ -52,6 +52,9 @@ built:
 | `double_tap` | `None`, or `{window_ms, exit_code}` | `None`; `DoubleTap::from_catalog()` gives `{2000, 130}` from the catalog `int` `double_tap_defaults` | `window_ms` 1..=60000; `exit_code` 1..=255 |
 | `grace_ms` | Per shutdown signal: `None` (no deadline) or a millisecond deadline | `None` for both `int` and `term` | 0..=86400000 |
 
+A `double_tap` without `int` in `subscriptions` is refused
+(`double_tap_without_int`), because it could never fire.
+
 With these bounds `now_ms + grace_ms` cannot overflow, and the reducer
 computes it with checked arithmetic. A deadline is never wrapped.
 

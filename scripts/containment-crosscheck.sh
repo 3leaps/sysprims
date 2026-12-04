@@ -53,6 +53,7 @@ cp -R timeout "${work}/oot/timeout"
 		SIGNAL_CONFORMANCE_VECTORS="${ROOT}/testdata/conformance/signal/vectors.json" \
 		SESSION_CONFORMANCE_VECTORS="${ROOT}/testdata/conformance/session/vectors.json" \
 		TIMEOUT_CONFORMANCE_VECTORS="${ROOT}/testdata/conformance/timeout/vectors.json" \
+		SIGNAL_MANAGER_VECTORS="${ROOT}/testdata/conformance/signal-manager/reducer.vectors.json" \
 		go test -count=1 ./syserror/... ./signal/... ./session/... ./timeout/... >/dev/null
 	GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./syserror/... ./signal/... ./session/... ./timeout/...
 	GOWORK=off CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./syserror/... ./signal/... ./session/... ./timeout/...

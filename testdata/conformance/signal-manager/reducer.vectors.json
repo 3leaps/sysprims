@@ -1582,6 +1582,150 @@
         }
       ],
       "final_phase": "shutting_down"
+    },
+    {
+      "id": "clamp-applies-to-double-tap-gap",
+      "notes": "a reversed int is measured from the clamped clock, so it is outside the window",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": {
+          "window_ms": 2000,
+          "exit_code": 130
+        },
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "int"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 5000
+          },
+          "effects": []
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 1000
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 7000
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "force_exit_requested",
+              "code": 130,
+              "reason": "double_tap"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "clamp-applies-to-deadline-base",
+      "notes": "a reversed shutdown signal starts its deadline from the clamped clock",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": 1000
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 5000
+          },
+          "effects": []
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 1000
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 5999
+          },
+          "effects": []
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 6000
+          },
+          "effects": [
+            {
+              "effect": "force_exit_requested",
+              "code": 143,
+              "reason": "grace_expired"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
     }
   ],
   "max_now_ms": 9007199254740991

@@ -349,6 +349,7 @@ jobs:
           corpus="$PWD/crates/sysprims-evidence/tests/identity-evidence-v0"
           parity="$PWD/crates/sysprims-evidence/tests/parity-cases.json"
           sigvec="$PWD/testdata/conformance/signal/vectors.json"
+          sigmgrvec="$PWD/testdata/conformance/signal-manager/reducer.vectors.json"
           sessvec="$PWD/testdata/conformance/session/vectors.json"
           timeoutvec="$PWD/testdata/conformance/timeout/vectors.json"
           procvec="$PWD/testdata/conformance/proc/vectors.json"
@@ -370,6 +371,7 @@ jobs:
           EVIDENCE_CORPUS_DIR="$corpus" \
             EVIDENCE_PARITY_CASES="$parity" \
             SIGNAL_CONFORMANCE_VECTORS="$sigvec" \
+            SIGNAL_MANAGER_VECTORS="$sigmgrvec" \
             SESSION_CONFORMANCE_VECTORS="$sessvec" \
             TIMEOUT_CONFORMANCE_VECTORS="$timeoutvec" \
             PROC_CONFORMANCE_VECTORS="$procvec" \

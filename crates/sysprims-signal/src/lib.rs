@@ -34,6 +34,7 @@ pub(crate) const TERMINATE_SIGNAL: i32 = SIGTERM;
 pub(crate) const FORCE_KILL_SIGNAL: i32 = SIGKILL;
 
 pub mod handle;
+pub mod manager;
 pub use handle::{
     open_process_handle, open_process_handle_verified, with_forced_checked_numeric_for_test,
     ProcessHandle, SignalBinding,
