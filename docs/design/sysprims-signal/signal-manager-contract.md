@@ -148,8 +148,12 @@ Consequences pinned by the vectors:
   worker**, in order. So a slow handler or a blocked hook never delays a
   deadline or the second-`int` decision.
 - **Joining and teardown.**
-  - `stop()` and `shutdown_complete()` may be called from a callback; they only
-    enqueue.
+  - `stop()` may be called from a callback; it only enqueues.
+    `shutdown_complete` is internal: the callback worker sends it when the
+    shutdown hook chain finishes, or at once when there are no hooks. v0.6
+    has no public manual-completion API.
+  - Callbacks already queued when the listener stops still run on the
+    callback worker.
   - Drop joins the dispatch thread unless it runs on that thread, in which case
     it does not join.
   - Drop does not wait for the callback worker. A callback that is already
