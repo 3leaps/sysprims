@@ -320,6 +320,7 @@ test("registry promotion requires every listed crate and all Go modules from the
   const live = remoteRequirements(process.cwd(), "HEAD", version);
   const listed = readFileSync("config/release/publishable-crates.txt", "utf8").split("\n").filter(Boolean);
   assert.deepEqual(live.crates, listed);
+  assert.ok(live.crates.includes("sysprims-catalog"));
   assert.ok(live.crates.includes("sysprims-evidence"));
   assert.ok(live.crates.includes("sysprims-recurrence"));
   const headLegacyGo = spawnSync("git", ["ls-tree", "HEAD", "--", "bindings/go/sysprims/go.mod"], { encoding: "utf8" }).stdout.trim() !== "";
