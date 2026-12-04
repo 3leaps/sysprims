@@ -52,7 +52,8 @@ use sysprims_core::schema::{
     WAIT_PID_RESULT_V1,
 };
 use sysprims_core::time::now_rfc3339;
-use sysprims_core::{get_platform, guard_signals, time, SysprimsError, SysprimsResult};
+use sysprims_core::{get_platform, time, SysprimsError, SysprimsResult};
+use sysprims_signal::guard;
 
 // Platform-specific implementations
 #[cfg(target_os = "linux")]
@@ -1539,10 +1540,9 @@ pub enum StopReason {
 pub struct GuardStopHandle {
     /// Programmatic stop flag — set by stop(), distinct from signal flag.
     requested: Arc<std::sync::atomic::AtomicBool>,
-    /// Write-only handle to GuardSignals' stop flag.
-    signals_flag: guard_signals::StopFlagHandle,
-    /// Clone of SignalManager — calling stop() unblocks listen().
-    manager: guard_signals::SignalManager,
+    /// Stops the runner's `GuardSignals`: sets its stop flag and stops its
+    /// signal manager.
+    signals: guard::GuardStopRequest,
 }
 
 impl GuardStopHandle {
@@ -1553,10 +1553,9 @@ impl GuardStopHandle {
     pub fn stop(&self) {
         self.requested
             .store(true, std::sync::atomic::Ordering::SeqCst);
-        // Set the GuardSignals stop flag so should_stop() returns true
-        self.signals_flag.set();
-        // Unblock the signal listener thread
-        self.manager.stop();
+        // Set the GuardSignals stop flag so should_stop() returns true, and
+        // stop the signal manager.
+        self.signals.stop();
     }
 }
 
@@ -1619,7 +1618,7 @@ impl std::fmt::Debug for GuardStopHandle {
 /// ```
 pub struct GuardRunner {
     config: GuardRunnerConfig,
-    signals: guard_signals::GuardSignals,
+    signals: guard::GuardSignals,
     tick: time::Tick,
     /// Tracks whether stop was requested programmatically (vs signal).
     stop_requested: Arc<std::sync::atomic::AtomicBool>,
@@ -1629,9 +1628,14 @@ impl GuardRunner {
     /// Create a new runner. Sets up signal handlers and tick scheduler.
     ///
     /// Does not start the loop — call [`run()`](Self::run) to begin.
+    ///
+    /// Only one runner (one [`GuardSignals`](guard::GuardSignals)) can be
+    /// alive in a process at a time; creating a second one while the first
+    /// is alive fails. See [`guard::GuardSignals`] for signal behaviour,
+    /// including the double-tap Ctrl+C exit (code 130).
     pub fn new(config: GuardRunnerConfig) -> SysprimsResult<Self> {
-        let signals = guard_signals::GuardSignals::start()?;
         let tick = time::Tick::new(config.interval)?;
+        let signals = guard::GuardSignals::start()?;
         Ok(Self {
             config,
             signals,
@@ -1647,8 +1651,7 @@ impl GuardRunner {
     pub fn stop_handle(&self) -> GuardStopHandle {
         GuardStopHandle {
             requested: Arc::clone(&self.stop_requested),
-            signals_flag: self.signals.stop_flag_handle(),
-            manager: self.signals.manager().clone(),
+            signals: self.signals.stop_handle(),
         }
     }
 
@@ -1718,7 +1721,7 @@ impl GuardRunner {
     }
 
     /// Access the underlying signal controller (for testing).
-    pub fn signals(&self) -> &guard_signals::GuardSignals {
+    pub fn signals(&self) -> &guard::GuardSignals {
         &self.signals
     }
 }

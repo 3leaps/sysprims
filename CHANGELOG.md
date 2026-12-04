@@ -36,6 +36,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   crucible vectors.
 - `make catalog-pin-check` (part of `make check`) and
   `make catalog-sync CRUCIBLE_REF=<tag>`.
+- Signal manager in `sysprims_signal::manager` (Rust) and the Go `signal`
+  package, specified by
+  `docs/design/sysprims-signal/signal-manager-contract.md`. It has a pure
+  policy reducer (`Policy`, `State`, `reduce`; Go `ManagerPolicy`,
+  `ManagerState`, `Reduce`) with explicit subscriptions (default `int` and
+  `term`), an optional double-tap force exit (default window and exit code from
+  the catalog), and an optional shutdown grace deadline. Rust and Go pass the
+  same reducer vectors in `testdata/conformance/signal-manager`.
+  - The runtime is `SignalManager` (Go `Manager`): handlers per signal,
+    shutdown hooks, diagnostics, and an opt-in exit adapter. The core never
+    exits the process. Only one manager can be active per process. Stop is
+    sticky, restores the previous signal dispositions, and removes the console
+    handler.
+  - The Rust Unix backend uses `sigaction` and a self-pipe. Signals that are
+    ignored at start are left ignored, and a handler installed by someone else
+    is refused. The Rust Windows backend uses `SetConsoleCtrlHandler`. The Go
+    runtime uses `os/signal`.
+  - The signal manager is ported from rsfulmen v0.3.1 and relicensed to MIT OR
+    Apache-2.0 (see `NOTICE`).
 
 ### Changed
 
@@ -84,6 +103,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     against the target ABI at compile time (`libc` / `syscall`). Unix targets
     the catalog does not cover (for example `linux/mips`, NetBSD, OpenBSD,
     Solaris) now fail to compile instead of using Linux numbers.
+- **Breaking:** the guard-loop signal controller moves from
+  `sysprims_core::guard_signals` to `sysprims_signal::guard` and runs on the
+  new signal manager. There is no compatibility shim.
+  - `GuardSignals` and `StopFlagHandle` move unchanged in name.
+    `GuardSignals::manager()` returns `sysprims_signal::manager::SignalManager`.
+    The rsfulmen re-exports `SignalManager`, `DoubleTapConfig` and
+    `SignalManagerError` are removed.
+  - New: `GuardSignals::stop_handle()` returns a `GuardStopRequest`
+    (`Clone + Send + Sync`) that stops the guard from another thread.
+  - Only one `GuardSignals` (or `sysprims_proc::GuardRunner`) can be active per
+    process. A second one fails to start until the first is dropped.
+  - A second Ctrl+C within 2 s still exits with 130, through the manager's
+    process exit adapter. When the guard finishes, the previous signal
+    dispositions are restored, so a Ctrl+C after `request_stop` takes the
+    default action.
+  - `GuardRunner::signals()` returns `&sysprims_signal::guard::GuardSignals`.
+    `GuardRunner::new` rejects a zero tick interval before registering signal
+    handlers.
+- sysprims no longer depends on `rsfulmen`. Its transitive dependencies
+  `signal-hook`, `signal-hook-registry`, `ctrlc` and `nix` 0.32 leave the
+  tree with it.
 - `sysprims kill --list` prints the signal table ordered by signal number.
 - Go `signal` package delegates lookups to the new `catalog` package and
   defines its `SIG*` constants per OS from the catalog tables.

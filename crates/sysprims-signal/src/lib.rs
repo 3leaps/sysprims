@@ -4,6 +4,8 @@
 //! - Process signal dispatch by PID ([`kill`])
 //! - Process group signal dispatch by PGID ([`killpg`], Unix-only)
 //! - Convenience wrappers ([`terminate`], [`force_kill`], etc.)
+//! - The signal manager ([`manager`]) and the guard-loop controller built on
+//!   it ([`guard`])
 //!
 //! Errors use the canonical [`sysprims_core::SysprimsError`] type.
 //!
@@ -33,6 +35,8 @@ pub const MAX_SAFE_PID: u32 = i32::MAX as u32;
 pub(crate) const TERMINATE_SIGNAL: i32 = SIGTERM;
 pub(crate) const FORCE_KILL_SIGNAL: i32 = SIGKILL;
 
+#[cfg(any(unix, windows))]
+pub mod guard;
 pub mod handle;
 pub mod manager;
 pub use handle::{
