@@ -169,6 +169,14 @@ Consequences pinned by the vectors:
 - **Coalescing.** POSIX signals of the same number can coalesce. The vectors
   prove behaviour for **delivered** events only; they do not prove that
   every physical Ctrl+C is observed.
+- **Notes:**
+  - `reload_requested` carries no built-in reload chain. Handlers
+    registered for `hup` run, and the application decides what a reload means.
+  - A shutdown hook registered after the chain has started never runs.
+  - A failed `start()` leaves the manager idle, so `start()` can be retried.
+    The exception is a failure caused by `stop()`, which is sticky.
+  - Rust programs ignore SIGPIPE at startup, so a Rust subscription to
+    `pipe` is reported as skipped.
 - **Test injection** is available only behind a test feature or build tag,
   and never synthesizes signals in production code paths.
 

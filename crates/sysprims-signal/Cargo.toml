@@ -18,10 +18,13 @@ default = []
 privileged-tests = []
 # Enables tests that require multiple user accounts (permission tests)
 cross-user-tests = []
+# Exposes `SignalManager::inject` for tests. Never enable in production builds.
+test-util = []
 
 [dependencies]
 sysprims-core.workspace = true
 sysprims-catalog.workspace = true
+thiserror.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
@@ -33,3 +36,9 @@ windows-sys = { workspace = true }
 canonprims-core.workspace = true
 canonprims-json.workspace = true
 serde_json = { workspace = true, features = ["float_roundtrip"] }
+
+# Child-process qualification of the native signal manager backend. A custom
+# harness re-executes this binary as an isolated child per scenario.
+[[test]]
+name = "manager_native"
+harness = false
