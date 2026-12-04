@@ -1542,8 +1542,8 @@
       "final_phase": "shutting_down"
     },
     {
-      "id": "max-time-with-max-grace",
-      "notes": "the largest time plus the largest grace does not overflow",
+      "id": "deadline-past-ceiling-refused",
+      "notes": "a deadline later than MAX_NOW_MS could never be reached, so the shutdown signal is refused with deadline_overflow and the state is unchanged",
       "policy": {
         "subscriptions": [
           "int",
@@ -1560,7 +1560,40 @@
           "event": {
             "type": "signal",
             "id": "term",
+            "now_ms": 9007199168340992
+          },
+          "error": "deadline_overflow"
+        },
+        {
+          "event": {
+            "type": "tick",
             "now_ms": 9007199254740991
+          },
+          "effects": []
+        }
+      ],
+      "final_phase": "running"
+    },
+    {
+      "id": "deadline-at-ceiling-expires",
+      "notes": "a deadline equal to MAX_NOW_MS is accepted and expires at MAX_NOW_MS",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": 86400000
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 9007199168340991
           },
           "effects": [
             {
@@ -1576,12 +1609,28 @@
         {
           "event": {
             "type": "tick",
-            "now_ms": 9007199254740991
+            "now_ms": 9007199254740990
           },
           "effects": []
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 9007199254740991
+          },
+          "effects": [
+            {
+              "effect": "force_exit_requested",
+              "code": 143,
+              "reason": "grace_expired"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
         }
       ],
-      "final_phase": "shutting_down"
+      "final_phase": "stopped"
     },
     {
       "id": "clamp-applies-to-double-tap-gap",

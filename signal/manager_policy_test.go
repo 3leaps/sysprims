@@ -14,7 +14,7 @@ import (
 	"github.com/3leaps/sysprims/catalog"
 )
 
-const expectedManagerVectors = 35
+const expectedManagerVectors = 36
 
 // managerVectorsPath is the shared reducer vector file, relative to this
 // package directory. SIGNAL_MANAGER_VECTORS overrides it for out-of-tree

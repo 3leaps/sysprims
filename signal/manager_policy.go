@@ -60,8 +60,9 @@ var (
 	// ErrMissingExitCode: the catalog has no exit-code row for the shutdown
 	// signal (section 2.1, force-exit codes).
 	ErrMissingExitCode = errors.New("missing_exit_code")
-	// ErrDeadlineOverflow: now_ms + grace_ms overflowed. Unreachable under
-	// the section 2.1 bounds; a deadline is never wrapped.
+	// ErrDeadlineOverflow: now_ms + grace_ms exceeds MaxNowMs, so no accepted
+	// event could reach the deadline (section 2.1, row 11). The state is left
+	// unchanged.
 	ErrDeadlineOverflow = errors.New("deadline_overflow")
 )
 
@@ -524,9 +525,11 @@ func reduceStep(s *ManagerState, ev ManagerEvent, t uint64, p *ManagerPolicy) ([
 		// Row 11.
 		phase := ManagerPhase{Kind: PhaseShuttingDown, Signal: sig}
 		if grace != nil {
+			// Both terms are bounded, so the sum cannot wrap; a deadline past
+			// MaxNowMs could never be reached by an accepted event.
 			deadline := t + *grace
-			if deadline < t {
-				return nil, ErrDeadlineOverflow
+			if deadline < t || deadline > MaxNowMs {
+				return nil, fmt.Errorf("%w: deadline %d exceeds %d", ErrDeadlineOverflow, deadline, MaxNowMs)
 			}
 			phase.DeadlineMs = deadline
 			phase.HasDeadline = true

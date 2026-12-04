@@ -71,10 +71,17 @@ const (
 	// signal for grace_expired, int for double_tap). The exit adapter, if
 	// one is set, runs after this diagnostic.
 	DiagnosticForceExitRequested
+	// DiagnosticExitAdapterPanicked: the exit adapter panicked. The release
+	// that follows still ran. Code is the requested exit code.
+	DiagnosticExitAdapterPanicked
+	// DiagnosticReduceFailed: the reducer refused an event (Err wraps the
+	// reducer sentinel). The event was dropped, except that a stop still
+	// releases. Not reachable with the runtime's own clock.
+	DiagnosticReduceFailed
 )
 
-// String returns the contract spelling: handler_panicked, hook_panicked or
-// force_exit_requested.
+// String returns the contract spelling: handler_panicked, hook_panicked,
+// force_exit_requested, exit_adapter_panicked or reduce_failed.
 func (k DiagnosticKind) String() string {
 	switch k {
 	case DiagnosticHandlerPanicked:
@@ -83,19 +90,25 @@ func (k DiagnosticKind) String() string {
 		return "hook_panicked"
 	case DiagnosticForceExitRequested:
 		return "force_exit_requested"
+	case DiagnosticExitAdapterPanicked:
+		return "exit_adapter_panicked"
+	case DiagnosticReduceFailed:
+		return "reduce_failed"
 	default:
 		return fmt.Sprintf("DiagnosticKind(%d)", uint8(k))
 	}
 }
 
 // Diagnostic is a typed report from the manager. It never carries panic
-// payload text. Code and Reason are set only for
-// DiagnosticForceExitRequested.
+// payload text. Code is set for DiagnosticForceExitRequested and
+// DiagnosticExitAdapterPanicked, Reason only for
+// DiagnosticForceExitRequested, and Err only for DiagnosticReduceFailed.
 type Diagnostic struct {
 	Kind   DiagnosticKind
 	Signal string
 	Code   int
 	Reason ForceExitReason
+	Err    error
 }
 
 // Readiness is returned by Start once os/signal registration is in place.
@@ -159,6 +172,7 @@ type Manager struct {
 	mu          sync.Mutex
 	handlers    map[string][]*Registration
 	hooks       []func()
+	hooksTaken  bool // the hook chain has started; later hooks never run
 	sinks       []func(Diagnostic)
 	exitAdapter func(code int)
 	started     bool
@@ -168,7 +182,9 @@ type Manager struct {
 	stopOnce sync.Once
 	done     chan struct{} // closed at listener_stopped
 	doneOnce sync.Once
-	stopped  atomic.Bool
+	// releaseOnce guards release.
+	releaseOnce sync.Once
+	stopped     atomic.Bool
 
 	// Set by Start.
 	sigCh    chan os.Signal
@@ -210,6 +226,9 @@ func (m *Manager) Handle(signal string, fn func(signal string)) (*Registration, 
 	if !m.policy.Subscribed(signal) {
 		return nil, fmt.Errorf("%w: %q", ErrNotSubscribed, signal)
 	}
+	if _, ok := managerOSSignal(signal); !ok {
+		return nil, fmt.Errorf("%w: %s", ErrUnsupportedSignal, signal)
+	}
 	r := &Registration{m: m, signal: signal, fn: fn}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -228,6 +247,10 @@ func (m *Manager) OnShutdown(fn func()) {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.hooksTaken {
+		// The chain has started; a late hook never runs.
+		return
+	}
 	m.hooks = append(m.hooks, fn)
 }
 
@@ -261,7 +284,9 @@ func (m *Manager) SetExitAdapter(fn func(code int)) {
 // starts the dispatch and callback goroutines. It returns once the channel
 // is registered, so a signal sent after Start returns is observed.
 //
-// Errors: ErrStopped (Stop was called), ErrAlreadyStarted, ErrAlreadyActive
+// Errors: ErrEmptySubscriptions (a zero-value ManagerPolicy, which subscribes
+// to nothing; build policies with NewManagerPolicy or DefaultManagerPolicy),
+// ErrStopped (Stop was called), ErrAlreadyStarted, ErrAlreadyActive
 // (another manager is active in the process) and ErrUnsupportedSignal (a
 // subscription cannot be received on this OS). A failed Start registers
 // nothing, and a manager whose Start failed with ErrAlreadyActive can be
@@ -276,6 +301,11 @@ func (m *Manager) Start() (Readiness, error) {
 		return Readiness{}, ErrAlreadyStarted
 	}
 	subs := m.policy.Subscriptions()
+	// os/signal.Notify with no signals registers for every signal, so an
+	// empty (zero-value) policy is refused before anything is taken.
+	if len(subs) == 0 {
+		return Readiness{}, ErrEmptySubscriptions
+	}
 	sigs := make([]os.Signal, 0, len(subs))
 	ids := make(map[os.Signal]string, len(subs))
 	for _, id := range subs {
@@ -323,6 +353,11 @@ func (m *Manager) Stop() {
 // after shutdown completion, or after a force exit. For a manager stopped
 // before Start it returns at once. It does not wait for the callback
 // goroutine: a handler or hook that is still running can outlive it.
+//
+// Do not call Wait from a handler or a shutdown hook. They run on the
+// callback goroutine, which must finish the hook chain before the manager
+// can stop, so Wait there blocks forever unless a stop or grace deadline
+// ends the listener. Call Stop from a callback instead.
 func (m *Manager) Wait() {
 	<-m.done
 }
@@ -341,6 +376,9 @@ func (m *Manager) markStopped() {
 
 // dispatch owns the reducer state. now_ms is the monotonic time since start.
 func (m *Manager) dispatch(start time.Time, ids map[os.Signal]string) {
+	// Normally a no-op: every listener_stopped path has released already.
+	// It covers an exit adapter that ends this goroutine with Goexit.
+	defer m.release()
 	state := NewManagerState()
 	nowMs := func() uint64 { return elapsedMs(time.Since(start)) }
 	timer := time.NewTimer(time.Hour)
@@ -372,9 +410,16 @@ func (m *Manager) dispatch(start time.Time, ids map[os.Signal]string) {
 		prev := state.Phase()
 		effects, err := Reduce(state, ev, m.policy)
 		if err != nil {
-			// Unreachable: now_ms stays far below MaxNowMs and the catalog
-			// carries the int and term exit codes. The state is unchanged,
-			// so the event is dropped.
+			// Not reachable with this clock: now_ms stays far below MaxNowMs
+			// and the catalog carries the int and term exit codes. The state
+			// is unchanged and the event is dropped, but a stop must always
+			// release.
+			m.emit(Diagnostic{Kind: DiagnosticReduceFailed, Signal: ev.SignalID, Err: err})
+			if ev.Kind == EventStop {
+				timer.Stop()
+				m.release()
+				return
+			}
 			continue
 		}
 		if m.apply(effects, ev, prev) {
@@ -457,21 +502,26 @@ func (m *Manager) forceExit(e ManagerEffect, signal string) {
 	if adapter == nil {
 		return
 	}
-	// A panicking adapter must not prevent the release that follows.
-	func() {
-		defer func() { _ = recover() }()
-		adapter(e.Code)
-	}()
+	// A panicking adapter must not prevent the release that follows. An
+	// adapter that calls runtime.Goexit ends the dispatch goroutine; its
+	// deferred release still runs.
+	if panicked(func() { adapter(e.Code) }) {
+		m.emit(Diagnostic{Kind: DiagnosticExitAdapterPanicked, Signal: signal, Code: e.Code})
+	}
 }
 
 // release handles listener_stopped: it unregisters the manager's own
 // channel (never signal.Reset or signal.Ignore), clears the process-wide
-// active flag, and then releases waiters.
+// active flag, and then releases waiters. It runs once: dispatch also defers
+// it, so a dispatch goroutine ended by runtime.Goexit still releases, and a
+// second call cannot clear another manager's active flag.
 func (m *Manager) release() {
-	ossignal.Stop(m.sigCh)
-	m.work.close()
-	managerActive.Store(false)
-	m.markStopped()
+	m.releaseOnce.Do(func() {
+		ossignal.Stop(m.sigCh)
+		m.work.close()
+		managerActive.Store(false)
+		m.markStopped()
+	})
 }
 
 // emit sends d to every sink, isolating sink panics.
@@ -518,20 +568,18 @@ func (m *Manager) runHandlers(signal string) {
 	}
 }
 
-// runHooks pops and runs hooks, last registered first, so each runs once.
-// When the chain finishes it sends shutdown_complete.
+// runHooks takes the hooks registered so far and runs them, last
+// registered first, so each runs once. A hook registered after the chain has
+// started never runs (contract section 3). When the chain finishes it sends
+// shutdown_complete.
 func (m *Manager) runHooks(signal string) {
-	for {
-		m.mu.Lock()
-		n := len(m.hooks)
-		if n == 0 {
-			m.mu.Unlock()
-			break
-		}
-		fn := m.hooks[n-1]
-		m.hooks = m.hooks[:n-1]
-		m.mu.Unlock()
-		if panicked(fn) {
+	m.mu.Lock()
+	hooks := m.hooks
+	m.hooks = nil
+	m.hooksTaken = true
+	m.mu.Unlock()
+	for i := len(hooks) - 1; i >= 0; i-- {
+		if panicked(hooks[i]) {
 			m.emit(Diagnostic{Kind: DiagnosticHookPanicked, Signal: signal})
 		}
 	}

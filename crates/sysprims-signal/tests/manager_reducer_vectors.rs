@@ -11,7 +11,7 @@ use sysprims_signal::manager::{
     reduce, DoubleTap, Effect, Event, GraceMs, Policy, State, MAX_NOW_MS,
 };
 
-const EXPECTED_VECTORS: usize = 35;
+const EXPECTED_VECTORS: usize = 36;
 
 fn vectors_path() -> PathBuf {
     if let Ok(p) = std::env::var("SIGNAL_MANAGER_VECTORS") {

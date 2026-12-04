@@ -11,6 +11,7 @@
 //! it may lock and wait.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -32,6 +33,13 @@ const CLOSE_WAIT: Duration = Duration::from_secs(10);
 /// The active console state, read by the handler routine. Set before the
 /// routine is registered and cleared after it is removed.
 static CONSOLE: Mutex<Option<Arc<Console>>> = Mutex::new(None);
+
+/// Whether `console_routine` is in the console handler chain. Changed only
+/// while holding process ownership. A failed removal leaves it `true`: the
+/// routine stays registered but returns `FALSE` for every event while
+/// `CONSOLE` is `None`, and the next start reuses that registration instead
+/// of adding a second one.
+static REGISTERED: AtomicBool = AtomicBool::new(false);
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -165,14 +173,17 @@ impl Backend {
             stopped_cv: Condvar::new(),
         });
         *lock(&CONSOLE) = Some(Arc::clone(&console));
-        // SAFETY: `console_routine` is a `'static` routine with the
-        // PHANDLER_ROUTINE signature; Add = TRUE appends it to the chain.
-        let ok = unsafe { SetConsoleCtrlHandler(Some(console_routine), TRUE) };
-        if ok == 0 {
-            let err = ManagerError::last_os("SetConsoleCtrlHandler");
-            *lock(&CONSOLE) = None;
-            release_active();
-            return Err(err);
+        if !REGISTERED.load(Ordering::Acquire) {
+            // SAFETY: `console_routine` is a `'static` routine with the
+            // PHANDLER_ROUTINE signature; Add = TRUE appends it to the chain.
+            let ok = unsafe { SetConsoleCtrlHandler(Some(console_routine), TRUE) };
+            if ok == 0 {
+                let err = ManagerError::last_os("SetConsoleCtrlHandler");
+                *lock(&CONSOLE) = None;
+                release_active();
+                return Err(err);
+            }
+            REGISTERED.store(true, Ordering::Release);
         }
         let readiness = Readiness::new(subscriptions.to_vec(), Vec::new());
         let waker = Waker(Arc::clone(&console));
@@ -209,17 +220,27 @@ impl Backend {
         out.extend(inbox.events.drain(..));
     }
 
-    /// Remove the routine, release a waiting close event, then give up
+    /// Release a waiting close event, remove the routine, then give up
     /// process ownership. Idempotent.
+    ///
+    /// The close wait is released first: the console runtime may hold its
+    /// handler lock while a routine runs, and `SetConsoleCtrlHandler` takes
+    /// the same lock, so removing first could block until the close wait
+    /// times out.
+    ///
+    /// If the removal fails, the routine stays registered (see
+    /// [`REGISTERED`]); clearing `CONSOLE` makes it pass every event on.
     pub(super) fn release(&mut self) {
         if self.released {
             return;
         }
         self.released = true;
-        // SAFETY: removes the routine registered in `start`.
-        unsafe { SetConsoleCtrlHandler(Some(console_routine), FALSE) };
-        *lock(&CONSOLE) = None;
         self.console.set_stopped();
+        // SAFETY: removes the routine registered in `start`.
+        if unsafe { SetConsoleCtrlHandler(Some(console_routine), FALSE) } != 0 {
+            REGISTERED.store(false, Ordering::Release);
+        }
+        *lock(&CONSOLE) = None;
         release_active();
     }
 }

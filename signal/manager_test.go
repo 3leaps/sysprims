@@ -11,6 +11,8 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -317,6 +319,23 @@ func TestManagerAlreadyActive(t *testing.T) {
 	waitStopped(t, second)
 }
 
+// A zero-value ManagerPolicy subscribes to nothing. os/signal.Notify with no
+// signals would register for every signal, so Start must refuse it before
+// taking process ownership (contract section 2.1).
+func TestManagerZeroValuePolicyRefused(t *testing.T) {
+	m := NewManager(&ManagerPolicy{})
+	if _, err := m.Start(); !errors.Is(err, ErrEmptySubscriptions) {
+		t.Fatalf("Start with a zero-value policy err = %v, want ErrEmptySubscriptions", err)
+	}
+	assertNotActive(t)
+	if m.Stopped() {
+		t.Fatal("a refused Start stopped the manager")
+	}
+	if _, err := m.Handle(managerTerm, func(string) {}); !errors.Is(err, ErrNotSubscribed) {
+		t.Fatalf("Handle on a zero-value policy err = %v, want ErrNotSubscribed", err)
+	}
+}
+
 func TestManagerStopFromHandlerDoesNotDeadlock(t *testing.T) {
 	m := newInjectableManager(t, nil)
 	var log callLog
@@ -367,6 +386,69 @@ func TestManagerForceExitReportedWithoutAdapter(t *testing.T) {
 	}
 	if !found || len(got) != 2 {
 		t.Fatalf("calls = %q, want the handler and %q", got, want)
+	}
+}
+
+// A hook registered while the chain runs never runs (contract section 3),
+// so a hook that re-registers itself cannot keep shutdown from completing.
+func TestManagerLateHookNeverRuns(t *testing.T) {
+	m := newInjectableManager(t, nil)
+	var log callLog
+	var late func()
+	late = func() {
+		log.add("late")
+		m.OnShutdown(late)
+	}
+	m.OnShutdown(func() {
+		log.add("hook")
+		m.OnShutdown(late)
+	})
+	if _, err := m.Start(); err != nil {
+		t.Fatal(err)
+	}
+	injectSignal(t, m, "term")
+	waitStopped(t, m)
+	if got := log.get(); len(got) != 1 || got[0] != "hook" {
+		t.Fatalf("calls = %q, want only the hook registered before the chain", got)
+	}
+}
+
+// An exit adapter that ends the dispatch goroutine with runtime.Goexit
+// (recover cannot stop it) must still release the listener and the
+// process-wide active flag.
+func TestManagerGoexitAdapterStillReleases(t *testing.T) {
+	p := mustPolicy(t, []string{"int", "term"}, nil, GraceMs{Term: ms(0)})
+	m := newInjectableManager(t, p)
+	var log callLog
+	m.OnDiagnostic(log.diagnosticSink)
+	m.SetExitAdapter(func(int) { runtime.Goexit() })
+	if _, err := m.Start(); err != nil {
+		t.Fatal(err)
+	}
+	injectSignal(t, m, "term")
+	waitStopped(t, m)
+	assertNotActive(t)
+}
+
+// A panicking exit adapter is reported and the release still follows.
+func TestManagerPanickingAdapterReported(t *testing.T) {
+	p := mustPolicy(t, []string{"int", "term"}, nil, GraceMs{Term: ms(0)})
+	m := newInjectableManager(t, p)
+	var log callLog
+	m.OnDiagnostic(log.diagnosticSink)
+	m.SetExitAdapter(func(int) { panic("adapter") })
+	if _, err := m.Start(); err != nil {
+		t.Fatal(err)
+	}
+	injectSignal(t, m, "term")
+	waitStopped(t, m)
+	assertNotActive(t)
+	found := false
+	for _, e := range log.get() {
+		found = found || strings.HasPrefix(e, "diag exit_adapter_panicked")
+	}
+	if !found {
+		t.Fatalf("calls = %q, want an exit_adapter_panicked diagnostic", log.get())
 	}
 }
 
@@ -437,9 +519,11 @@ func TestManagerProcessExitAdapterIsOptIn(t *testing.T) {
 
 func TestDiagnosticKindStrings(t *testing.T) {
 	for k, want := range map[DiagnosticKind]string{
-		DiagnosticHandlerPanicked:    "handler_panicked",
-		DiagnosticHookPanicked:       "hook_panicked",
-		DiagnosticForceExitRequested: "force_exit_requested",
+		DiagnosticHandlerPanicked:     "handler_panicked",
+		DiagnosticHookPanicked:        "hook_panicked",
+		DiagnosticForceExitRequested:  "force_exit_requested",
+		DiagnosticExitAdapterPanicked: "exit_adapter_panicked",
+		DiagnosticReduceFailed:        "reduce_failed",
 	} {
 		if got := k.String(); got != want {
 			t.Fatalf("%d.String() = %q, want %q", k, got, want)

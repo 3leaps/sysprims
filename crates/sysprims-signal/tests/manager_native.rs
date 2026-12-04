@@ -96,6 +96,15 @@ mod parent {
                 ],
             ),
             scenario(
+                "fork_child_signal_stays_in_child",
+                &[
+                    "grandchild=signaled:usr1",
+                    "manager_saw_grandchild=false",
+                    "manager_saw_own=true",
+                    "done",
+                ],
+            ),
+            scenario(
                 "deliver_order",
                 &["handler=a:usr1", "handler=b:usr1", "handler=c:usr1", "done"],
             ),
@@ -382,6 +391,8 @@ mod child {
             #[cfg(unix)]
             "deliver_order" => unix::deliver_order(),
             #[cfg(unix)]
+            "fork_child_signal_stays_in_child" => unix::fork_child_signal_stays_in_child(),
+            #[cfg(unix)]
             "term_delivery" => unix::term_delivery(),
             #[cfg(unix)]
             "double_tap_during_blocked_hook" => unix::double_tap_during_blocked_hook(),
@@ -523,6 +534,47 @@ mod child {
             m.start().expect("start");
             raise(libc::SIGUSR1);
             rx.recv_timeout(WAIT).expect("handlers ran");
+            drop(m);
+            println!("done");
+        }
+
+        /// A child forked without exec inherits the handler and the pipe. Its
+        /// own signal must take the default action in the child and never
+        /// reach this process's manager.
+        pub fn fork_child_signal_stays_in_child() {
+            let m = SignalManager::new(policy(&["int", "term", "usr1"]));
+            let (tx, rx) = mpsc::channel();
+            let tx = Mutex::new(tx);
+            let _r = m
+                .handle("usr1", move |_| {
+                    let _ = tx.lock().unwrap().send(());
+                })
+                .expect("handle");
+            m.start().expect("start");
+            // SAFETY: the forked child only calls the async-signal-safe
+            // `raise` (to itself) and `_exit`.
+            let pid = unsafe { libc::fork() };
+            assert!(pid >= 0, "fork failed");
+            if pid == 0 {
+                // SAFETY: as above.
+                unsafe {
+                    libc::raise(libc::SIGUSR1);
+                    libc::_exit(7);
+                }
+            }
+            let mut status: libc::c_int = 0;
+            // SAFETY: waits only for the child forked above.
+            let rc = unsafe { libc::waitpid(pid, &mut status, 0) };
+            assert_eq!(rc, pid, "waitpid");
+            if libc::WIFSIGNALED(status) && libc::WTERMSIG(status) == libc::SIGUSR1 {
+                println!("grandchild=signaled:usr1");
+            } else {
+                println!("grandchild=status:{status}");
+            }
+            let saw = rx.recv_timeout(Duration::from_millis(300)).is_ok();
+            println!("manager_saw_grandchild={saw}");
+            raise(libc::SIGUSR1);
+            println!("manager_saw_own={}", rx.recv_timeout(WAIT).is_ok());
             drop(m);
             println!("done");
         }

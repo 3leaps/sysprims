@@ -55,8 +55,18 @@ built:
 A `double_tap` without `int` in `subscriptions` is refused
 (`double_tap_without_int`), because it could never fire.
 
-With these bounds `now_ms + grace_ms` cannot overflow, and the reducer
-computes it with checked arithmetic. A deadline is never wrapped.
+A runtime refuses to start with a policy that has no subscriptions
+(`empty_subscriptions`), before it takes process ownership or registers
+anything. This covers a zero-value policy in languages where one can be
+built without the constructor (Go).
+
+A shutdown deadline is never later than `MAX_NOW_MS`, because no accepted
+event could reach it. An `int` or `term` that would arm a deadline with
+`t + grace_ms > MAX_NOW_MS` is refused with `deadline_overflow` and leaves the
+state unchanged (row 11). The sum always fits in `u64`, and the reducer
+computes it with checked arithmetic. A deadline is never wrapped. A runtime's
+clock counts milliseconds from its own start, so it cannot get near the
+ceiling in practice.
 
 **Shutdown signals** are `int` and `term`. **Reload** is `hup`. Every other
 subscribed signal is delivered and has no policy effect.
@@ -108,7 +118,7 @@ Each event is evaluated by the first matching row, top to bottom.
 | 8 | `signal` not in `subscriptions` | none | unchanged |
 | 9 | `int` with `double_tap` set, `last_int_ms` set, and `t - last_int_ms <= window_ms` | `deliver {int}`, `force_exit_requested {double_tap.exit_code, double_tap}`, `listener_stopped` | `stopped` |
 | 10 | `int` or `term` in `running`, `grace_ms = Some(0)` | `deliver`, `shutdown_requested`, `force_exit_requested {signal code, zero_grace}`, `listener_stopped` | `stopped` |
-| 11 | `int` or `term` in `running` | `deliver`, `shutdown_requested` | `shutting_down {signal, t + grace_ms if set}` |
+| 11 | `int` or `term` in `running` | `deliver`, `shutdown_requested`; error `deadline_overflow` if `grace_ms` is set and `t + grace_ms > MAX_NOW_MS` | `shutting_down {signal, t + grace_ms if set}`; unchanged on error |
 | 12 | `hup` in `running` | `deliver {hup}`, `reload_requested` | unchanged |
 | 13 | any other subscribed `signal` | `deliver {signal}` | unchanged |
 
@@ -147,8 +157,18 @@ Consequences pinned by the vectors:
   goroutine. Signal handlers and shutdown hooks run on a separate **callback
   worker**, in order. So a slow handler or a blocked hook never delays a
   deadline or the second-`int` decision.
+  - Some callbacks run on the dispatch thread itself, and can delay a
+    deadline or the release that follows:
+    - the opt-in exit adapter, on a force exit;
+    - the diagnostic sink, for `force_exit_requested`, `reduce_failed` and
+      `exit_adapter_panicked`.
+  - Handler and hook panic diagnostics are reported on the callback worker.
+  - Diagnostic sinks and custom exit adapters must return promptly and must
+    not block on the manager. The process exit adapter does not return.
 - **Joining and teardown.**
-  - `stop()` may be called from a callback; it only enqueues.
+  - `stop()` may be called from a callback; it only enqueues. `wait()`
+    must not be called from a handler or hook: the callback worker it blocks
+    is the one that must finish the hook chain, so it can wait forever.
     `shutdown_complete` is internal: the callback worker sends it when the
     shutdown hook chain finishes, or at once when there are no hooks. v0.6
     has no public manual-completion API.
@@ -173,6 +193,14 @@ Consequences pinned by the vectors:
   - `reload_requested` carries no built-in reload chain. Handlers
     registered for `hup` run, and the application decides what a reload means.
   - A shutdown hook registered after the chain has started never runs.
+  - Native Unix: a child created by `fork` without `exec` inherits the
+    handler. In the child, the handler does not notify the parent's manager;
+    it restores `SIG_DFL` and raises the signal again, so the child gets the
+    default action. The child also inherits the process-wide active flag, so
+    it cannot start its own manager until it calls `exec`.
+  - Native Windows release sets the stopped latch before removing the
+    routine, so a pending close wait ends at once. A failed removal leaves the
+    routine registered but inert, and the next start reuses it.
   - A failed `start()` leaves the manager idle, so `start()` can be retried.
     The exception is a failure caused by `stop()`, which is sticky.
   - Rust programs ignore SIGPIPE at startup, so a Rust subscription to

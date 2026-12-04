@@ -31,6 +31,10 @@ static SIG_WRITE_FD: AtomicI32 = AtomicI32::new(-1);
 static SUBSCRIBED: [AtomicBool; MAX_SIGNO + 1] = [const { AtomicBool::new(false) }; MAX_SIGNO + 1];
 /// OS handler invocations currently between their fd load and their write.
 static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+/// The pid of the process that owns the manager, or 0. A child created by
+/// `fork` without `exec` inherits the handler and the pipe's write end, so the
+/// handler compares `getpid()` against this before writing.
+static OWNER_PID: AtomicI32 = AtomicI32::new(0);
 
 /// The native number of a catalog signal on this platform, if the catalog
 /// marks it native here and it fits the handler table.
@@ -75,11 +79,25 @@ fn errno_location() -> *mut c_int {
 /// The OS signal handler. Async-signal-safe: it saves and restores errno,
 /// uses only lock-free atomics and one `write`, and never allocates, locks,
 /// panics or calls user code.
+///
+/// In a child forked without `exec`, the handler does not write to the
+/// inherited pipe, which would deliver the child's signal to the parent's
+/// manager. It restores `SIG_DFL` for the signal and raises it again, so the
+/// child gets the default action it would have had without a manager. The
+/// manager only replaces `SIG_DFL` (contract section 3.1), so that is the
+/// prior disposition.
 extern "C" fn on_signal(signo: c_int) {
     let errno = errno_location();
     // SAFETY: `errno` points at this thread's errno slot, valid for the
     // thread's lifetime.
     let saved_errno = unsafe { errno.read() };
+    // SAFETY: getpid has no preconditions and is async-signal-safe.
+    if unsafe { libc::getpid() } != OWNER_PID.load(Ordering::SeqCst) {
+        default_and_reraise(signo);
+        // SAFETY: as above.
+        unsafe { errno.write(saved_errno) };
+        return;
+    }
     IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
     let subscribed = usize::try_from(signo)
         .ok()
@@ -97,6 +115,23 @@ extern "C" fn on_signal(signo: c_int) {
     IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
     // SAFETY: as above.
     unsafe { errno.write(saved_errno) };
+}
+
+/// Restore `SIG_DFL` for `signo` and raise it again. Used by the handler in a
+/// forked child. `sigemptyset`, `sigaction` and `raise` are async-signal-safe.
+/// The signal is blocked while the handler runs, so the default action takes
+/// effect when the handler returns.
+fn default_and_reraise(signo: c_int) {
+    // SAFETY: an all-zero `sigaction` is a valid value to fill in.
+    let mut sa: libc::sigaction = unsafe { MaybeUninit::zeroed().assume_init() };
+    sa.sa_sigaction = libc::SIG_DFL;
+    // SAFETY: `sa.sa_mask` is a valid sigset_t; `sa` is fully initialized and
+    // the old-action pointer may be null. raise has no preconditions.
+    unsafe {
+        libc::sigemptyset(&mut sa.sa_mask);
+        libc::sigaction(signo, &sa, ptr::null_mut());
+        libc::raise(signo);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -334,6 +369,8 @@ impl Backend {
 
         // From here on `backend` owns the process-global state: dropping it
         // (including on an error return below) runs `release`.
+        // SAFETY: getpid has no preconditions.
+        OWNER_PID.store(unsafe { libc::getpid() }, Ordering::SeqCst);
         SIG_WRITE_FD.store(sig_write.as_raw_fd(), Ordering::SeqCst);
         for &(n, _) in &table {
             set_subscribed(n, true);
@@ -465,6 +502,10 @@ impl Backend {
             set_subscribed(n, false);
         }
         SIG_WRITE_FD.store(-1, Ordering::SeqCst);
+        // OWNER_PID is deliberately left set. An invocation that started
+        // before the restore and has not read it yet must still see its own
+        // pid; reading 0 would send it down the forked-child path and apply
+        // the default action to this process. The next start overwrites it.
         while IN_FLIGHT.load(Ordering::SeqCst) != 0 {
             std::thread::yield_now();
         }

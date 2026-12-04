@@ -597,8 +597,13 @@ impl SignalManager {
 
     /// Block until the listener stopped and every registration was
     /// released. Blocks indefinitely on a manager that is neither started
-    /// nor stopped. Do not call it from a shutdown hook: completion waits
-    /// for the hook chain.
+    /// nor stopped.
+    ///
+    /// Do not call it from a signal handler or a shutdown hook. Both run on
+    /// the callback worker, which must finish the hook chain before the
+    /// manager can stop, so `wait` there blocks until a stop or a grace
+    /// deadline ends the listener, or forever. Call [`stop`](Self::stop) or
+    /// use a [`StopHandle`] from a callback instead.
     pub fn wait(&self) {
         let mut st = lock(&self.shared.life);
         while st.life != Life::Stopped {

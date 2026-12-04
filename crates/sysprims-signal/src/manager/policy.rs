@@ -494,7 +494,9 @@ impl fmt::Display for ReduceError {
             ReduceError::MissingExitCode { signal } => {
                 write!(f, "catalog has no exit-code row for signal {signal}")
             }
-            ReduceError::DeadlineOverflow => write!(f, "shutdown deadline overflowed"),
+            ReduceError::DeadlineOverflow => {
+                write!(f, "shutdown deadline exceeds MAX_NOW_MS {MAX_NOW_MS}")
+            }
         }
     }
 }
@@ -634,7 +636,13 @@ fn step(
             // Row 11.
             grace => {
                 let deadline_ms = match grace {
-                    Some(g) => Some(t.checked_add(g).ok_or(ReduceError::DeadlineOverflow)?),
+                    // A deadline past MAX_NOW_MS could never be reached by
+                    // an accepted event (section 2.1).
+                    Some(g) => Some(
+                        t.checked_add(g)
+                            .filter(|&d| d <= MAX_NOW_MS)
+                            .ok_or(ReduceError::DeadlineOverflow)?,
+                    ),
                     None => None,
                 };
                 state.phase = Phase::ShuttingDown {
@@ -860,6 +868,36 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.code(), "time_out_of_range");
         assert_eq!(s, before);
+    }
+
+    #[test]
+    fn deadline_past_ceiling_is_refused_and_state_unchanged() {
+        let p = Policy::new(
+            &["int", "term"],
+            None,
+            GraceMs {
+                int: Some(10),
+                term: Some(10),
+            },
+        )
+        .unwrap();
+        let mut s = State::new();
+        let before = s;
+        let err = reduce(&mut s, sig("term", MAX_NOW_MS - 9), &p).unwrap_err();
+        assert_eq!(err.code(), "deadline_overflow");
+        assert_eq!(s, before);
+        // A deadline exactly at the ceiling is accepted and reachable.
+        let effects = reduce(&mut s, sig("term", MAX_NOW_MS - 10), &p).unwrap();
+        assert_eq!(effects.len(), 2);
+        let effects = reduce(&mut s, Event::Tick { now_ms: MAX_NOW_MS }, &p).unwrap();
+        assert!(matches!(
+            effects[0],
+            Effect::ForceExitRequested {
+                reason: ForceExitReason::GraceExpired,
+                ..
+            }
+        ));
+        assert_eq!(s.phase(), Phase::Stopped);
     }
 
     fn sig(id: &str, now_ms: u64) -> Event<'_> {
