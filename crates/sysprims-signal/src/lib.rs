@@ -576,6 +576,17 @@ mod tests {
     // ProcessHandle Tests
     // ========================================================================
 
+    /// Serializes tests that open process handles against
+    /// `linux_checked_numeric_fallback_works_when_forced`, which flips a
+    /// process-wide switch that would otherwise change their binding.
+    static HANDLE_BINDING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn binding_lock() -> std::sync::MutexGuard<'static, ()> {
+        HANDLE_BINDING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     fn spawn_sleep_child() -> std::process::Child {
         #[cfg(unix)]
         {
@@ -616,6 +627,7 @@ mod tests {
 
     #[test]
     fn process_handle_verified_rejects_empty_and_mismatched_start_identity() {
+        let _binding = binding_lock();
         let self_pid = std::process::id();
         let err_empty = open_process_handle_verified(self_pid, "   ").unwrap_err();
         assert!(matches!(err_empty, SysprimsError::InvalidArgument { .. }));
@@ -634,6 +646,7 @@ mod tests {
 
     #[test]
     fn process_handle_lifecycle_and_latched_exit() {
+        let _binding = binding_lock();
         let mut child = spawn_sleep_child();
         let pid = child.id();
 
@@ -684,6 +697,7 @@ mod tests {
 
     #[test]
     fn process_handle_detects_unreaped_zombie_exit_and_refuses_signal() {
+        let _binding = binding_lock();
         let mut child = spawn_sleep_child();
         let pid = child.id();
         let handle = open_process_handle(pid).expect("open child handle");
@@ -721,6 +735,7 @@ mod tests {
     #[test]
     #[cfg(unix)]
     fn process_handle_fd_is_cloexec_and_not_inherited_by_exec_children() {
+        let _binding = binding_lock();
         let baseline = std::process::Command::new("sh")
             .args([
                 "-c",
@@ -768,6 +783,7 @@ mod tests {
     #[test]
     #[cfg(target_os = "linux")]
     fn linux_checked_numeric_fallback_works_when_forced() {
+        let _binding = binding_lock();
         with_forced_checked_numeric_for_test(|| {
             let mut child = spawn_sleep_child();
             let pid = child.id();
