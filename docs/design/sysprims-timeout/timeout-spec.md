@@ -471,14 +471,14 @@ sysprims timeout [OPTIONS] <DURATION> -- <COMMAND> [ARGS...]
 
 ## 6) Platform Implementation
 
-| Feature              | Unix                                                    | Windows                                                                  |
-| -------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------ |
-| Process grouping     | owned `setsid` receipt; compatibility `setpgid(0, 0)`    | prepared exact-child Job receipt; post-spawn Job adoption                |
-| Boundary strength    | `CooperativeGroup`                                      | `KernelEnforcedJob` for prepared receipt; `Unknown` for adoption          |
-| Tree kill            | `killpg(-pgid, sig)`                                    | `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`                                     |
-| Standard owned spawn | supported through the sealed `setsid` receipt           | fails closed; adapters must own the suspended `CreateProcessW` lifecycle |
-| SIGTERM              | Native signal                                           | TerminateProcess                                                         |
-| SIGKILL              | Native signal                                           | TerminateProcess                                                         |
+| Feature              | Unix                                                  | Windows                                                                  |
+| -------------------- | ----------------------------------------------------- | ------------------------------------------------------------------------ |
+| Process grouping     | owned `setsid` receipt; compatibility `setpgid(0, 0)` | prepared exact-child Job receipt; post-spawn Job adoption                |
+| Boundary strength    | `CooperativeGroup`                                    | `KernelEnforcedJob` for prepared receipt; `Unknown` for adoption         |
+| Tree kill            | `killpg(-pgid, sig)`                                  | `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`                                     |
+| Standard owned spawn | supported through the sealed `setsid` receipt         | fails closed; adapters must own the suspended `CreateProcessW` lifecycle |
+| SIGTERM              | Native signal                                         | TerminateProcess                                                         |
+| SIGKILL              | Native signal                                         | TerminateProcess                                                         |
 
 ## 7) Traceability Matrix
 

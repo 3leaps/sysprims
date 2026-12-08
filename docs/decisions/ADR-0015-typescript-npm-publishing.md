@@ -43,7 +43,7 @@ workflows may remain on Node.js 20.
 ```yaml
 - uses: actions/setup-node@v6
   with:
-    node-version: '24'
+    node-version: "24"
 
 - name: Ensure npm trusted publishing runtime
   run: |

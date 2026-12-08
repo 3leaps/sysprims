@@ -30,12 +30,12 @@ inputs with trailing `# pin:...` comments:
 ```yaml
 jobs:
   lint:
-    runs-on: ubuntu-24.04  # pin:runner=linux-x64
+    runs-on: ubuntu-24.04 # pin:runner=linux-x64
     steps:
-      - uses: actions/checkout@<40-hex-sha>  # v7
+      - uses: actions/checkout@<40-hex-sha> # v7
       - uses: ./.github/actions/setup-rust
         with:
-          toolchain: 1.98.1  # pin:rust=stable
+          toolchain: 1.98.1 # pin:rust=stable
           components: clippy
 ```
 
@@ -43,12 +43,12 @@ Matrix axes and `include` rows use the same trailing comment on each hosted
 runner value, so `runs-on: ${{ matrix.os }}` remains statically verifiable:
 
 ```yaml
-    strategy:
-      matrix:
-        os:
-          - ubuntu-24.04  # pin:runner=linux-x64
-          - macos-15  # pin:runner=macos-arm64
-          - windows-2025  # pin:runner=windows-x64
+strategy:
+  matrix:
+    os:
+      - ubuntu-24.04 # pin:runner=linux-x64
+      - macos-15 # pin:runner=macos-arm64
+      - windows-2025 # pin:runner=windows-x64
 ```
 
 For container jobs that bootstrap `rustup` directly (such as Alpine musl

@@ -94,15 +94,15 @@ The core release and its language packages share version `0.5.1`, but each
 ecosystem resolves that version through its own coordinate. Publication
 workflows run from the verified core tag.
 
-| Surface | Pin |
-| --- | --- |
-| Rust crates | `sysprims-core`, `sysprims-evidence`, `sysprims-signal`, `sysprims-session`, `sysprims-proc`, `sysprims-timeout`, and `sysprims-recurrence` at `0.5.1` |
-| Rust workspace | Repository tag `v0.5.1` |
-| Go module (pure Go, `CGO_ENABLED=0`) | `github.com/3leaps/sysprims/{syserror,signal,session,timeout,proc,evidence,procobserve}@v0.5.1` |
-| Go recurrence module | `github.com/3leaps/sysprims/go/recurrence@v0.5.1` |
-| Python | `pip install sysprims==0.5.1` |
-| TypeScript | `npm install @3leaps/sysprims@0.5.1` |
-| PTY adapter | A separate [`sysprims-pty`](https://github.com/3leaps/sysprims-pty) release; use the core revision recorded by that companion release |
+| Surface                              | Pin                                                                                                                                                    |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Rust crates                          | `sysprims-core`, `sysprims-evidence`, `sysprims-signal`, `sysprims-session`, `sysprims-proc`, `sysprims-timeout`, and `sysprims-recurrence` at `0.5.1` |
+| Rust workspace                       | Repository tag `v0.5.1`                                                                                                                                |
+| Go module (pure Go, `CGO_ENABLED=0`) | `github.com/3leaps/sysprims/{syserror,signal,session,timeout,proc,evidence,procobserve}@v0.5.1`                                                        |
+| Go recurrence module                 | `github.com/3leaps/sysprims/go/recurrence@v0.5.1`                                                                                                      |
+| Python                               | `pip install sysprims==0.5.1`                                                                                                                          |
+| TypeScript                           | `npm install @3leaps/sysprims@0.5.1`                                                                                                                   |
+| PTY adapter                          | A separate [`sysprims-pty`](https://github.com/3leaps/sysprims-pty) release; use the core revision recorded by that companion release                  |
 
 The canonical `v0.5.1` and path-prefixed `go/recurrence/v0.5.1` tags identify the same
 core commit. `sysprims-pty` has an independent version and tag lifecycle; it is
@@ -418,11 +418,11 @@ See [Platform Support Matrix](docs/standards/platform-support.md) for the canoni
 
 ## Language Packages and Bindings
 
-| Language   | Implementation | Package                                                   |
-| ---------- | -------------- | --------------------------------------------------------- |
-| Go         | Pure Go (`CGO_ENABLED=0`) | `github.com/3leaps/sysprims/{syserror,signal,session,timeout,proc,evidence,procobserve}@v0.5.1` |
-| Python     | Native PyO3 (`cp310-abi3`) | `pip install sysprims==0.5.1`                             |
-| TypeScript | Native N-API (`napi-rs`) | `npm install @3leaps/sysprims@0.5.1`                      |
+| Language   | Implementation             | Package                                                                                         |
+| ---------- | -------------------------- | ----------------------------------------------------------------------------------------------- |
+| Go         | Pure Go (`CGO_ENABLED=0`)  | `github.com/3leaps/sysprims/{syserror,signal,session,timeout,proc,evidence,procobserve}@v0.5.1` |
+| Python     | Native PyO3 (`cp310-abi3`) | `pip install sysprims==0.5.1`                                                                   |
+| TypeScript | Native N-API (`napi-rs`)   | `npm install @3leaps/sysprims@0.5.1`                                                            |
 
 ### As a Go Library
 

@@ -4,14 +4,14 @@ A PR is mergeable only if all gates pass.
 
 ## Required Gates (CI)
 
-| Gate              | Command                                                 | Failure Action                   |
-| ----------------- | ------------------------------------------------------- | -------------------------------- |
-| Format            | `cargo fmt --all -- --check`                            | Block merge                      |
-| Lint              | `cargo clippy --workspace --all-targets --all-features` | Block merge (warnings as errors) |
-| Test              | `cargo test --workspace --all-features`                 | Block merge                      |
-| License           | `cargo deny check licenses`                             | Block merge                      |
-| Advisories        | `cargo deny check advisories`                           | Block merge                      |
-| Schema validation | Golden tests + meta-validation                          | Block merge                      |
+| Gate              | Command                                                                             | Failure Action                   |
+| ----------------- | ----------------------------------------------------------------------------------- | -------------------------------- |
+| Format            | `cargo fmt --all -- --check`                                                        | Block merge                      |
+| Lint              | `cargo clippy --workspace --all-targets --all-features`                             | Block merge (warnings as errors) |
+| Test              | `cargo test --workspace --all-features`                                             | Block merge                      |
+| License           | `cargo deny check licenses`                                                         | Block merge                      |
+| Advisories        | `cargo deny check advisories`                                                       | Block merge                      |
+| Schema validation | Golden tests + meta-validation                                                      | Block merge                      |
 | Conformance       | Rust + Go + Python + TypeScript vectors ([standard](cross-language-conformance.md)) | Block merge                      |
 
 Note: The repo includes a minimal root `go.mod` plus `go.work` to support repo-root Go tooling (goneat/golangci-lint).

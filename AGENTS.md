@@ -217,24 +217,24 @@ See also [ADR-0007](docs/decisions/ADR-0007-platform-abstraction.md) for the abs
 
 ## Key Files
 
-| Path                                 | Purpose                                               |
-| ------------------------------------ | ----------------------------------------------------- |
-| `REPOSITORY_SAFETY_PROTOCOLS.md`     | **MANDATORY** - Process control safety rules          |
-| `RELEASE_CHECKLIST.md`               | Release workflow with validation steps                |
-| `config/agentic/roles/`              | In-repo role definitions                              |
-| `docs/standards/platform-support.md` | **Canonical platform matrix** - 6 supported platforms |
-| `crates/sysprims-core/`              | Shared types, errors, telemetry                       |
-| `crates/sysprims-timeout/`           | Process timeout with group-by-default                 |
-| `crates/sysprims-signal/`            | Signal dispatch and process groups                    |
-| `crates/sysprims-session/`           | Contained process session primitives                  |
-| `crates/sysprims-proc/`              | Process inspection and enumeration                    |
-| `crates/sysprims-cli/`               | CLI binaries                                          |
-| `syserror/`, `signal/`, `session/`, `timeout/`, `proc/` | Pure-Go twin packages (`CGO_ENABLED=0`) |
-| `bindings/`                          | Python (`PyO3`) and TypeScript (`napi-rs`) wrappers   |
-| `docs/decisions/`                    | Decision Records (ADR, DDR, SDR)                      |
-| `docs/safety/`                       | Safety guides (signal dispatch, etc.)                 |
-| `docs/standards/`                    | Repository conventions and policies                   |
-| `deny.toml`                          | License and security policy                           |
+| Path                                                    | Purpose                                               |
+| ------------------------------------------------------- | ----------------------------------------------------- |
+| `REPOSITORY_SAFETY_PROTOCOLS.md`                        | **MANDATORY** - Process control safety rules          |
+| `RELEASE_CHECKLIST.md`                                  | Release workflow with validation steps                |
+| `config/agentic/roles/`                                 | In-repo role definitions                              |
+| `docs/standards/platform-support.md`                    | **Canonical platform matrix** - 6 supported platforms |
+| `crates/sysprims-core/`                                 | Shared types, errors, telemetry                       |
+| `crates/sysprims-timeout/`                              | Process timeout with group-by-default                 |
+| `crates/sysprims-signal/`                               | Signal dispatch and process groups                    |
+| `crates/sysprims-session/`                              | Contained process session primitives                  |
+| `crates/sysprims-proc/`                                 | Process inspection and enumeration                    |
+| `crates/sysprims-cli/`                                  | CLI binaries                                          |
+| `syserror/`, `signal/`, `session/`, `timeout/`, `proc/` | Pure-Go twin packages (`CGO_ENABLED=0`)               |
+| `bindings/`                                             | Python (`PyO3`) and TypeScript (`napi-rs`) wrappers   |
+| `docs/decisions/`                                       | Decision Records (ADR, DDR, SDR)                      |
+| `docs/safety/`                                          | Safety guides (signal dispatch, etc.)                 |
+| `docs/standards/`                                       | Repository conventions and policies                   |
+| `deny.toml`                                             | License and security policy                           |
 
 ## Roles
 

@@ -10,14 +10,14 @@ signature is not independent authentication.
 
 ## Public pins
 
-| File | Contents |
-| --- | --- |
+| File                                     | Contents                                                                                   |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------ |
 | `docs/security/release-signing-keys.asc` | Public OpenPGP export: the approved primary key and the exact signing subkey, nothing else |
-| `docs/security/sysprims-minisign.pub` | The minisign public key that signs the checksum manifests |
-| `config/release/signing-subkey.txt` | The fingerprint of the one signing subkey tags may use |
-| `config/release/tagger-identity.txt` | The exact git tagger identity |
-| `keys/expected-fingerprints.txt` | Two lines: the OpenPGP primary fingerprint, then the minisign public-blob SHA-256 |
-| `keys/expected-fingerprints.ndjson` | The checker's fingerprint records for the same two keys |
+| `docs/security/sysprims-minisign.pub`    | The minisign public key that signs the checksum manifests                                  |
+| `config/release/signing-subkey.txt`      | The fingerprint of the one signing subkey tags may use                                     |
+| `config/release/tagger-identity.txt`     | The exact git tagger identity                                                              |
+| `keys/expected-fingerprints.txt`         | Two lines: the OpenPGP primary fingerprint, then the minisign public-blob SHA-256          |
+| `keys/expected-fingerprints.ndjson`      | The checker's fingerprint records for the same two keys                                    |
 
 Release staging extracts the public keys from the verified tagged commit as
 inert blobs, not from the current checkout or an external public-key locator.

@@ -67,11 +67,11 @@ arguments through a shell.
 
 Both request schemas allow:
 
-| Field | Type          | Meaning                                                             |
-| ----- | ------------- | ------------------------------------------------------------------- |
-| `cwd` | string or null | Working directory for the child; `null` or omitted means inherited |
-| `env` | object or null | Environment overrides merged into the inherited environment        |
-| `wait` | boolean      | `false` returns after spawn; `true` waits for child completion      |
+| Field  | Type           | Meaning                                                            |
+| ------ | -------------- | ------------------------------------------------------------------ |
+| `cwd`  | string or null | Working directory for the child; `null` or omitted means inherited |
+| `env`  | object or null | Environment overrides merged into the inherited environment        |
+| `wait` | boolean        | `false` returns after spawn; `true` waits for child completion     |
 
 `env` is caller-trusted input. When provided, keys and values are passed to a
 process that may outlive the caller. `null` or omitted means the child inherits
@@ -89,9 +89,9 @@ rejected with `SYSPRIMS_ERR_INVALID_ARGUMENT`, never silently ignored.
 
 `run-nohup-config` also allows:
 
-| Field         | Type          | Meaning                                                        |
-| ------------- | ------------- | -------------------------------------------------------------- |
-| `output_file` | string or null | Optional append target for nohup stdout/stderr redirection     |
+| Field         | Type           | Meaning                                                    |
+| ------------- | -------------- | ---------------------------------------------------------- |
+| `output_file` | string or null | Optional append target for nohup stdout/stderr redirection |
 
 `output_file` is caller-trusted input. Implementations open it with create and
 append semantics **and `O_NOFOLLOW` on the final path component: sysprims does
@@ -112,22 +112,22 @@ https://schemas.3leaps.dev/sysprims/session/v1.0.0/session-spawn-result.schema.j
 
 The common result shape is:
 
-| Field                   | Type            | Meaning                                                |
-| ----------------------- | --------------- | ------------------------------------------------------ |
-| `schema_id`             | string          | Exact result schema identifier                         |
-| `timestamp`             | string          | Result timestamp                                       |
-| `platform`              | string          | Runtime platform                                       |
-| `verb`                  | string          | `setsid` or `nohup`                                    |
-| `status`                | string          | `spawned` or `completed`                               |
-| `pid`                   | integer or null | Child PID when known                                   |
-| `sid`                   | integer or null | Session identifier, with provenance below              |
-| `pgid`                  | integer or null | Process-group identifier, with provenance below        |
-| `session_kind`          | string          | `new_session` or `inherited_session`                   |
-| `identifier_provenance` | string          | How `sid` and `pgid` were obtained                     |
-| `exit_code`             | integer or null | Exit code for `wait: true` completions when available  |
-| `signal`                | integer or null | Terminating signal for `wait: true` completions, Unix  |
-| `output_file`           | string or null  | nohup output target if one was selected                |
-| `warnings`              | string[]        | Non-fatal caveats                                      |
+| Field                   | Type            | Meaning                                               |
+| ----------------------- | --------------- | ----------------------------------------------------- |
+| `schema_id`             | string          | Exact result schema identifier                        |
+| `timestamp`             | string          | Result timestamp                                      |
+| `platform`              | string          | Runtime platform                                      |
+| `verb`                  | string          | `setsid` or `nohup`                                   |
+| `status`                | string          | `spawned` or `completed`                              |
+| `pid`                   | integer or null | Child PID when known                                  |
+| `sid`                   | integer or null | Session identifier, with provenance below             |
+| `pgid`                  | integer or null | Process-group identifier, with provenance below       |
+| `session_kind`          | string          | `new_session` or `inherited_session`                  |
+| `identifier_provenance` | string          | How `sid` and `pgid` were obtained                    |
+| `exit_code`             | integer or null | Exit code for `wait: true` completions when available |
+| `signal`                | integer or null | Terminating signal for `wait: true` completions, Unix |
+| `output_file`           | string or null  | nohup output target if one was selected               |
+| `warnings`              | string[]        | Non-fatal caveats                                     |
 
 All non-null PID-like identifiers must be in `[1, i32::MAX]`. Values outside
 that range are invalid for this FFI surface. When `status == "spawned"`, `pid`
@@ -159,7 +159,7 @@ reused by another process. Structural derivation avoids that race.
 - `identifier_provenance == "caller_context_before_spawn"`.
 
 Because the nohup child stays in the caller's session and process group, the
-returned `sid`/`pgid` name the *caller's own* group — unlike `setsid`, where
+returned `sid`/`pgid` name the _caller's own_ group — unlike `setsid`, where
 `pgid == pid` names a group containing only the child. A consumer must therefore
 supervise a nohup child by its `pid`, and must never process-group-signal the
 returned `pgid` (e.g. `kill(-pgid, …)`): that would signal the caller and its

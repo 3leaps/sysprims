@@ -46,11 +46,11 @@ and leaves the state unchanged.
 The policy is fixed for the lifetime of a manager and is validated when it is
 built:
 
-| Field | Meaning | Default | Bounds |
-| --- | --- | --- | --- |
-| `subscriptions` | Catchable signal ids delivered to the reducer | `{int, term}` | catchable catalog ids (section 1) |
-| `double_tap` | `None`, or `{window_ms, exit_code}` | `None`; `DoubleTap::from_catalog()` gives `{2000, 130}` from the catalog `int` `double_tap_defaults` | `window_ms` 1..=60000; `exit_code` 1..=255 |
-| `grace_ms` | Per shutdown signal: `None` (no deadline) or a millisecond deadline | `None` for both `int` and `term` | 0..=86400000 |
+| Field           | Meaning                                                             | Default                                                                                              | Bounds                                     |
+| --------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `subscriptions` | Catchable signal ids delivered to the reducer                       | `{int, term}`                                                                                        | catchable catalog ids (section 1)          |
+| `double_tap`    | `None`, or `{window_ms, exit_code}`                                 | `None`; `DoubleTap::from_catalog()` gives `{2000, 130}` from the catalog `int` `double_tap_defaults` | `window_ms` 1..=60000; `exit_code` 1..=255 |
+| `grace_ms`      | Per shutdown signal: `None` (no deadline) or a millisecond deadline | `None` for both `int` and `term`                                                                     | 0..=86400000                               |
 
 A `double_tap` without `int` in `subscriptions` is refused
 (`double_tap_without_int`), because it could never fire.
@@ -106,21 +106,21 @@ Effects are emitted in this order within one event:
 
 Each event is evaluated by the first matching row, top to bottom.
 
-| # | Condition | Effects | Next state |
-| --- | --- | --- | --- |
-| 1 | `now_ms > MAX_NOW_MS` | error `time_out_of_range` | unchanged |
-| 2 | phase is `stopped` | none | `stopped` |
-| 3 | Set `t = max(now_ms, clock_ms)` and `clock_ms = t`. A reversed timestamp is clamped, never moving time backwards. Then continue | | |
-| 4 | `shutting_down` with a deadline and `t >= deadline_ms` (any event type) | `force_exit_requested {code of the shutdown signal, grace_expired}`, `listener_stopped` | `stopped` |
-| 5 | `stop` | `listener_stopped` | `stopped` |
-| 6 | `shutdown_complete` in `shutting_down` | `listener_stopped` | `stopped` |
-| 7 | `shutdown_complete` in `running`, or any `tick` | none | unchanged |
-| 8 | `signal` not in `subscriptions` | none | unchanged |
-| 9 | `int` with `double_tap` set, `last_int_ms` set, and `t - last_int_ms <= window_ms` | `deliver {int}`, `force_exit_requested {double_tap.exit_code, double_tap}`, `listener_stopped` | `stopped` |
-| 10 | `int` or `term` in `running`, `grace_ms = Some(0)` | `deliver`, `shutdown_requested`, `force_exit_requested {signal code, zero_grace}`, `listener_stopped` | `stopped` |
-| 11 | `int` or `term` in `running` | `deliver`, `shutdown_requested`; error `deadline_overflow` if `grace_ms` is set and `t + grace_ms > MAX_NOW_MS` | `shutting_down {signal, t + grace_ms if set}`; unchanged on error |
-| 12 | `hup` in `running` | `deliver {hup}`, `reload_requested` | unchanged |
-| 13 | any other subscribed `signal` | `deliver {signal}` | unchanged |
+| #   | Condition                                                                                                                       | Effects                                                                                                         | Next state                                                        |
+| --- | ------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| 1   | `now_ms > MAX_NOW_MS`                                                                                                           | error `time_out_of_range`                                                                                       | unchanged                                                         |
+| 2   | phase is `stopped`                                                                                                              | none                                                                                                            | `stopped`                                                         |
+| 3   | Set `t = max(now_ms, clock_ms)` and `clock_ms = t`. A reversed timestamp is clamped, never moving time backwards. Then continue |                                                                                                                 |                                                                   |
+| 4   | `shutting_down` with a deadline and `t >= deadline_ms` (any event type)                                                         | `force_exit_requested {code of the shutdown signal, grace_expired}`, `listener_stopped`                         | `stopped`                                                         |
+| 5   | `stop`                                                                                                                          | `listener_stopped`                                                                                              | `stopped`                                                         |
+| 6   | `shutdown_complete` in `shutting_down`                                                                                          | `listener_stopped`                                                                                              | `stopped`                                                         |
+| 7   | `shutdown_complete` in `running`, or any `tick`                                                                                 | none                                                                                                            | unchanged                                                         |
+| 8   | `signal` not in `subscriptions`                                                                                                 | none                                                                                                            | unchanged                                                         |
+| 9   | `int` with `double_tap` set, `last_int_ms` set, and `t - last_int_ms <= window_ms`                                              | `deliver {int}`, `force_exit_requested {double_tap.exit_code, double_tap}`, `listener_stopped`                  | `stopped`                                                         |
+| 10  | `int` or `term` in `running`, `grace_ms = Some(0)`                                                                              | `deliver`, `shutdown_requested`, `force_exit_requested {signal code, zero_grace}`, `listener_stopped`           | `stopped`                                                         |
+| 11  | `int` or `term` in `running`                                                                                                    | `deliver`, `shutdown_requested`; error `deadline_overflow` if `grace_ms` is set and `t + grace_ms > MAX_NOW_MS` | `shutting_down {signal, t + grace_ms if set}`; unchanged on error |
+| 12  | `hup` in `running`                                                                                                              | `deliver {hup}`, `reload_requested`                                                                             | unchanged                                                         |
+| 13  | any other subscribed `signal`                                                                                                   | `deliver {signal}`                                                                                              | unchanged                                                         |
 
 Every `int` that reaches row 9 or later and does not force an exit sets
 `last_int_ms = t`. A second `int` after the window starts a new window, and
@@ -273,12 +273,12 @@ Consequences pinned by the vectors:
 
 ### 3.4 Capability matrix
 
-| Runtime | Receivable ids | Ignored-at-start skip | Foreign-handler refusal | Disposition restore | Exact Windows console event |
-| --- | --- | --- | --- | --- | --- |
-| Rust, Unix | catchable catalog ids | yes | yes | yes | n/a |
-| Rust, Windows | `int`, `quit`, `term` | n/a | handler chain (returns `FALSE` when not subscribed) | handler removed | yes |
-| Go, Unix | catchable catalog ids | no (runtime-owned) | no (runtime-owned) | `signal.Stop` on own channel | n/a |
-| Go, Windows | `int`, `term` | n/a | n/a | `signal.Stop` on own channel | no (coarse, see 3.3) |
+| Runtime       | Receivable ids        | Ignored-at-start skip | Foreign-handler refusal                             | Disposition restore          | Exact Windows console event |
+| ------------- | --------------------- | --------------------- | --------------------------------------------------- | ---------------------------- | --------------------------- |
+| Rust, Unix    | catchable catalog ids | yes                   | yes                                                 | yes                          | n/a                         |
+| Rust, Windows | `int`, `quit`, `term` | n/a                   | handler chain (returns `FALSE` when not subscribed) | handler removed              | yes                         |
+| Go, Unix      | catchable catalog ids | no (runtime-owned)    | no (runtime-owned)                                  | `signal.Stop` on own channel | n/a                         |
+| Go, Windows   | `int`, `term`         | n/a                   | n/a                                                 | `signal.Stop` on own channel | no (coarse, see 3.3)        |
 
 ## 4. Qualification
 

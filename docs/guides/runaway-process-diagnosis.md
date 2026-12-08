@@ -279,7 +279,9 @@ for (const [ppid, children] of byParent) {
   });
 
   if (result.exited) {
-    console.log(`Terminated parent PID ${ppid}; re-check ${children.length} helpers`);
+    console.log(
+      `Terminated parent PID ${ppid}; re-check ${children.length} helpers`,
+    );
   }
 }
 ```

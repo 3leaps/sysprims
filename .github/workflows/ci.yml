@@ -14,7 +14,7 @@ jobs:
     name: Format Check
     runs-on: ubuntu-24.04  # pin:runner=linux-x64
     container:
-      image: ghcr.io/fulmenhq/goneat-tools-runner-glibc@sha256:616a4b5361d2cf7d32ac32496d58e9c288660d5606f0a27efdbf56e3a462ab2d
+      image: ghcr.io/fulmenhq/goneat-tools-runner-glibc:v0.5.19@sha256:3dac4a7cbcb02f55563c88f53b6407389cb4e403d0904caba35bb549b4844bf6
       options: --user root
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
@@ -399,7 +399,7 @@ jobs:
     name: License & Dependency Check
     runs-on: ubuntu-24.04  # pin:runner=linux-x64
     container:
-      image: ghcr.io/fulmenhq/goneat-tools-runner-glibc@sha256:616a4b5361d2cf7d32ac32496d58e9c288660d5606f0a27efdbf56e3a462ab2d
+      image: ghcr.io/fulmenhq/goneat-tools-runner-glibc:v0.5.19@sha256:3dac4a7cbcb02f55563c88f53b6407389cb4e403d0904caba35bb549b4844bf6
       options: --user root
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7

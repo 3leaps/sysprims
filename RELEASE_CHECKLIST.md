@@ -62,30 +62,30 @@ Targets that read no tag (for example `release-guard-provenance`,
 
 - [ ] Update `VERSION` file with new semver (e.g., `0.1.1`)
 - [ ] Create `docs/releases/vX.Y.Z.json` with the exact publish/skip decision for
-  Rust, CLI, Go, Python, and TypeScript, retained versions for skipped
-  surfaces, `provenance_policy: commit_footer`, and `go.lock_phase: resolved`.
-  From v0.5.0 the plan must not declare an `ffi` surface (plans before v0.5.0
-  required it, and their Go publishes moved from `pre_build` to `resolved` in
-  the retired Go Bindings Prep step).
+      Rust, CLI, Go, Python, and TypeScript, retained versions for skipped
+      surfaces, `provenance_policy: commit_footer`, and `go.lock_phase: resolved`.
+      From v0.5.0 the plan must not declare an `ffi` surface (plans before v0.5.0
+      required it, and their Go publishes moved from `pre_build` to `resolved` in
+      the retired Go Bindings Prep step).
 - [ ] Sync version to Cargo.toml: `make version-sync`
 - [ ] Update `CHANGELOG.md` (move Unreleased to new version section)
 - [ ] **Advance CHANGELOG footer compare-links** (reference-style definitions at the bottom of
-  the file): set `[Unreleased]: .../compare/vX.Y.Z...HEAD` and add
-  `[X.Y.Z]: .../compare/vPREV...vX.Y.Z`. Then verify every `## [x.y.z]` heading has a matching
-  `[x.y.z]:` footer definition. A missing definition renders as an undefined link, and `goneat`
-  / `make` do not flag it. Backfill prior-release gaps while here.
+      the file): set `[Unreleased]: .../compare/vX.Y.Z...HEAD` and add
+      `[X.Y.Z]: .../compare/vPREV...vX.Y.Z`. Then verify every `## [x.y.z]` heading has a matching
+      `[x.y.z]:` footer definition. A missing definition renders as an undefined link, and `goneat`
+      / `make` do not flag it. Backfill prior-release gaps while here.
 - [ ] Create release notes: `docs/releases/vX.Y.Z.md`
 - [ ] **Record the recurrence time-zone bundle rebuild (network, human step).**
-  Run `make recurrence-tzdata-check`, which rebuilds the TZif bundle from the
-  hash-pinned tzdata and tzcode and requires byte equality with both committed
-  copies, and paste its output into the "pre-tag rebuild" block of
-  `docs/releases/vX.Y.Z.md` **in this release-pack PR**, so the record is part
-  of the commit that is merged, prepared and tagged. CI checks copy-and-pin
-  equality only, so this is the check that a bundle and its pins were not
-  replaced together. It is not run in CI, and it is not repeated after the
-  final preflight (that would dirty the tag target).
+      Run `make recurrence-tzdata-check`, which rebuilds the TZif bundle from the
+      hash-pinned tzdata and tzcode and requires byte equality with both committed
+      copies, and paste its output into the "pre-tag rebuild" block of
+      `docs/releases/vX.Y.Z.md` **in this release-pack PR**, so the record is part
+      of the commit that is merged, prepared and tagged. CI checks copy-and-pin
+      equality only, so this is the check that a bundle and its pins were not
+      replaced together. It is not run in CI, and it is not repeated after the
+      final preflight (that would dirty the tag target).
 - [ ] Run `make release-plan-check version-check`. Do not tag a cut whose
-  plan, manifests, or lock evidence disagree.
+      plan, manifests, or lock evidence disagree.
 
 ### Scope Control (Recommended)
 
@@ -95,18 +95,18 @@ Targets that read no tag (for example `release-guard-provenance`,
 ### Release Pack Verification
 
 - [ ] Write the release pack PR title and body to a file outside the
-  repository and run `SYSPRIMS_SURFACE_PR_TEXT=<file> make pr-final`.
+      repository and run `SYSPRIMS_SURFACE_PR_TEXT=<file> make pr-final`.
 - [ ] From v0.5.0 the Go surface is pure Go (`CGO_ENABLED=0`) with no prebuilt
-  native libraries, so there is no Go bindings prep step and the release plan
-  uses `go.lock_phase: resolved`. Releases up to v0.4.0 ran a separate Go
-  Bindings Prep workflow and tagged its merge commit.
+      native libraries, so there is no Go bindings prep step and the release plan
+      uses `go.lock_phase: resolved`. Releases up to v0.4.0 ran a separate Go
+      Bindings Prep workflow and tagged its merge commit.
 
 ### Commit & Tag
 
 - [ ] Before merging the release pack PR, prepare the exact squash subject and
-  body in a file. The body must contain the complete standard attribution
-  footer. Pass that file to the merge command/UI; do not assume GitHub will
-  inherit the branch-tip body.
+      body in a file. The body must contain the complete standard attribution
+      footer. Pass that file to the merge command/UI; do not assume GitHub will
+      inherit the branch-tip body.
   - Prefer `gh pr merge --squash --body-file <file>` with the exact subject.
     The footer must sit after a blank line, and the stored message must end at
     `Committer-of-Record: @3leapsdave` with nothing after it: the provenance
@@ -114,11 +114,13 @@ Targets that read no tag (for example `release-guard-provenance`,
     append an extra `Co-authored-by: 3leapsdave` trailer that fails the check.
 - [ ] Merge the release pack with that exact squash message.
 - [ ] After merge, pull `main` and verify the stored commit body before any
-  workflow or tag:
+      workflow or tag:
+
   ```bash
   git log -1 --format=%B
   make release-guard-provenance
   ```
+
   A missing footer is blocking. Do not rewrite public `main` and do not add an
   empty attribution commit. Escalate to the maintainer. The only exception path
   is an out-of-band signed provenance receipt bound to the version, final
@@ -139,7 +141,7 @@ Targets that read no tag (for example `release-guard-provenance`,
   diverge from your local state. See [Troubleshooting: Local/Remote Divergence](#troubleshooting-localremote-divergence).
 
 - [ ] Final preflight (required): the release pack merge commit is the tag
-  target.
+      target.
   - Ensure `main` is green on the release pack merge commit.
   - Run `make release-preflight` (with `SYSPRIMS_RELEASE_TAG` exported and no
     bare `RELEASE_TAG`, as set at the start of this checklist) on this
@@ -162,8 +164,8 @@ Targets that read no tag (for example `release-guard-provenance`,
     platform optional dependencies are staged.
 
 - [ ] Load the ceremony environment. The explicit tag is already exported
-  (start of this checklist); nothing derives it from `VERSION`, and `make`
-  refuses a bare `RELEASE_TAG`.
+      (start of this checklist); nothing derives it from `VERSION`, and `make`
+      refuses a bare `RELEASE_TAG`.
 
   ```bash
   unset RELEASE_TAG
@@ -178,13 +180,13 @@ Targets that read no tag (for example `release-guard-provenance`,
   ```
 
 - [ ] Prepare the annotation messages: `make release-prepare-tag-message`.
-  It creates one file per tag in `SYSPRIMS_TAG_MESSAGE_DIR` (`v${VERSION}.txt`,
-  and `go__recurrence__v${VERSION}.txt` when the recurrence module is present;
-  releases up to v0.4.0 also had `bindings__go__sysprims__v${VERSION}.txt`) and
-  never overwrites a file. Complete each one: subject `Release ${VERSION}` for
-  the canonical tag and the tag name for the others, the release text, and the
-  complete attribution footer. The tag scripts and the post-tag guards refuse a
-  file with a placeholder, a different subject or no footer.
+      It creates one file per tag in `SYSPRIMS_TAG_MESSAGE_DIR` (`v${VERSION}.txt`,
+      and `go__recurrence__v${VERSION}.txt` when the recurrence module is present;
+      releases up to v0.4.0 also had `bindings__go__sysprims__v${VERSION}.txt`) and
+      never overwrites a file. Complete each one: subject `Release ${VERSION}` for
+      the canonical tag and the tag name for the others, the release text, and the
+      complete attribution footer. The tag scripts and the post-tag guards refuse a
+      file with a placeholder, a different subject or no footer.
 
 - [ ] Validate the committed pins: `make release-validate-pin`.
 
@@ -199,15 +201,15 @@ Targets that read no tag (for example `release-guard-provenance`,
   commit those. Both land on `main` through review before the release pack.
 
 - [ ] Create every tag, signed, local only: `make release-tag`. All tags point
-  at the release pack merge SHA (the release's provenance-anchored commit) and
-  peel to that one commit. Later `main` recuts
-  never move the tags.
+      at the release pack merge SHA (the release's provenance-anchored commit) and
+      peel to that one commit. Later `main` recuts
+      never move the tags.
 
 - [ ] Verify them: `make release-verify-tag` (message bytes, tagger, common
-  target, and each signature against the pin committed in the tagged commit).
+      target, and each signature against the pin committed in the tagged commit).
 
 - [ ] Push them in one atomic push and re-verify the remote objects:
-  `make release-push-tag`. Then run `make release-guard-tag-version-post`.
+      `make release-push-tag`. Then run `make release-guard-tag-version-post`.
 
 Notes:
 
@@ -282,11 +284,11 @@ next step.
   gh workflow run "Validate Release" --ref "v${VERSION}" -f tag="v${VERSION}"
   ```
 - [ ] Note the Release workflow run id and successful attempt for the tag:
-  run `make release-find-run` (optional helper that prints
-  `SYSPRIMS_RELEASE_RUN_ID` and `SYSPRIMS_RELEASE_RUN_ATTEMPT`) or query
-  `gh run list --workflow release.yml --branch "$SYSPRIMS_RELEASE_TAG"`;
-  `make release-download` requires both. The workflow has read-only permissions
-  and creates no release.
+      run `make release-find-run` (optional helper that prints
+      `SYSPRIMS_RELEASE_RUN_ID` and `SYSPRIMS_RELEASE_RUN_ATTEMPT`) or query
+      `gh run list --workflow release.yml --branch "$SYSPRIMS_RELEASE_TAG"`;
+      `make release-download` requires both. The workflow has read-only permissions
+      and creates no release.
 - [ ] Check the run's `release-packages-vX.Y.Z` artifact has all expected files:
   - Eight CLI archives (darwin-amd64, darwin-arm64, linux-amd64,
     linux-amd64-musl, linux-arm64, linux-arm64-musl, windows-amd64,
@@ -317,18 +319,18 @@ cued publish sequence after predecessor crates are indexed.
 
 What gets published:
 
-| Crate | crates.io |
-|-------|-----------|
-| `sysprims-catalog` | yes (first; new name in v0.6.0, first publish needs a `publish-new` token) |
-| `sysprims-core` | yes (after catalog is indexed) |
-| `sysprims-evidence` | yes |
-| `sysprims-signal` | yes (after core is indexed) |
-| `sysprims-session` | yes (after core is indexed) |
-| `sysprims-proc` | yes (after signal is indexed) |
-| `sysprims-timeout` | yes |
-| `sysprims-recurrence` | yes (last) |
-| `sysprims-cli` | **never** (`publish = false`) |
-| `sysprims-ts-napi` | **no** (`publish = false`) |
+| Crate                 | crates.io                                                                  |
+| --------------------- | -------------------------------------------------------------------------- |
+| `sysprims-catalog`    | yes (first; new name in v0.6.0, first publish needs a `publish-new` token) |
+| `sysprims-core`       | yes (after catalog is indexed)                                             |
+| `sysprims-evidence`   | yes                                                                        |
+| `sysprims-signal`     | yes (after core is indexed)                                                |
+| `sysprims-session`    | yes (after core is indexed)                                                |
+| `sysprims-proc`       | yes (after signal is indexed)                                              |
+| `sysprims-timeout`    | yes                                                                        |
+| `sysprims-recurrence` | yes (last)                                                                 |
+| `sysprims-cli`        | **never** (`publish = false`)                                              |
+| `sysprims-ts-napi`    | **no** (`publish = false`)                                                 |
 
 Workspace `publish` stays `false`. The public Rust libraries opt in.
 
@@ -536,10 +538,11 @@ safely verifies and skips already-published packages); a same-version mismatch
 is blocking.
 
 The workflow validates:
-   - Running from a `v*` tag ref (required for OIDC and environment protection)
-   - Node.js >= 22.14.0 and npm >= 11.5.1 for npm trusted publishing
-   - VERSION file, tag signatures, and release plan match the tag
-   - Published GitHub Release is `.immutable == true` and all staged bytes match signed `SHA256SUMS`
+
+- Running from a `v*` tag ref (required for OIDC and environment protection)
+- Node.js >= 22.14.0 and npm >= 11.5.1 for npm trusted publishing
+- VERSION file, tag signatures, and release plan match the tag
+- Published GitHub Release is `.immutable == true` and all staged bytes match signed `SHA256SUMS`
 
 Note: both PyPI and npm publish use OIDC trusted publishing (no long-lived API
 tokens). The workflow must be dispatched from the `v*` release tag ref
@@ -637,38 +640,38 @@ git push origin main
 
 ## Quick Reference: All Release Targets
 
-| Target                     | Description                                                                    |
-| -------------------------- | ------------------------------------------------------------------------------ |
-| `make release-preflight`   | **REQUIRED**: Verify pre-tag requirements (tree, checks, surface scan, version, notes, sync) |
-| `make release-clean`       | Remove dist/release contents                                                   |
-| `make release-plan-check`  | Validate the machine-readable per-cut surface plan                             |
-| `make release-find-run`    | Optional: locate `SYSPRIMS_RELEASE_RUN_ID` and `SYSPRIMS_RELEASE_RUN_ATTEMPT` for `SYSPRIMS_RELEASE_TAG` |
-| `make release-download`    | Fetch the exact CI payload artifact (named run and attempt)                    |
-| `make release-stage`       | After download: notes, anchors, payload check, checksums (in order)            |
-| `make release-stage-anchors` | Stage the fingerprint anchors from the tagged commit (before checksums)      |
-| `make release-checksums`   | Generate SHA256SUMS and SHA512SUMS                                             |
-| `make release-sign`        | Sign checksums with minisign + PGP                                             |
-| `make release-export-keys` | Stage the committed public keys from the tagged commit                         |
-| `make release-verify`      | Verify checksums, signatures, and keys                                         |
-| `make release-notes`       | Copy release notes to dist                                                     |
-| `make release-fetch-anchors` | Fetch a published release's anchors, verified, into `ANCHORS_DIR` (never `keys/`); needs `SYSPRIMS_DECERNOR_BIN`, or `ANCHORS_TRUST_LOCAL_TAG=1` as a command-line argument (never the environment) after `make release-verify-remote-tag` |
-| `make release-create-draft`| Create the draft with every signed asset; never replaces                       |
-| `make release-publish`     | Sole maintainer-cued draft → immutable public promotion                        |
-| `make release-publish-registries` | Re-verify remote tag + immutable release and dispatch `registry-publish.yml` (`DRY_RUN=true\|false`, `REGISTRY=all\|pypi\|npm`) |
-| `make release-registry-status` | Lightweight visibility status check across crates.io, PyPI, and all 8 npm packages |
-| `make release-stage-published` | Download and verify the published GitHub release into `dist/published`     |
-| `make release-verify-registries` | Verify crates.io, Go proxy, PyPI (PEP 740 attestations), and npm (SLSA provenance) |
-| `make release-pack-npm-redirector` | Build the bare-name npm redirector tarball (`sysprims-X.Y.Z.tgz`)      |
-| `make release-guard-remote`| Verify the remote release, registries/modules, and native runtime              |
-| `make release`             | Full preparation workflow (clean → draft; remains draft)                       |
-| `make release-prepare-tag-message` | Prepare the per-tag annotation messages                                |
-| `make release-tag`         | Create every release tag, signed, local only                                   |
-| `make release-verify-tag`  | Verify local tags against the committed pin                                    |
-| `make release-push-tag`    | Push the verified tags atomically and re-verify                               |
-| `make release-validate-pin`| Validate the committed public pins and anchors                                |
-| `make release-crates-dry-run` | Per-crate publish dry run from the release tag                              |
-| `make release-crates-publish` | Cued crates.io upload, one crate at a time                                  |
-| `make release-tooling-test`| Synthetic release-tooling controls                                             |
+| Target                             | Description                                                                                                                                                                                                                                |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `make release-preflight`           | **REQUIRED**: Verify pre-tag requirements (tree, checks, surface scan, version, notes, sync)                                                                                                                                               |
+| `make release-clean`               | Remove dist/release contents                                                                                                                                                                                                               |
+| `make release-plan-check`          | Validate the machine-readable per-cut surface plan                                                                                                                                                                                         |
+| `make release-find-run`            | Optional: locate `SYSPRIMS_RELEASE_RUN_ID` and `SYSPRIMS_RELEASE_RUN_ATTEMPT` for `SYSPRIMS_RELEASE_TAG`                                                                                                                                   |
+| `make release-download`            | Fetch the exact CI payload artifact (named run and attempt)                                                                                                                                                                                |
+| `make release-stage`               | After download: notes, anchors, payload check, checksums (in order)                                                                                                                                                                        |
+| `make release-stage-anchors`       | Stage the fingerprint anchors from the tagged commit (before checksums)                                                                                                                                                                    |
+| `make release-checksums`           | Generate SHA256SUMS and SHA512SUMS                                                                                                                                                                                                         |
+| `make release-sign`                | Sign checksums with minisign + PGP                                                                                                                                                                                                         |
+| `make release-export-keys`         | Stage the committed public keys from the tagged commit                                                                                                                                                                                     |
+| `make release-verify`              | Verify checksums, signatures, and keys                                                                                                                                                                                                     |
+| `make release-notes`               | Copy release notes to dist                                                                                                                                                                                                                 |
+| `make release-fetch-anchors`       | Fetch a published release's anchors, verified, into `ANCHORS_DIR` (never `keys/`); needs `SYSPRIMS_DECERNOR_BIN`, or `ANCHORS_TRUST_LOCAL_TAG=1` as a command-line argument (never the environment) after `make release-verify-remote-tag` |
+| `make release-create-draft`        | Create the draft with every signed asset; never replaces                                                                                                                                                                                   |
+| `make release-publish`             | Sole maintainer-cued draft → immutable public promotion                                                                                                                                                                                    |
+| `make release-publish-registries`  | Re-verify remote tag + immutable release and dispatch `registry-publish.yml` (`DRY_RUN=true\|false`, `REGISTRY=all\|pypi\|npm`)                                                                                                            |
+| `make release-registry-status`     | Lightweight visibility status check across crates.io, PyPI, and all 8 npm packages                                                                                                                                                         |
+| `make release-stage-published`     | Download and verify the published GitHub release into `dist/published`                                                                                                                                                                     |
+| `make release-verify-registries`   | Verify crates.io, Go proxy, PyPI (PEP 740 attestations), and npm (SLSA provenance)                                                                                                                                                         |
+| `make release-pack-npm-redirector` | Build the bare-name npm redirector tarball (`sysprims-X.Y.Z.tgz`)                                                                                                                                                                          |
+| `make release-guard-remote`        | Verify the remote release, registries/modules, and native runtime                                                                                                                                                                          |
+| `make release`                     | Full preparation workflow (clean → draft; remains draft)                                                                                                                                                                                   |
+| `make release-prepare-tag-message` | Prepare the per-tag annotation messages                                                                                                                                                                                                    |
+| `make release-tag`                 | Create every release tag, signed, local only                                                                                                                                                                                               |
+| `make release-verify-tag`          | Verify local tags against the committed pin                                                                                                                                                                                                |
+| `make release-push-tag`            | Push the verified tags atomically and re-verify                                                                                                                                                                                            |
+| `make release-validate-pin`        | Validate the committed public pins and anchors                                                                                                                                                                                             |
+| `make release-crates-dry-run`      | Per-crate publish dry run from the release tag                                                                                                                                                                                             |
+| `make release-crates-publish`      | Cued crates.io upload, one crate at a time                                                                                                                                                                                                 |
+| `make release-tooling-test`        | Synthetic release-tooling controls                                                                                                                                                                                                         |
 
 ## Troubleshooting
 
