@@ -29,7 +29,7 @@ and supply-chain posture.
 
 Two distinct architecture decisions share the number `ADR-0018`:
 
-- **Crucible ADR-0018** (*Multi-Language Commitment for Prims*, Profile B):
+- **Crucible ADR-0018** (_Multi-Language Commitment for Prims_, Profile B):
   requires locked Rust and pure-Go trees under one contract, one version, and
   one tag, with byte-identical canonical JSON, digests, and refusal codes driven
   by contract-authored vectors.
@@ -61,7 +61,7 @@ title to avoid ambiguity.
    `procobserve/` (pure Go):
    - No third published Rust crate and no third Go package are introduced.
    - Preserves the strict dependency direction **`sysprims-proc ->
-     sysprims-evidence`** (never the reverse) and the existing publish order in
+sysprims-evidence`** (never the reverse) and the existing publish order in
      `config/release/publishable-crates.txt`.
    - Reads go through an injectable filesystem root / fixture seam so negative
      controls (missing files, `0400` inaccessible files, symlinks/FIFOs,
@@ -97,8 +97,8 @@ title to avoid ambiguity.
   `time_namespace`, including `host-boottime` when `not-present`) rather than
   hashing raw start ticks directly. Its SHA-256 preimage binds the host scope
   via revision-independent framing over `(host_scope.namespace,
-  host_scope.value, host_scope.derivation.id, host_scope.stability,
-  host_scope.clone_behavior)` and omits `host_scope.derivation.revision`, so
+host_scope.value, host_scope.derivation.id, host_scope.stability,
+host_scope.clone_behavior)` and omits `host_scope.derivation.revision`, so
   editorial `host-identifier` updates never rotate process tokens (while
   `project_host_scope_urn` remains untouched for `local-process-session:v0`).
 - **Containers and continuity**: masked `/proc/sys` in OCI containers records

@@ -94,9 +94,9 @@ Key points:
 The protected `publish-npm` job deploys to the `publish-npm` environment. Its
 deployment ref policy allows only:
 
-| Ref | Type | Pattern |
-| --- | ---- | ------- |
-| Release tag | tag | `v*` |
+| Ref         | Type | Pattern |
+| ----------- | ---- | ------- |
+| Release tag | tag  | `v*`    |
 
 `main` and branch refs are deliberately not allowlisted — do not add them.
 Publication must always be dispatched from the release tag ref:

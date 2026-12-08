@@ -10,48 +10,48 @@ last_updated: "2026-08-29"
 
 ## Summary
 
-| Item                   | Status |
-| ---------------------- | ------ |
-| Spec version           | 1.3    |
-| Implementation version | 0.2.2  |
-| Host and cross-target tests | Yes |
-| Windows runtime evidence | Pending CI |
-| ADR-0003 compliance    | Yes    |
-| Provenance complete    | Yes    |
+| Item                        | Status     |
+| --------------------------- | ---------- |
+| Spec version                | 1.3        |
+| Implementation version      | 0.2.2      |
+| Host and cross-target tests | Yes        |
+| Windows runtime evidence    | Pending CI |
+| ADR-0003 compliance         | Yes        |
+| Provenance complete         | Yes        |
 
 ## Spec Compliance
 
 ### Requirements Traceability
 
-| Requirement                   | Spec Section | Implementation             | Test                                      | Status |
-| ----------------------------- | ------------ | -------------------------- | ----------------------------------------- | ------ |
-| Default SIGTERM               | §4.1         | `TimeoutConfig::default()` | `default_config_uses_sigterm`             | Pass   |
-| Default GroupByDefault        | §4.1         | `TimeoutConfig::default()` | `default_config_uses_group_by_default`    | Pass   |
-| Default 10s kill_after        | §4.1         | `TimeoutConfig::default()` | `default_config_kill_after_is_10_seconds` | Pass   |
-| Default preserve_status false | §4.1         | `TimeoutConfig::default()` | `default_config_does_not_preserve_status` | Pass   |
-| Exit 124 on timeout           | §5           | CLI implementation         | integration                               | Pass   |
-| Exit 127 on not-found         | §5           | `NotFound` error           | integration                               | Pass   |
-| Exit 126 on not-executable    | §5           | `PermissionDenied` error   | integration                               | Pass   |
-| Group-by-default tree kill     | §4.6        | Unix/Windows impl                    | tree-escape        | Pass |
-| Observable fallback            | §4.6        | `TreeKillReliability`                | JSON output        | Pass |
-| Independent boundary strength  | §4.1, §4.6  | `ContainmentBoundaryStrength`        | unit/platform      | Pass |
-| Prepared Windows Job receipt   | §4.2, §4.6  | `PreparedWindowsJob`                 | Windows platform   | Pass |
-| Exact pre-execution assignment | §4.2, §4.6  | `contain_acquired_windows_job`       | Windows adapter    | Pass |
-| Windows standard spawn closed  | §4.2, §4.3  | `spawn_contained`                    | Windows platform   | Pass |
+| Requirement                    | Spec Section | Implementation                 | Test                                      | Status |
+| ------------------------------ | ------------ | ------------------------------ | ----------------------------------------- | ------ |
+| Default SIGTERM                | §4.1         | `TimeoutConfig::default()`     | `default_config_uses_sigterm`             | Pass   |
+| Default GroupByDefault         | §4.1         | `TimeoutConfig::default()`     | `default_config_uses_group_by_default`    | Pass   |
+| Default 10s kill_after         | §4.1         | `TimeoutConfig::default()`     | `default_config_kill_after_is_10_seconds` | Pass   |
+| Default preserve_status false  | §4.1         | `TimeoutConfig::default()`     | `default_config_does_not_preserve_status` | Pass   |
+| Exit 124 on timeout            | §5           | CLI implementation             | integration                               | Pass   |
+| Exit 127 on not-found          | §5           | `NotFound` error               | integration                               | Pass   |
+| Exit 126 on not-executable     | §5           | `PermissionDenied` error       | integration                               | Pass   |
+| Group-by-default tree kill     | §4.6         | Unix/Windows impl              | tree-escape                               | Pass   |
+| Observable fallback            | §4.6         | `TreeKillReliability`          | JSON output                               | Pass   |
+| Independent boundary strength  | §4.1, §4.6   | `ContainmentBoundaryStrength`  | unit/platform                             | Pass   |
+| Prepared Windows Job receipt   | §4.2, §4.6   | `PreparedWindowsJob`           | Windows platform                          | Pass   |
+| Exact pre-execution assignment | §4.2, §4.6   | `contain_acquired_windows_job` | Windows adapter                           | Pass   |
+| Windows standard spawn closed  | §4.2, §4.3   | `spawn_contained`              | Windows platform                          | Pass   |
 
 ### ADR-0003 Compliance (Group-by-Default)
 
-| Check                               | Status | Implementation                    |
-| ----------------------------------- | ------ | --------------------------------- |
-| Unix: setpgid(0, 0) in pre_exec     | Pass   | `unix.rs`                         |
-| Unix: killpg(-pgid, sig) on timeout | Pass   | `unix.rs`                         |
-| Windows: Job Object created         | Pass   | `windows.rs`                      |
-| Windows: KILL_ON_JOB_CLOSE set      | Pass   | `windows.rs`                      |
-| Windows: breakaway modes disabled   | Pass   | `windows.rs`                      |
-| Windows: exact suspended child proven | Pass | `PreparedWindowsJob::assign_process` |
-| Fallback detection                  | Pass   | `TreeKillReliability::BestEffort` |
-| Fallback observable in output       | Pass   | JSON includes reliability field   |
-| Boundary strength observable        | Pass   | `ContainmentBoundaryStrength`     |
+| Check                                 | Status | Implementation                       |
+| ------------------------------------- | ------ | ------------------------------------ |
+| Unix: setpgid(0, 0) in pre_exec       | Pass   | `unix.rs`                            |
+| Unix: killpg(-pgid, sig) on timeout   | Pass   | `unix.rs`                            |
+| Windows: Job Object created           | Pass   | `windows.rs`                         |
+| Windows: KILL_ON_JOB_CLOSE set        | Pass   | `windows.rs`                         |
+| Windows: breakaway modes disabled     | Pass   | `windows.rs`                         |
+| Windows: exact suspended child proven | Pass   | `PreparedWindowsJob::assign_process` |
+| Fallback detection                    | Pass   | `TreeKillReliability::BestEffort`    |
+| Fallback observable in output         | Pass   | JSON includes reliability field      |
+| Boundary strength observable          | Pass   | `ContainmentBoundaryStrength`        |
 
 ### Deviations
 
@@ -82,14 +82,14 @@ None. Implementation matches spec.
 
 ### Feature Matrix
 
-| Feature           | Linux               | macOS               | Windows                                       |
-| ----------------- | ------------------- | ------------------- | --------------------------------------------- |
-| Process grouping  | owned session/group | owned session/group | prepared exact-child Job or post-spawn Job    |
-| Boundary strength | CooperativeGroup    | CooperativeGroup    | KernelEnforcedJob or Unknown                  |
-| Tree kill         | killpg              | killpg              | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE            |
-| SIGTERM           | Native              | Native              | TerminateProcess                              |
-| SIGKILL           | Native              | Native              | TerminateProcess                              |
-| Signal escalation | Yes                 | Yes                 | Yes                                           |
+| Feature           | Linux               | macOS               | Windows                                    |
+| ----------------- | ------------------- | ------------------- | ------------------------------------------ |
+| Process grouping  | owned session/group | owned session/group | prepared exact-child Job or post-spawn Job |
+| Boundary strength | CooperativeGroup    | CooperativeGroup    | KernelEnforcedJob or Unknown               |
+| Tree kill         | killpg              | killpg              | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE         |
+| SIGTERM           | Native              | Native              | TerminateProcess                           |
+| SIGKILL           | Native              | Native              | TerminateProcess                           |
+| Signal escalation | Yes                 | Yes                 | Yes                                        |
 
 ### Known Limitations
 
@@ -108,11 +108,11 @@ None. Implementation matches spec.
 
 ## Evidence Artifacts
 
-| Artifact        | Location                       | Purpose                             |
-| --------------- | ------------------------------ | ----------------------------------- |
-| Test run        | `make check`                   | Host and cross-target evidence      |
-| Windows runtime | companion Windows CI matrix    | Descendant and breakaway evidence   |
-| Implementation  | `crates/sysprims-timeout/src/` | Source verification                 |
+| Artifact        | Location                       | Purpose                           |
+| --------------- | ------------------------------ | --------------------------------- |
+| Test run        | `make check`                   | Host and cross-target evidence    |
+| Windows runtime | companion Windows CI matrix    | Descendant and breakaway evidence |
+| Implementation  | `crates/sysprims-timeout/src/` | Source verification               |
 
 ## Sign-off
 

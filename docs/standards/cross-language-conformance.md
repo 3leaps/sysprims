@@ -51,12 +51,12 @@ A single language-neutral JSON file defines every shared behavioral contract:
 Each language executes the same `vectors.json` and emits one RFC 8785
 JCS-canonicalized JSON line per vector:
 
-| Layer | Runner | Canonicalizer |
-| ----- | ------ | ------------- |
-| Rust (reference) | `crates/sysprims-timeout/examples/timeout-diff.rs` | `canonprims-json` |
-| Pure Go (`CGO_ENABLED=0`) | `timeout/internal/difftool/main.go` | `github.com/3leaps/canonprims/canon` |
-| TypeScript (N-API) | `bindings/typescript/sysprims/test/containment.test.ts` | Deterministic key-sorted JSON (`TIMEOUT_NDJSON_OUT`) |
-| Python (PyO3) | `bindings/python/tests/test_sysprims.py` | Deterministic key-sorted JSON (`TIMEOUT_NDJSON_OUT`) |
+| Layer                     | Runner                                                  | Canonicalizer                                        |
+| ------------------------- | ------------------------------------------------------- | ---------------------------------------------------- |
+| Rust (reference)          | `crates/sysprims-timeout/examples/timeout-diff.rs`      | `canonprims-json`                                    |
+| Pure Go (`CGO_ENABLED=0`) | `timeout/internal/difftool/main.go`                     | `github.com/3leaps/canonprims/canon`                 |
+| TypeScript (N-API)        | `bindings/typescript/sysprims/test/containment.test.ts` | Deterministic key-sorted JSON (`TIMEOUT_NDJSON_OUT`) |
+| Python (PyO3)             | `bindings/python/tests/test_sysprims.py`                | Deterministic key-sorted JSON (`TIMEOUT_NDJSON_OUT`) |
 
 Using canonical JCS NDJSON means agreement is verified with a simple byte
 comparison (`cmp -s rust.ndjson go.ndjson`), and any behavioral drift produces
@@ -88,15 +88,15 @@ so OS coverage cannot silently degrade.
 
 ## Conformance Suites in `sysprims`
 
-| Domain | Vectors / Corpus | Crosscheck Script |
-| ------ | ---------------- | ----------------- |
-| `signal` | `testdata/conformance/signal/vectors.json` | `scripts/signal-crosscheck.sh` |
-| `session` | `testdata/conformance/session/vectors.json` | `scripts/session-crosscheck.sh` |
-| `timeout` | `testdata/conformance/timeout/vectors.json` | `scripts/containment-crosscheck.sh` |
-| `proc` | `testdata/conformance/proc/vectors.json` | `scripts/proc-crosscheck.sh` |
-| `evidence` | Crucible `identity-evidence/v0` + `host-id/v0` fixtures | `scripts/evidence-crosscheck.sh` |
-| `recurrence` | Crucible `recurrence/v0` corpus | `scripts/recurrence-crosscheck.sh` |
-| `catalog` | Crucible `process-catalog/v0` vectors (`testdata/conformance/catalog/process-catalog-v0/vectors`) | Per-language runners: `crates/sysprims-catalog/tests/process_catalog_vectors.rs`, `catalog/catalog_test.go`, `bindings/python/tests/test_sysprims.py`, `bindings/typescript/sysprims/test/catalog.test.ts`; `scripts/gen-process-catalog.py --check` guards the generated tables |
+| Domain       | Vectors / Corpus                                                                                  | Crosscheck Script                                                                                                                                                                                                                                                                |
+| ------------ | ------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `signal`     | `testdata/conformance/signal/vectors.json`                                                        | `scripts/signal-crosscheck.sh`                                                                                                                                                                                                                                                   |
+| `session`    | `testdata/conformance/session/vectors.json`                                                       | `scripts/session-crosscheck.sh`                                                                                                                                                                                                                                                  |
+| `timeout`    | `testdata/conformance/timeout/vectors.json`                                                       | `scripts/containment-crosscheck.sh`                                                                                                                                                                                                                                              |
+| `proc`       | `testdata/conformance/proc/vectors.json`                                                          | `scripts/proc-crosscheck.sh`                                                                                                                                                                                                                                                     |
+| `evidence`   | Crucible `identity-evidence/v0` + `host-id/v0` fixtures                                           | `scripts/evidence-crosscheck.sh`                                                                                                                                                                                                                                                 |
+| `recurrence` | Crucible `recurrence/v0` corpus                                                                   | `scripts/recurrence-crosscheck.sh`                                                                                                                                                                                                                                               |
+| `catalog`    | Crucible `process-catalog/v0` vectors (`testdata/conformance/catalog/process-catalog-v0/vectors`) | Per-language runners: `crates/sysprims-catalog/tests/process_catalog_vectors.rs`, `catalog/catalog_test.go`, `bindings/python/tests/test_sysprims.py`, `bindings/typescript/sysprims/test/catalog.test.ts`; `scripts/gen-process-catalog.py --check` guards the generated tables |
 
 ## Updating Vectors When Adding or Changing Functionality
 

@@ -49,22 +49,22 @@ returned when `COUNT`, `UNTIL` or the end of year 9999 proves it.
 
 ## Refusals
 
-| Reason | Meaning |
-| --- | --- |
-| `invalid_rule` | The JSON model fails the schema, or a text integer is outside its bounds |
-| `invalid_text` | RFC 5545 text is malformed, or `DTSTART` is floating or UTC |
-| `unsupported_part` | Text uses a part or property outside the subset |
-| `invalid_tzid` | The name is not in the pinned roster |
-| `invalid_date` | An explicit date-time does not exist in the calendar |
-| `dtstart_not_synchronized` | `DTSTART` is not selected by the rule's first period |
+| Reason                     | Meaning                                                                  |
+| -------------------------- | ------------------------------------------------------------------------ |
+| `invalid_rule`             | The JSON model fails the schema, or a text integer is outside its bounds |
+| `invalid_text`             | RFC 5545 text is malformed, or `DTSTART` is floating or UTC              |
+| `unsupported_part`         | Text uses a part or property outside the subset                          |
+| `invalid_tzid`             | The name is not in the pinned roster                                     |
+| `invalid_date`             | An explicit date-time does not exist in the calendar                     |
+| `dtstart_not_synchronized` | `DTSTART` is not selected by the rule's first period                     |
 
 ## Conformance
 
 Both implementations pass every accept and reject vector of the recurrence/v0
 corpus for the pair:
 
-| Corpus digest | tzdb |
-| --- | --- |
+| Corpus digest                                                             | tzdb    |
+| ------------------------------------------------------------------------- | ------- |
 | `sha256:69387023c21ca147f2dd59c4e47f48447f5eb3ad77121975aab0e4fe0680b35b` | `2026e` |
 
 The corpus is vendored under `crates/sysprims-recurrence/tests/recurrence-v0`

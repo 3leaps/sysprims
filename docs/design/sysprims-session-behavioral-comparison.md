@@ -36,7 +36,7 @@ GPL-free (see [ADR-0001: License Policy](../decisions/ADR-0001-license-policy.md
 ## Why behavioral-comparison testing is permitted
 
 The behavioral-comparison tests validate our implementation against the system
-tool for the *same input*, comparing **observable behavior** (e.g. that a new
+tool for the _same input_, comparing **observable behavior** (e.g. that a new
 session/process group was established), not source:
 
 - We shell out to the system tool (which may be GPL-licensed) purely to observe

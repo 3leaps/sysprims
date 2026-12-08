@@ -83,15 +83,15 @@ bindings/go/sysprims/lib/
 
 ### 3. Platform Support Matrix
 
-| Platform | Architecture | C Library                | Go  | Python | TypeScript |
-| -------- | ------------ | ------------------------ | :-: | :----: | :--------: |
-| Linux    | x86_64       | glibc 2.17+              | ✅  |   ✅   |     ✅     |
-| Linux    | x86_64       | musl                     | ✅  |   ❌   |     ✅     |
-| Linux    | aarch64      | glibc 2.17+              | ✅  |   ✅   |     ✅     |
-| Linux    | aarch64      | musl                     | ✅  |   ❌   |     ✅     |
-| macOS    | x86_64       | -                        | ❌  |   ❌   |     ❌     |
-| macOS    | aarch64      | -                        | ✅  |   ✅   |     ✅     |
-| Windows  | x86_64       | GNU (Go) / MSVC (shared)      | ✅  |   ✅   |     ✅     |
+| Platform | Architecture | C Library                            | Go  | Python | TypeScript |
+| -------- | ------------ | ------------------------------------ | :-: | :----: | :--------: |
+| Linux    | x86_64       | glibc 2.17+                          | ✅  |   ✅   |     ✅     |
+| Linux    | x86_64       | musl                                 | ✅  |   ❌   |     ✅     |
+| Linux    | aarch64      | glibc 2.17+                          | ✅  |   ✅   |     ✅     |
+| Linux    | aarch64      | musl                                 | ✅  |   ❌   |     ✅     |
+| macOS    | x86_64       | -                                    | ❌  |   ❌   |     ❌     |
+| macOS    | aarch64      | -                                    | ✅  |   ✅   |     ✅     |
+| Windows  | x86_64       | GNU (Go) / MSVC (shared)             | ✅  |   ✅   |     ✅     |
 | Windows  | arm64        | GNU (Go, via llvm-mingw) / MSVC (TS) | ✅  |   ❌   |     ✅     |
 
 **Notes**:
@@ -106,15 +106,15 @@ bindings/go/sysprims/lib/
 
 sysprims supports multiple binding consumers with different toolchain needs.
 
-| Consumer                    | Platform    | Primary Artifact           | Notes                                     |
-| --------------------------- | ----------- | -------------------------- | ----------------------------------------- |
-| Go (cgo)                    | Linux/macOS | `libsysprims_ffi.a`        | Static linking                            |
-| Go (cgo)                    | Windows x64 | `libsysprims_ffi.a`        | Built for `x86_64-pc-windows-gnu` (msys2/MinGW-w64) |
-| Go (cgo)                    | Windows arm64 | `libsysprims_ffi.a`      | Built for `aarch64-pc-windows-gnullvm` (llvm-mingw); since v0.1.16 |
-| Python (runtime load)       | Linux       | `libsysprims_ffi.so`       | Shared library                            |
-| Python (runtime load)       | macOS       | `libsysprims_ffi.dylib`    | Shared library                            |
-| Python (runtime load)       | Windows     | `sysprims_ffi.dll`         | Built for `x86_64-pc-windows-msvc`        |
-| TypeScript (Node-API addon) | All         | `sysprims.<platform>.node` | Published as npm platform packages        |
+| Consumer                    | Platform      | Primary Artifact           | Notes                                                              |
+| --------------------------- | ------------- | -------------------------- | ------------------------------------------------------------------ |
+| Go (cgo)                    | Linux/macOS   | `libsysprims_ffi.a`        | Static linking                                                     |
+| Go (cgo)                    | Windows x64   | `libsysprims_ffi.a`        | Built for `x86_64-pc-windows-gnu` (msys2/MinGW-w64)                |
+| Go (cgo)                    | Windows arm64 | `libsysprims_ffi.a`        | Built for `aarch64-pc-windows-gnullvm` (llvm-mingw); since v0.1.16 |
+| Python (runtime load)       | Linux         | `libsysprims_ffi.so`       | Shared library                                                     |
+| Python (runtime load)       | macOS         | `libsysprims_ffi.dylib`    | Shared library                                                     |
+| Python (runtime load)       | Windows       | `sysprims_ffi.dll`         | Built for `x86_64-pc-windows-msvc`                                 |
+| TypeScript (Node-API addon) | All           | `sysprims.<platform>.node` | Published as npm platform packages                                 |
 
 ### 5. CGo Link Flags by Platform
 
