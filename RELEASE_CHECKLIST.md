@@ -319,7 +319,8 @@ What gets published:
 
 | Crate | crates.io |
 |-------|-----------|
-| `sysprims-core` | yes (first) |
+| `sysprims-catalog` | yes (first; new name in v0.6.0, first publish needs a `publish-new` token) |
+| `sysprims-core` | yes (after catalog is indexed) |
 | `sysprims-evidence` | yes |
 | `sysprims-signal` | yes (after core is indexed) |
 | `sysprims-session` | yes (after core is indexed) |

@@ -1,0 +1,6 @@
+{
+  "target": "signals",
+  "mutation": "wrong_windows_event_pairing",
+  "expected_error": "invalid_windows_event_pairing",
+  "notes": "Valid Win32 console event assigned to the wrong signal under fulmen-v1 must fail closed."
+}

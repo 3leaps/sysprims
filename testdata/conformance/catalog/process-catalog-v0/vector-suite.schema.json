@@ -1,0 +1,742 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "contract:process-catalog/v0/vector-suite.schema.json",
+  "title": "Process Catalog Conformance Vector Suite",
+  "description": "Independent golden and negative conformance vectors for contract: process-catalog/v0 with closed per-operation payload schemas.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contract_id",
+    "suite_id",
+    "description",
+    "vectors"
+  ],
+  "properties": {
+    "contract_id": {
+      "const": "contract:process-catalog/v0"
+    },
+    "suite_id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "description": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    },
+    "vectors": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "operation",
+          "input",
+          "expected",
+          "notes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9._-]*$"
+          },
+          "operation": {
+            "enum": [
+              "resolve_signal_name",
+              "resolve_signal_number",
+              "resolve_windows_mapping",
+              "match_signal_names",
+              "resolve_exit_code",
+              "map_bsd_to_fulmen",
+              "map_fulmen_to_bsd",
+              "project_shell_signal_exit",
+              "interpret_observed_exit_code",
+              "compare_profile_code"
+            ]
+          },
+          "input": {
+            "type": "object"
+          },
+          "expected": {
+            "type": "object"
+          },
+          "notes": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "resolve_signal_name"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "input": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "query"
+                  ],
+                  "properties": {
+                    "query": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "expected": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "ok",
+                        "id",
+                        "name",
+                        "sendable",
+                        "catchable"
+                      ],
+                      "properties": {
+                        "ok": {
+                          "const": true
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "sendable": {
+                          "type": "boolean"
+                        },
+                        "catchable": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "ok",
+                        "error"
+                      ],
+                      "properties": {
+                        "ok": {
+                          "const": false
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "resolve_signal_number"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "input": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "platform",
+                    "number"
+                  ],
+                  "properties": {
+                    "platform": {
+                      "type": "string"
+                    },
+                    "number": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "expected": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "ok",
+                        "id",
+                        "name"
+                      ],
+                      "properties": {
+                        "ok": {
+                          "const": true
+                        },
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "ok",
+                        "error"
+                      ],
+                      "properties": {
+                        "ok": {
+                          "const": false
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "resolve_windows_mapping"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "input": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "signal_id"
+                  ],
+                  "properties": {
+                    "signal_id": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "expected": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "windows_support",
+                    "is_native",
+                    "kind",
+                    "convention",
+                    "event",
+                    "event_code"
+                  ],
+                  "properties": {
+                    "windows_support": {
+                      "enum": [
+                        "mapped",
+                        "unsupported"
+                      ]
+                    },
+                    "is_native": {
+                      "const": false
+                    },
+                    "kind": {
+                      "enum": [
+                        "console_event",
+                        "terminate_process",
+                        null
+                      ]
+                    },
+                    "convention": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "event": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "event_code": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "match_signal_names"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "input": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "pattern"
+                  ],
+                  "properties": {
+                    "pattern": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "expected": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "ok",
+                    "matches"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "const": true
+                    },
+                    "matches": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "resolve_exit_code"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "input": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "query"
+                      ],
+                      "properties": {
+                        "query": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "code"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "integer"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "expected": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "ok",
+                        "code",
+                        "name",
+                        "category"
+                      ],
+                      "properties": {
+                        "ok": {
+                          "const": true
+                        },
+                        "code": {
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "category": {
+                          "type": "string"
+                        },
+                        "signal_id": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "ok",
+                        "error"
+                      ],
+                      "properties": {
+                        "ok": {
+                          "const": false
+                        },
+                        "error": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "map_bsd_to_fulmen"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "input": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "bsd_code"
+                  ],
+                  "properties": {
+                    "bsd_code": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "expected": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "disposition",
+                        "fulmen_code",
+                        "fulmen_name",
+                        "quality",
+                        "invertible"
+                      ],
+                      "properties": {
+                        "disposition": {
+                          "const": "mapped"
+                        },
+                        "fulmen_code": {
+                          "type": "integer"
+                        },
+                        "fulmen_name": {
+                          "type": "string"
+                        },
+                        "quality": {
+                          "enum": [
+                            "exact",
+                            "partial"
+                          ]
+                        },
+                        "invertible": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "disposition"
+                      ],
+                      "properties": {
+                        "disposition": {
+                          "const": "unmapped"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "map_fulmen_to_bsd"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "input": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "fulmen_code"
+                  ],
+                  "properties": {
+                    "fulmen_code": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "expected": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "disposition",
+                        "bsd_code",
+                        "bsd_name",
+                        "quality",
+                        "invertible"
+                      ],
+                      "properties": {
+                        "disposition": {
+                          "const": "mapped"
+                        },
+                        "bsd_code": {
+                          "type": "integer"
+                        },
+                        "bsd_name": {
+                          "type": "string"
+                        },
+                        "quality": {
+                          "enum": [
+                            "exact",
+                            "partial"
+                          ]
+                        },
+                        "invertible": {
+                          "type": "boolean"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "disposition"
+                      ],
+                      "properties": {
+                        "disposition": {
+                          "const": "unmapped"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "project_shell_signal_exit"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "input": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "signal_id",
+                    "platforms"
+                  ],
+                  "properties": {
+                    "signal_id": {
+                      "type": "string"
+                    },
+                    "platforms": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "enum": [
+                          "linux",
+                          "darwin",
+                          "freebsd"
+                        ]
+                      }
+                    }
+                  }
+                },
+                "expected": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "lossy",
+                    "semantics",
+                    "codes"
+                  ],
+                  "properties": {
+                    "lossy": {
+                      "const": true
+                    },
+                    "semantics": {
+                      "const": "presentation_projection_only"
+                    },
+                    "codes": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "interpret_observed_exit_code"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "input": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "observed_kind",
+                    "exit_code",
+                    "platform"
+                  ],
+                  "properties": {
+                    "observed_kind": {
+                      "enum": [
+                        "exited"
+                      ]
+                    },
+                    "exit_code": {
+                      "type": "integer"
+                    },
+                    "platform": {
+                      "enum": [
+                        "linux",
+                        "darwin",
+                        "freebsd"
+                      ]
+                    }
+                  }
+                },
+                "expected": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "proves_signal_termination",
+                    "candidate_shell_presentation_signal",
+                    "semantics"
+                  ],
+                  "properties": {
+                    "proves_signal_termination": {
+                      "const": false
+                    },
+                    "candidate_shell_presentation_signal": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "semantics": {
+                      "const": "presentation_projection_only"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "operation": {
+                  "const": "compare_profile_code"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "input": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code",
+                    "left_profile",
+                    "right_profile"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "integer"
+                    },
+                    "left_profile": {
+                      "const": "fulmen"
+                    },
+                    "right_profile": {
+                      "const": "bsd-sysexits"
+                    }
+                  }
+                },
+                "expected": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "equivalent",
+                    "left_name",
+                    "right_name"
+                  ],
+                  "properties": {
+                    "equivalent": {
+                      "type": "boolean"
+                    },
+                    "left_name": {
+                      "type": "string"
+                    },
+                    "right_name": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

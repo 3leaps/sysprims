@@ -43,10 +43,11 @@ This document records the sources consulted for implementing `sysprims-signal`, 
 
 ### Implementation References (Consulted)
 
-1. **rsfulmen** (MIT/Apache-2.0)
-   - URL: https://github.com/fulmenhq/rsfulmen
-   - License: MIT/Apache-2.0
-   - Consulted for: Signal constants, cross-platform signal catalog
+1. **3leaps crucible `process-catalog/v0`** (MIT)
+   - URL: https://github.com/3leaps/crucible (`schemas/process-catalog/v0`)
+   - Used for: the signal and exit-code catalog, vendored at a pinned tag and
+     generated into `sysprims-catalog` (see `crates/sysprims-catalog/README.md`)
+   - Earlier releases used rsfulmen's catalog (https://github.com/fulmenhq/rsfulmen, MIT)
 
 2. **libc crate** (MIT/Apache-2.0)
    - URL: https://github.com/rust-lang/libc
@@ -161,7 +162,7 @@ fn compare_with_system_kill() {
 This module's implementation is derived from:
 
 - [x] Public specifications (POSIX)
-- [x] Permissively-licensed references (rsfulmen, libc)
+- [x] Permissively-licensed references (crucible process-catalog, libc)
 - [x] Original implementation for validation logic
 
 No GPL/LGPL/AGPL source code was consulted during development.

@@ -43,6 +43,9 @@ cp -R evidence "${work}/oot/evidence"
 cp -R procobserve "${work}/oot/procobserve"
 cp -R syserror "${work}/oot/syserror"
 cp -R signal "${work}/oot/signal"
+mkdir -p "${work}/oot/catalog"
+cp catalog/*.go "${work}/oot/catalog/"
+rm -f "${work}/oot/catalog/"*_test.go
 cp -R session "${work}/oot/session"
 cp -R timeout "${work}/oot/timeout"
 cp -R proc "${work}/oot/proc"
@@ -51,6 +54,7 @@ cp -R proc "${work}/oot/proc"
 	GOWORK=off \
 		CGO_ENABLED=0 \
 		PROC_CONFORMANCE_VECTORS="${ROOT}/testdata/conformance/proc/vectors.json" \
+		SIGNAL_MANAGER_VECTORS="${ROOT}/testdata/conformance/signal-manager/reducer.vectors.json" \
 		go test -count=1 ./syserror/... ./signal/... ./proc/... >/dev/null
 	GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./syserror/... ./signal/... ./session/... ./timeout/... ./proc/...
 	GOWORK=off CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build ./syserror/... ./signal/... ./session/... ./timeout/... ./proc/...

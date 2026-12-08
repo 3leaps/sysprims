@@ -1,0 +1,6 @@
+{
+  "target": "exit_codes",
+  "mutation": "duplicate_projection_id",
+  "expected_error": "duplicate_projection_id",
+  "notes": "Duplicate signal_id entries in shell_presentation.signal_projections must fail closed."
+}

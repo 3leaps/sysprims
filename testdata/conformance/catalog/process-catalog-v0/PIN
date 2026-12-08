@@ -1,0 +1,6 @@
+crucible_repository https://github.com/3leaps/crucible
+crucible_ref v0.2.17
+crucible_commit 8404affe1659731bcccc6be2d39140414c5d2c0d
+contract contract:process-catalog/v0
+contract_version 0.1.0
+manifest_digest sha256:bf311d1eb3ef3b7a09fd083ee5321ac38b5d4f1f371acae34f3a34459412fdb0

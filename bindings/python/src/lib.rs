@@ -2,15 +2,17 @@
 
 //! Native PyO3 `cp310-abi3` extension module (`sysprims._sysprims`).
 //!
-//! Exposes `sysprims-core`, `sysprims-proc`, `sysprims-signal`,
-//! `sysprims-session`, `sysprims-timeout`, and `sysprims-recurrence` to the
-//! typed `sysprims` Python package. Blocking and OS inspection operations
-//! detach from the Python GIL via `Python::detach`.
+//! Exposes `sysprims-core`, `sysprims-proc`, `sysprims-signal` (including its
+//! process catalog), `sysprims-session`, `sysprims-timeout`, and
+//! `sysprims-recurrence` to the typed `sysprims` Python package. Blocking and
+//! OS inspection operations detach from the Python GIL via `Python::detach`.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::time::Duration;
+
+mod catalog;
 
 use pyo3::create_exception;
 use pyo3::exceptions::{PyException, PyValueError};
@@ -47,6 +49,7 @@ const MAX_SAFE_PID: u32 = i32::MAX as u32;
 create_exception!(_sysprims, RawSysprimsError, PyException);
 create_exception!(_sysprims, RawRecurrenceRefusal, PyException);
 create_exception!(_sysprims, RawRecurrenceQueryError, PyException);
+create_exception!(_sysprims, RawCatalogError, PyException);
 
 fn map_error_code(err: &SysprimsError) -> i32 {
     match err.error_code() {
@@ -625,6 +628,88 @@ fn resolve_signal_name(signal_name: &str) -> PyResult<i32> {
 #[pyfunction]
 fn match_signal_names(pattern: &str) -> Vec<&'static str> {
     sysprims_signal::match_signal_names(pattern)
+}
+
+// ---------------------------------------------------------------------------
+// Process catalog (pure lookups over the generated process-catalog/v0 tables)
+// ---------------------------------------------------------------------------
+
+fn py_catalog_err(err: catalog::LookupError) -> PyErr {
+    RawCatalogError::new_err((err.code, err.message))
+}
+
+fn catalog_json(result: Result<serde_json::Value, catalog::LookupError>) -> PyResult<String> {
+    result.map(|v| v.to_string()).map_err(py_catalog_err)
+}
+
+#[pyfunction]
+fn catalog_source() -> String {
+    catalog::source().to_string()
+}
+
+#[pyfunction]
+fn catalog_signals() -> String {
+    catalog::signals().to_string()
+}
+
+#[pyfunction]
+fn catalog_shell_presentation() -> String {
+    catalog::shell_presentation().to_string()
+}
+
+#[pyfunction]
+fn catalog_resolve_signal(query: &str) -> PyResult<String> {
+    catalog_json(catalog::resolve_signal(query))
+}
+
+#[pyfunction]
+fn catalog_resolve_signal_number(platform_name: &str, number: i128) -> PyResult<String> {
+    let number = validate_i32(number, "number").map_err(py_sysprims_err)?;
+    catalog_json(catalog::resolve_signal_number(platform_name, number))
+}
+
+#[pyfunction]
+fn catalog_exit_code(code: i128) -> PyResult<String> {
+    let code = validate_i32(code, "code").map_err(py_sysprims_err)?;
+    catalog_json(catalog::exit_code(code))
+}
+
+#[pyfunction]
+fn catalog_exit_code_by_name(name: &str) -> PyResult<String> {
+    catalog_json(catalog::exit_code_by_name(name))
+}
+
+#[pyfunction]
+fn catalog_map_bsd_to_fulmen(code: i128) -> PyResult<String> {
+    let code = validate_i32(code, "code").map_err(py_sysprims_err)?;
+    Ok(catalog::map_bsd_to_fulmen(code).to_string())
+}
+
+#[pyfunction]
+fn catalog_map_fulmen_to_bsd(code: i128) -> PyResult<String> {
+    let code = validate_i32(code, "code").map_err(py_sysprims_err)?;
+    Ok(catalog::map_fulmen_to_bsd(code).to_string())
+}
+
+#[pyfunction]
+fn catalog_compare_profile_code(code: i128, left: &str, right: &str) -> PyResult<String> {
+    let code = validate_i32(code, "code").map_err(py_sysprims_err)?;
+    catalog_json(catalog::compare_profile_code(code, left, right))
+}
+
+#[pyfunction]
+fn catalog_shell_signal_exit_code(signal_id: &str, platform_name: &str) -> PyResult<String> {
+    catalog_json(catalog::shell_signal_exit_code(signal_id, platform_name))
+}
+
+#[pyfunction]
+fn catalog_interpret_observed_exit(
+    kind: &str,
+    value: i128,
+    platform_name: &str,
+) -> PyResult<String> {
+    let value = validate_i32(value, "value").map_err(py_sysprims_err)?;
+    catalog_json(catalog::interpret_observed_exit(kind, value, platform_name))
 }
 
 #[pyfunction]
@@ -1406,6 +1491,7 @@ fn _sysprims(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "RawRecurrenceQueryError",
         m.py().get_type::<RawRecurrenceQueryError>(),
     )?;
+    m.add("RawCatalogError", m.py().get_type::<RawCatalogError>())?;
     m.add_class::<RawRecurrenceRule>()?;
     m.add_class::<RawProcessHandle>()?;
 
@@ -1429,6 +1515,18 @@ fn _sysprims(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(signal_kill_many, m)?)?;
     m.add_function(wrap_pyfunction!(resolve_signal_name, m)?)?;
     m.add_function(wrap_pyfunction!(match_signal_names, m)?)?;
+    m.add_function(wrap_pyfunction!(catalog_source, m)?)?;
+    m.add_function(wrap_pyfunction!(catalog_signals, m)?)?;
+    m.add_function(wrap_pyfunction!(catalog_shell_presentation, m)?)?;
+    m.add_function(wrap_pyfunction!(catalog_resolve_signal, m)?)?;
+    m.add_function(wrap_pyfunction!(catalog_resolve_signal_number, m)?)?;
+    m.add_function(wrap_pyfunction!(catalog_exit_code, m)?)?;
+    m.add_function(wrap_pyfunction!(catalog_exit_code_by_name, m)?)?;
+    m.add_function(wrap_pyfunction!(catalog_map_bsd_to_fulmen, m)?)?;
+    m.add_function(wrap_pyfunction!(catalog_map_fulmen_to_bsd, m)?)?;
+    m.add_function(wrap_pyfunction!(catalog_compare_profile_code, m)?)?;
+    m.add_function(wrap_pyfunction!(catalog_shell_signal_exit_code, m)?)?;
+    m.add_function(wrap_pyfunction!(catalog_interpret_observed_exit, m)?)?;
     m.add_function(wrap_pyfunction!(kill_by_name, m)?)?;
     m.add_function(wrap_pyfunction!(kill_group_by_name, m)?)?;
     m.add_function(wrap_pyfunction!(terminate_tree, m)?)?;

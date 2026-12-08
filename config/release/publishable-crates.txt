@@ -1,3 +1,4 @@
+sysprims-catalog
 sysprims-core
 sysprims-evidence
 sysprims-signal

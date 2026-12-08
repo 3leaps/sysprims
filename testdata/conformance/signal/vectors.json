@@ -16,6 +16,10 @@
         "SIGUSR1": 30,
         "SIGUSR2": 31
       },
+      "freebsd": {
+        "SIGUSR1": 30,
+        "SIGUSR2": 31
+      },
       "other": {
         "SIGUSR1": 10,
         "SIGUSR2": 12
@@ -184,15 +188,15 @@
       "id": "match-star-all",
       "pattern": "*",
       "expected": [
-        "SIGTERM",
-        "SIGINT",
-        "SIGHUP",
-        "SIGQUIT",
-        "SIGPIPE",
         "SIGALRM",
+        "SIGHUP",
+        "SIGINT",
+        "SIGKILL",
+        "SIGPIPE",
+        "SIGQUIT",
+        "SIGTERM",
         "SIGUSR1",
-        "SIGUSR2",
-        "SIGKILL"
+        "SIGUSR2"
       ]
     },
     {

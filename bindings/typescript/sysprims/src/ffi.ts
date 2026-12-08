@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { SysprimsError, SysprimsErrorCode } from "./errors";
+import { CatalogError, SysprimsError, SysprimsErrorCode } from "./errors";
 
 import { loadNativeBinding } from "./native";
+import type { CatalogErrorCode } from "./types";
 
 let cached: SysprimsLib | null = null;
 
@@ -54,6 +55,12 @@ export type SysprimsCallStringResult = {
 	message?: string;
 };
 export type SysprimsCallVoidResult = { code: number; message?: string };
+export type SysprimsCatalogResult = {
+	code: number;
+	error?: string;
+	json?: string;
+	message?: string;
+};
 export type SysprimsCallTokenResult = {
 	code: number;
 	token?: bigint;
@@ -165,6 +172,34 @@ export type SysprimsLib = {
 		token: bigint,
 	) => Promise<SysprimsCallJsonResult>;
 	sysprimsContainmentClose: (token: bigint) => Promise<SysprimsCallVoidResult>;
+
+	// Process catalog
+	sysprimsCatalogSource: () => string;
+	sysprimsCatalogSignals: () => string;
+	sysprimsCatalogShellPresentation: () => string;
+	sysprimsCatalogResolveSignal: (query: string) => SysprimsCatalogResult;
+	sysprimsCatalogResolveSignalNumber: (
+		platform: string,
+		number: number,
+	) => SysprimsCatalogResult;
+	sysprimsCatalogExitCode: (code: number) => SysprimsCatalogResult;
+	sysprimsCatalogExitCodeByName: (name: string) => SysprimsCatalogResult;
+	sysprimsCatalogMapBsdToFulmen: (code: number) => SysprimsCatalogResult;
+	sysprimsCatalogMapFulmenToBsd: (code: number) => SysprimsCatalogResult;
+	sysprimsCatalogCompareProfileCode: (
+		code: number,
+		leftProfile: string,
+		rightProfile: string,
+	) => SysprimsCatalogResult;
+	sysprimsCatalogShellSignalExitCode: (
+		signalId: string,
+		platform: string,
+	) => SysprimsCatalogResult;
+	sysprimsCatalogInterpretObservedExit: (
+		kind: string,
+		value: number,
+		platform: string,
+	) => SysprimsCatalogResult;
 };
 
 function raiseSysprimsError(code: number, message?: string): never {
@@ -179,6 +214,20 @@ export function callJsonReturn(fn: () => SysprimsCallJsonResult): unknown {
 	const r = fn();
 	if (r.code !== SysprimsErrorCode.Ok) {
 		raiseSysprimsError(r.code, r.message);
+	}
+	return JSON.parse(r.json as string);
+}
+
+export function callCatalog(fn: () => SysprimsCatalogResult): unknown {
+	const r = fn();
+	if (r.code !== SysprimsErrorCode.Ok) {
+		raiseSysprimsError(r.code, r.message);
+	}
+	if (r.error !== undefined && r.error !== null) {
+		throw new CatalogError(
+			r.error as CatalogErrorCode,
+			r.message && r.message.length > 0 ? r.message : r.error,
+		);
 	}
 	return JSON.parse(r.json as string);
 }

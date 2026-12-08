@@ -19,6 +19,12 @@
 // descriptor/handle where supported (Linux pidfd, Windows HANDLE) or re-checks
 // the kqueue exit watch and kinfo_proc start-identity immediately before
 // numeric kill on macOS.
+//
+// For receiving signals, Manager runs the signal manager contract
+// (docs/design/sysprims-signal/signal-manager-contract.md): the pure policy
+// reducer (Reduce, ManagerPolicy) on a dispatch goroutine fed by one
+// os/signal channel, with handlers and shutdown hooks on a separate callback
+// goroutine. The Go runtime keeps ownership of OS signal dispositions.
 package signal
 
 import (

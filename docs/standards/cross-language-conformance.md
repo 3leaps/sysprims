@@ -96,6 +96,7 @@ so OS coverage cannot silently degrade.
 | `proc` | `testdata/conformance/proc/vectors.json` | `scripts/proc-crosscheck.sh` |
 | `evidence` | Crucible `identity-evidence/v0` + `host-id/v0` fixtures | `scripts/evidence-crosscheck.sh` |
 | `recurrence` | Crucible `recurrence/v0` corpus | `scripts/recurrence-crosscheck.sh` |
+| `catalog` | Crucible `process-catalog/v0` vectors (`testdata/conformance/catalog/process-catalog-v0/vectors`) | Per-language runners: `crates/sysprims-catalog/tests/process_catalog_vectors.rs`, `catalog/catalog_test.go`, `bindings/python/tests/test_sysprims.py`, `bindings/typescript/sysprims/test/catalog.test.ts`; `scripts/gen-process-catalog.py --check` guards the generated tables |
 
 ## Updating Vectors When Adding or Changing Functionality
 

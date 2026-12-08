@@ -1081,7 +1081,7 @@ mod imp {
             }
 
             match sig {
-                rsfulmen::foundry::signals::SIGTERM | rsfulmen::foundry::signals::SIGKILL => {
+                crate::SIGTERM | crate::SIGKILL => {
                     let ok = unsafe { TerminateProcess(handle, 1) };
                     if ok != 0 {
                         Ok(SignalBinding::Bound)
@@ -1093,7 +1093,7 @@ mod imp {
                         Err(SysprimsError::system("TerminateProcess failed", err as i32))
                     }
                 }
-                rsfulmen::foundry::signals::SIGINT => {
+                crate::SIGINT => {
                     let current_birth = read_pid_creation_time(pid, "signal")?;
                     if current_birth != start_identity {
                         return Err(SysprimsError::not_found(pid));

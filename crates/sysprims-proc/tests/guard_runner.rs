@@ -34,9 +34,14 @@ fn observation_config(
     }
 }
 
+/// Only one signal manager can be active per process, so every test that
+/// creates a `GuardRunner` holds this lock. A failed test must not poison the
+/// others.
 fn guard_runner_test_lock() -> std::sync::MutexGuard<'static, ()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
-    LOCK.get_or_init(|| Mutex::new(())).lock().unwrap()
+    LOCK.get_or_init(|| Mutex::new(()))
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 #[test]
@@ -257,4 +262,60 @@ fn test_guard_runner_with_preset() {
     let mut runner = GuardRunner::new(config).unwrap();
     let summary = runner.run(|_| {}, |_, _| {}).unwrap();
     assert_eq!(summary.ticks, 1);
+}
+
+#[test]
+fn test_guard_runner_one_per_process() {
+    let _lock = guard_runner_test_lock();
+    let self_pid = std::process::id();
+    let first = GuardRunner::new(observation_config(
+        self_pid,
+        Duration::from_millis(50),
+        Some(1),
+    ))
+    .unwrap();
+
+    let second = GuardRunner::new(observation_config(
+        self_pid,
+        Duration::from_millis(50),
+        Some(1),
+    ));
+    let err = match second {
+        Ok(_) => panic!("a second GuardRunner must be rejected while one is alive"),
+        Err(e) => e,
+    };
+    assert!(
+        err.to_string().contains("already active"),
+        "unexpected error: {err}"
+    );
+
+    // Dropping the first runner frees the process for a new one.
+    drop(first);
+    let mut third = GuardRunner::new(observation_config(
+        self_pid,
+        Duration::from_millis(50),
+        Some(1),
+    ))
+    .expect("a new runner should start after the previous one was dropped");
+    let summary = third.run(|_| {}, |_, _| {}).unwrap();
+    assert_eq!(summary.stop_reason, StopReason::MaxIterations);
+}
+
+#[test]
+fn test_guard_runner_stop_handle_stops_signal_manager() {
+    let _lock = guard_runner_test_lock();
+    let config = observation_config(std::process::id(), Duration::from_millis(50), None);
+    let runner = GuardRunner::new(config).unwrap();
+    let handle = runner.stop_handle();
+    assert!(!runner.signals().should_stop());
+    handle.stop();
+    assert!(runner.signals().should_stop());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !runner.signals().manager().is_stopped() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        runner.signals().manager().is_stopped(),
+        "GuardStopHandle::stop() should stop the signal manager"
+    );
 }

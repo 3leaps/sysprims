@@ -1,7 +1,8 @@
 import { ContainedProcess, spawnContained } from "./containment";
-import { SysprimsError, SysprimsErrorCode } from "./errors";
+import { CatalogError, SysprimsError, SysprimsErrorCode } from "./errors";
 import {
 	callBoolOut,
+	callCatalog,
 	callI32Out,
 	callJsonReturn,
 	callStringOut,
@@ -14,6 +15,16 @@ import type {
 	AncestorsResult,
 	BatchKillFailure,
 	BatchKillResult,
+	CatalogExitCode,
+	CatalogExitInterpretation,
+	CatalogExitProfile,
+	CatalogMappedCode,
+	CatalogObservedKind,
+	CatalogPlatform,
+	CatalogProfileComparison,
+	CatalogShellPresentation,
+	CatalogSignal,
+	CatalogSource,
 	CpuMode,
 	DescendantsOptions,
 	DescendantsResult,
@@ -54,6 +65,7 @@ import {
 } from "./validation";
 
 export {
+	CatalogError,
 	ContainedProcess,
 	MAX_SAFE_PID,
 	spawnContained,
@@ -68,6 +80,22 @@ export type {
 	AncestorsResult,
 	BatchKillFailure,
 	BatchKillResult,
+	CatalogDoubleTapDefaults,
+	CatalogErrorCode,
+	CatalogExitCode,
+	CatalogExitInterpretation,
+	CatalogExitProfile,
+	CatalogMappedCode,
+	CatalogObservedKind,
+	CatalogPlatform,
+	CatalogPlatformSupport,
+	CatalogProfileComparison,
+	CatalogShellCodes,
+	CatalogShellPresentation,
+	CatalogSignal,
+	CatalogSignalNumbers,
+	CatalogSource,
+	CatalogWindowsMapping,
 	ContainmentCompletion,
 	ContainmentIdentity,
 	ContainmentSnapshot,
@@ -731,6 +759,176 @@ export function matchSignalNames(pattern: string): string[] {
 	}
 	const lib = loadSysprims();
 	return lib.sysprimsMatchSignalNames(pattern);
+}
+
+// -----------------------------------------------------------------------------
+// Process catalog: pure lookups over the pinned crucible process-catalog/v0
+// tables. No process control, I/O, or handler installation. Lookup failures
+// throw `CatalogError` (message starts with the catalog error code); argument
+// type and range failures throw `SysprimsError` (`InvalidArgument`).
+//
+// String arguments cross Node-API as UTF-8: a lone UTF-16 surrogate is replaced
+// with U+FFFD before the lookup, so such input never matches a catalog name.
+// The replacement happens here, not in the runtime, so Node and Bun pass the
+// same bytes.
+// -----------------------------------------------------------------------------
+
+const LONE_SURROGATE =
+	/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+function wellFormed(value: string): string {
+	return value.replace(LONE_SURROGATE, "\uFFFD");
+}
+
+function requireString(value: unknown, name: string): string {
+	if (typeof value !== "string") {
+		throw new SysprimsError(
+			SysprimsErrorCode.InvalidArgument,
+			`${name} must be a string`,
+		);
+	}
+	return wellFormed(value);
+}
+
+/** Provenance of the catalog tables. */
+export function catalogSource(): CatalogSource {
+	const lib = loadSysprims();
+	return JSON.parse(lib.sysprimsCatalogSource()) as CatalogSource;
+}
+
+/** All catalog signal records, in contract (id) order. */
+export function listCatalogSignals(): CatalogSignal[] {
+	const lib = loadSysprims();
+	return JSON.parse(lib.sysprimsCatalogSignals()) as CatalogSignal[];
+}
+
+/** The `128 + N` shell presentation convention. */
+export function shellPresentation(): CatalogShellPresentation {
+	const lib = loadSysprims();
+	return JSON.parse(
+		lib.sysprimsCatalogShellPresentation(),
+	) as CatalogShellPresentation;
+}
+
+/**
+ * Resolve a signal name, alias, or id (ASCII case-insensitive, trimmed) to its
+ * full record. Throws `CatalogError` (`unknown_signal`) when nothing matches.
+ * A lone UTF-16 surrogate in `query` is replaced with U+FFFD.
+ */
+export function resolveSignal(query: string): CatalogSignal {
+	const q = requireString(query, "query");
+	const lib = loadSysprims();
+	return callCatalog(() =>
+		lib.sysprimsCatalogResolveSignal(q),
+	) as CatalogSignal;
+}
+
+/**
+ * Resolve a native signal number on an explicit platform. Throws `CatalogError`
+ * with `unknown_platform`, `unsupported_platform_numbering` (windows), or
+ * `unknown_signal_number`.
+ */
+export function resolveSignalNumber(
+	platform: CatalogPlatform,
+	number: number,
+): CatalogSignal {
+	const p = requireString(platform, "platform");
+	validateSignal(number, "number");
+	const lib = loadSysprims();
+	return callCatalog(() =>
+		lib.sysprimsCatalogResolveSignalNumber(p, number),
+	) as CatalogSignal;
+}
+
+/**
+ * Fulmen exit-code row for a numeric code or an exact name or alias. Throws
+ * `CatalogError` (`unknown_exit_code`) when nothing matches.
+ */
+export function exitCodeInfo(codeOrName: number | string): CatalogExitCode {
+	const lib = loadSysprims();
+	if (typeof codeOrName === "string") {
+		const name = wellFormed(codeOrName);
+		return callCatalog(() =>
+			lib.sysprimsCatalogExitCodeByName(name),
+		) as CatalogExitCode;
+	}
+	validateSignal(codeOrName, "codeOrName");
+	return callCatalog(() =>
+		lib.sysprimsCatalogExitCode(codeOrName),
+	) as CatalogExitCode;
+}
+
+/** Map a BSD `sysexits` code to Fulmen; `null` when unmapped. */
+export function mapBsdToFulmen(code: number): CatalogMappedCode | null {
+	validateSignal(code, "code");
+	const lib = loadSysprims();
+	return callCatalog(() =>
+		lib.sysprimsCatalogMapBsdToFulmen(code),
+	) as CatalogMappedCode | null;
+}
+
+/** Map a Fulmen code to BSD `sysexits`; `null` when unmapped. */
+export function mapFulmenToBsd(code: number): CatalogMappedCode | null {
+	validateSignal(code, "code");
+	const lib = loadSysprims();
+	return callCatalog(() =>
+		lib.sysprimsCatalogMapFulmenToBsd(code),
+	) as CatalogMappedCode | null;
+}
+
+/**
+ * Compare one numeric code across two profiles. A shared number is never a
+ * shared meaning. Throws `CatalogError` (`unknown_profile`) for other profiles.
+ */
+export function compareProfileCode(
+	code: number,
+	leftProfile: CatalogExitProfile,
+	rightProfile: CatalogExitProfile,
+): CatalogProfileComparison {
+	validateSignal(code, "code");
+	const left = requireString(leftProfile, "leftProfile");
+	const right = requireString(rightProfile, "rightProfile");
+	const lib = loadSysprims();
+	return callCatalog(() =>
+		lib.sysprimsCatalogCompareProfileCode(code, left, right),
+	) as CatalogProfileComparison;
+}
+
+/**
+ * The `128 + N` shell presentation code for a signal id on a Unix platform.
+ * Throws `CatalogError` with `unknown_platform`,
+ * `unsupported_platform_numbering` (windows), or `unknown_signal`.
+ */
+export function shellSignalExitCode(
+	signalId: string,
+	platform: CatalogPlatform,
+): number {
+	const id = requireString(signalId, "signalId");
+	const p = requireString(platform, "platform");
+	const lib = loadSysprims();
+	return callCatalog(() =>
+		lib.sysprimsCatalogShellSignalExitCode(id, p),
+	) as number;
+}
+
+/**
+ * Interpret an observed termination without over-claiming. An exit code in the
+ * `128 + N` range yields only a candidate signal; it never proves signal
+ * termination. Throws `CatalogError` with `unknown_platform` first, then
+ * `unknown_observed_kind`.
+ */
+export function interpretObservedExit(
+	kind: CatalogObservedKind,
+	value: number,
+	platform: CatalogPlatform,
+): CatalogExitInterpretation {
+	const k = requireString(kind, "kind");
+	validateSignal(value, "value");
+	const p = requireString(platform, "platform");
+	const lib = loadSysprims();
+	return callCatalog(() =>
+		lib.sysprimsCatalogInterpretObservedExit(k, value, p),
+	) as CatalogExitInterpretation;
 }
 
 export function killByName(pid: number, signalName: string): void {

@@ -6,10 +6,9 @@
 //! ## Schema Hosting
 //!
 //! sysprims schemas are hosted at `schemas.3leaps.dev/sysprims/` (not fulmenhq.dev).
-//! While sysprims uses rsfulmen for signal/exit code constants from the Fulmen
-//! ecosystem, sysprims itself is a 3leaps project aimed at wider community use.
-//!
-//! For Crucible/Fulmen schemas consumed via rsfulmen, use rsfulmen's resolver.
+//! sysprims is a 3leaps project aimed at wider community use. Its signal and
+//! exit-code tables come from the 3leaps crucible `process-catalog/v0`
+//! contract via `sysprims-catalog`.
 //!
 //! ## URI Structure
 //!

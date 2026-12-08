@@ -93,13 +93,14 @@ func TestSignalCatalogAndMatching(t *testing.T) {
 	if SIGTERM != 15 || SIGKILL != 9 || SIGINT != 2 || SIGHUP != 1 {
 		t.Fatalf("unexpected signal constants: SIGTERM=%d SIGKILL=%d SIGINT=%d SIGHUP=%d", SIGTERM, SIGKILL, SIGINT, SIGHUP)
 	}
-	if runtime.GOOS == "darwin" {
+	switch runtime.GOOS {
+	case "darwin", "freebsd":
 		if SIGUSR1 != 30 || SIGUSR2 != 31 {
-			t.Fatalf("darwin SIGUSR1=%d SIGUSR2=%d, want 30, 31", SIGUSR1, SIGUSR2)
+			t.Fatalf("%s SIGUSR1=%d SIGUSR2=%d, want 30, 31", runtime.GOOS, SIGUSR1, SIGUSR2)
 		}
-	} else {
+	default:
 		if SIGUSR1 != 10 || SIGUSR2 != 12 {
-			t.Fatalf("non-darwin SIGUSR1=%d SIGUSR2=%d, want 10, 12", SIGUSR1, SIGUSR2)
+			t.Fatalf("%s SIGUSR1=%d SIGUSR2=%d, want 10, 12", runtime.GOOS, SIGUSR1, SIGUSR2)
 		}
 	}
 

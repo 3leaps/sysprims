@@ -12,6 +12,7 @@ import weakref
 from . import _sysprims as _native
 
 __all__ = [
+    "CatalogError",
     "ContainedProcess",
     "MAX_SAFE_PID",
     "ProcessHandle",
@@ -35,29 +36,40 @@ __all__ = [
     "SysprimsErrorCode",
     "abi_version",
     "ancestors",
+    "catalog_source",
+    "compare_profile_code",
     "descendants",
+    "exit_code_info",
     "force_kill",
     "force_kill_group",
     "force_kill_many",
     "guard_step",
+    "interpret_observed_exit",
     "kill_by_name",
     "kill_descendants",
     "kill_group_by_name",
     "kill_many",
+    "list_catalog_signals",
     "list_fds",
     "listening_ports",
+    "map_bsd_to_fulmen",
+    "map_fulmen_to_bsd",
     "match_signal_names",
     "open_process_handle",
     "open_process_handle_verified",
     "platform",
     "proc_get",
     "process_list",
+    "resolve_signal",
     "resolve_signal_name",
+    "resolve_signal_number",
     "run_nohup",
     "run_setsid",
     "run_with_timeout",
     "self_getpgid",
     "self_getsid",
+    "shell_presentation",
+    "shell_signal_exit_code",
     "signal_send",
     "signal_send_group",
     "spawn_contained",
@@ -166,6 +178,22 @@ class RecurrenceQueryError(RuntimeError):
         super().__init__(message)
         self.kind: str = kind
         self.message: str = message
+
+
+class CatalogError(ValueError):
+    """Lookup failure from the process catalog.
+
+    `code` is the contract error spelling (`unknown_signal`,
+    `unknown_signal_number`, `unsupported_platform_numbering`,
+    `unknown_platform`, `unknown_exit_code`) or a binding-local argument code
+    (`unknown_profile`, `unknown_observed_kind`). The message starts with the
+    code.
+    """
+
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(f"{code}: {detail}")
+        self.code: str = code
+        self.detail: str = detail
 
 
 def _require_int(value: Any, name: str) -> int:
@@ -643,6 +671,176 @@ def kill_group_by_name(pgid: int, signal_name: str) -> None:
             f"signal_name must be a str, not {type(signal_name).__name__}",
         )
     _call_void(_native.kill_group_by_name, checked_pgid, signal_name)
+
+
+# ---------------------------------------------------------------------------
+# Process catalog: pure lookups over the pinned crucible process-catalog/v0
+# tables. No process control, I/O, or handler installation.
+# ---------------------------------------------------------------------------
+
+
+def _require_str(value: Any, name: str) -> str:
+    if not isinstance(value, str):
+        raise SysprimsError(
+            SysprimsErrorCode.INVALID_ARGUMENT,
+            f"{name} must be a str, not {type(value).__name__}",
+        )
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise SysprimsError(
+            SysprimsErrorCode.INVALID_ARGUMENT,
+            f"{name} must be encodable as UTF-8 (lone surrogates are refused)",
+        ) from None
+    return value
+
+
+def _require_i32(value: Any, name: str) -> int:
+    iv = _require_int(value, name)
+    if iv < -0x8000_0000 or iv > 0x7FFF_FFFF:
+        raise SysprimsError(
+            SysprimsErrorCode.INVALID_ARGUMENT,
+            f"{name} must be a 32-bit signed integer",
+        )
+    return iv
+
+
+def _call_catalog(fn: Any, *args: Any) -> Any:
+    try:
+        payload = fn(*args)
+    except _native.RawCatalogError as exc:
+        raise CatalogError(*exc.args) from None
+    except _native.RawSysprimsError as exc:
+        raise SysprimsError(*exc.args) from None
+    return json.loads(payload)
+
+
+def catalog_source() -> dict[str, Any]:
+    """Provenance of the catalog tables: `{repository, ref, commit, contract, contract_version, manifest_digest}`."""
+    result: dict[str, Any] = json.loads(_native.catalog_source())
+    return result
+
+
+def list_catalog_signals() -> list[dict[str, Any]]:
+    """All catalog signal records, in contract (id) order."""
+    result: list[dict[str, Any]] = json.loads(_native.catalog_signals())
+    return result
+
+
+def shell_presentation() -> dict[str, Any]:
+    """The `128 + N` shell presentation convention: `{offset, lossy, semantics, description}`."""
+    result: dict[str, Any] = json.loads(_native.catalog_shell_presentation())
+    return result
+
+
+def resolve_signal(query: str) -> dict[str, Any]:
+    """Resolve a signal name, alias, or id (ASCII case-insensitive, trimmed) to its full record.
+
+    Raises `CatalogError` (`unknown_signal`) when nothing matches.
+    """
+    checked = _require_str(query, "query")
+    result: dict[str, Any] = _call_catalog(_native.catalog_resolve_signal, checked)
+    return result
+
+
+def resolve_signal_number(platform: str, number: int) -> dict[str, Any]:
+    """Resolve a native signal number on an explicit platform to its full record.
+
+    Raises `CatalogError` with `unknown_platform`, `unsupported_platform_numbering`
+    (windows), or `unknown_signal_number`.
+    """
+    checked_platform = _require_str(platform, "platform")
+    checked_number = _require_i32(number, "number")
+    result: dict[str, Any] = _call_catalog(
+        _native.catalog_resolve_signal_number, checked_platform, checked_number
+    )
+    return result
+
+
+def exit_code_info(code_or_name: int | str) -> dict[str, Any]:
+    """Fulmen exit-code row for a numeric code or an exact name or alias.
+
+    Returns `{code, name, category, aliases, description, signal_id}`; raises
+    `CatalogError` (`unknown_exit_code`) when nothing matches.
+    """
+    if isinstance(code_or_name, str):
+        name = _require_str(code_or_name, "code_or_name")
+        result: dict[str, Any] = _call_catalog(_native.catalog_exit_code_by_name, name)
+        return result
+    checked = _require_i32(code_or_name, "code_or_name")
+    result = _call_catalog(_native.catalog_exit_code, checked)
+    return result
+
+
+def map_bsd_to_fulmen(code: int) -> dict[str, Any] | None:
+    """Map a BSD `sysexits` code to Fulmen: `{code, name, quality, invertible}`, or `None` when unmapped."""
+    checked = _require_i32(code, "code")
+    result: dict[str, Any] | None = _call_catalog(
+        _native.catalog_map_bsd_to_fulmen, checked
+    )
+    return result
+
+
+def map_fulmen_to_bsd(code: int) -> dict[str, Any] | None:
+    """Map a Fulmen code to BSD `sysexits`: `{code, name, quality, invertible}`, or `None` when unmapped."""
+    checked = _require_i32(code, "code")
+    result: dict[str, Any] | None = _call_catalog(
+        _native.catalog_map_fulmen_to_bsd, checked
+    )
+    return result
+
+
+def compare_profile_code(
+    code: int, left_profile: str, right_profile: str
+) -> dict[str, Any]:
+    """Compare one numeric code across the `fulmen` and `bsd-sysexits` profiles.
+
+    Returns `{equivalent, left_name, right_name}`; a shared number is never a
+    shared meaning. Raises `CatalogError` (`unknown_profile`) for other profiles.
+    """
+    checked = _require_i32(code, "code")
+    left = _require_str(left_profile, "left_profile")
+    right = _require_str(right_profile, "right_profile")
+    result: dict[str, Any] = _call_catalog(
+        _native.catalog_compare_profile_code, checked, left, right
+    )
+    return result
+
+
+def shell_signal_exit_code(signal_id: str, platform: str) -> int:
+    """The `128 + N` shell presentation code for a signal id on a Unix platform.
+
+    Raises `CatalogError` with `unknown_platform`, `unsupported_platform_numbering`
+    (windows), or `unknown_signal`.
+    """
+    checked_id = _require_str(signal_id, "signal_id")
+    checked_platform = _require_str(platform, "platform")
+    return int(
+        _call_catalog(
+            _native.catalog_shell_signal_exit_code, checked_id, checked_platform
+        )
+    )
+
+
+def interpret_observed_exit(kind: str, value: int, platform: str) -> dict[str, Any]:
+    """Interpret an observed termination (`kind` is `exited` or `signaled`) without over-claiming.
+
+    Returns `{proves_signal_termination, candidate_shell_presentation_signal,
+    terminating_signal}` with signal ids or `None`. An exit code in the
+    `128 + N` range yields only a candidate; it never proves signal termination.
+    Raises `CatalogError` with `unknown_platform` first, then
+    `unknown_observed_kind`.
+    """
+    checked_kind = _require_str(kind, "kind")
+    checked_value = _require_i32(value, "value")
+    checked_platform = _require_str(platform, "platform")
+    result: dict[str, Any] = _call_catalog(
+        _native.catalog_interpret_observed_exit,
+        checked_kind,
+        checked_value,
+        checked_platform,
+    )
+    return result
 
 
 class SignalBinding:

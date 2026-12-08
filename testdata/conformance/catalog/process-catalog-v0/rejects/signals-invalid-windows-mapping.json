@@ -1,0 +1,6 @@
+{
+  "target": "signals",
+  "mutation": "invalid_windows_mapping",
+  "expected_error": "invalid_windows_mapping",
+  "notes": "Mapped Windows signal without a platform target must fail closed."
+}

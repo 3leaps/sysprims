@@ -6,6 +6,15 @@ Apache License, Version 2.0 (see LICENSE-APACHE), at your option.
 
 Subject to 3 Leaps OSS policies: https://github.com/3leaps/oss-policies
 
+## Ported Code
+
+Portions of `crates/sysprims-signal/src/manager/runtime.rs` (the handler
+registration guard, the LIFO shutdown hook chain, and per-callback panic
+isolation) are ported from rsfulmen v0.3.1
+(commit 82c17447975e3e1e7a5bc0aafb11b026575b3e3c),
+Copyright 3 Leaps, LLC, originally licensed under MIT and relicensed to
+MIT OR Apache-2.0 by its copyright holder.
+
 ## Project Name Notice
 
 "sysprims" is a project name of 3 Leaps, LLC, used to identify this software.

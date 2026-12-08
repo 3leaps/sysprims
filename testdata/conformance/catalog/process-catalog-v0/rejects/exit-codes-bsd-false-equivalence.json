@@ -1,0 +1,6 @@
+{
+  "target": "exit_codes",
+  "mutation": "false_coincidence_equivalence",
+  "expected_error": "invalid_coincidence_equivalence",
+  "notes": "False equivalence=true on non-equivalent numeric coincidence (e.g., code 72/73) must fail closed."
+}

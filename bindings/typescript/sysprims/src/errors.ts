@@ -1,3 +1,5 @@
+import type { CatalogErrorCode } from "./types";
+
 export const SysprimsErrorCode = {
 	Ok: 0,
 	InvalidArgument: 1,
@@ -27,5 +29,21 @@ export class SysprimsError extends Error {
 		this.name = "SysprimsError";
 		this.code = code;
 		this.codeName = errorCodeNames[code] ?? `Unknown(${code})`;
+	}
+}
+
+/**
+ * Lookup failure from the process catalog. `code` is the catalog error code
+ * (for example `unknown_signal`) and the message starts with it.
+ */
+export class CatalogError extends Error {
+	public readonly code: CatalogErrorCode;
+	public readonly detail: string;
+
+	constructor(code: CatalogErrorCode, detail: string) {
+		super(`${code}: ${detail}`);
+		this.name = "CatalogError";
+		this.code = code;
+		this.detail = detail;
 	}
 }

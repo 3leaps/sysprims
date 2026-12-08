@@ -64,6 +64,7 @@ scopes:
       - cargo-audit
       - cargo-edit
       - cargo-nextest
+      - cargo-semver-checks
       # Languages (bindings)
       - go
       - uv
@@ -92,6 +93,7 @@ scopes:
       - cargo-audit
       - cargo-edit
       - cargo-nextest
+      - cargo-semver-checks
   bindings:
     description: Language toolchains for FFI bindings (Go, Python, TypeScript)
     tools:
@@ -275,6 +277,27 @@ tools:
         - manual
     install_commands:
       manual: cargo install cargo-deny --locked --version 0.20.2
+    cooling:
+      enabled: true
+      alert_only: true
+  cargo-semver-checks:
+    name: cargo-semver-checks
+    description: Public API semver diff of the library crates against the last release (release pack)
+    kind: system
+    detect_command: cargo-semver-checks --version
+    platforms:
+      - darwin
+      - linux
+      - windows
+    installer_priority:
+      darwin:
+        - manual
+      linux:
+        - manual
+      windows:
+        - manual
+    install_commands:
+      manual: cargo +stable install cargo-semver-checks --locked --version 0.51.0
     cooling:
       enabled: true
       alert_only: true

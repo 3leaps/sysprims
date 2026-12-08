@@ -1,0 +1,1781 @@
+{
+  "suite": "signal-manager-reducer",
+  "version": 1,
+  "description": "Hand-authored vectors for the signal manager policy reducer (docs/design/sysprims-signal/signal-manager-contract.md section 2.5). Each step applies one event and lists the effects in emission order, or the error it is refused with.",
+  "exit_codes": {
+    "int": 130,
+    "term": 143
+  },
+  "vectors": [
+    {
+      "id": "term-requests-shutdown",
+      "notes": "term in running requests shutdown; no grace means no deadline",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        }
+      ],
+      "final_phase": "shutting_down"
+    },
+    {
+      "id": "shutdown-complete-stops",
+      "notes": "completion after shutdown stops the listener",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "shutdown_complete",
+            "now_ms": 10
+          },
+          "effects": [
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "repeated-term-requests-once",
+      "notes": "shutdown is requested once per manager",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 5
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            }
+          ]
+        }
+      ],
+      "final_phase": "shutting_down"
+    },
+    {
+      "id": "unsubscribed-signal-ignored",
+      "notes": "hup is not subscribed by default",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "hup",
+            "now_ms": 0
+          },
+          "effects": []
+        }
+      ],
+      "final_phase": "running"
+    },
+    {
+      "id": "hup-requests-reload",
+      "notes": "hup in running requests reload when subscribed",
+      "policy": {
+        "subscriptions": [
+          "hup",
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "hup",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "hup"
+            },
+            {
+              "effect": "reload_requested"
+            }
+          ]
+        }
+      ],
+      "final_phase": "running"
+    },
+    {
+      "id": "hup-during-shutdown-delivers-only",
+      "notes": "no reload once shutdown is requested",
+      "policy": {
+        "subscriptions": [
+          "hup",
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "hup",
+            "now_ms": 1
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "hup"
+            }
+          ]
+        }
+      ],
+      "final_phase": "shutting_down"
+    },
+    {
+      "id": "other-signal-delivered-only",
+      "notes": "a subscribed non-policy signal is delivered with no policy effect",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term",
+          "usr1"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "usr1",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "usr1"
+            }
+          ]
+        }
+      ],
+      "final_phase": "running"
+    },
+    {
+      "id": "int-requests-shutdown",
+      "notes": "int without double tap requests shutdown",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "int"
+            }
+          ]
+        }
+      ],
+      "final_phase": "shutting_down"
+    },
+    {
+      "id": "double-tap-inside-window",
+      "notes": "second int inside the window forces exit",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": {
+          "window_ms": 2000,
+          "exit_code": 130
+        },
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "int"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 1500
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "force_exit_requested",
+              "code": 130,
+              "reason": "double_tap"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "double-tap-boundary-inclusive",
+      "notes": "now - last == window forces exit",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": {
+          "window_ms": 2000,
+          "exit_code": 130
+        },
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "int"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 2000
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "force_exit_requested",
+              "code": 130,
+              "reason": "double_tap"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "double-tap-after-window-restarts",
+      "notes": "an int after the window starts a new window and does not re-request shutdown",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": {
+          "window_ms": 2000,
+          "exit_code": 130
+        },
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "int"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 2001
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 4001
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "force_exit_requested",
+              "code": 130,
+              "reason": "double_tap"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "double-tap-disabled",
+      "notes": "without double tap a second int only delivers",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "int"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 100
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            }
+          ]
+        }
+      ],
+      "final_phase": "shutting_down"
+    },
+    {
+      "id": "term-does-not-arm-double-tap",
+      "notes": "only int deliveries count toward the double tap",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": {
+          "window_ms": 2000,
+          "exit_code": 130
+        },
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 100
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 200
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "force_exit_requested",
+              "code": 130,
+              "reason": "double_tap"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "double-tap-custom-code",
+      "notes": "the double-tap code comes from the policy",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": {
+          "window_ms": 500,
+          "exit_code": 42
+        },
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "int"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 500
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "force_exit_requested",
+              "code": 42,
+              "reason": "double_tap"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "grace-expires-at-deadline",
+      "notes": "the deadline fires at now >= deadline with the signal's catalog code",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": 30000
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 29999
+          },
+          "effects": []
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 30000
+          },
+          "effects": [
+            {
+              "effect": "force_exit_requested",
+              "code": 143,
+              "reason": "grace_expired"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "grace-zero-forces-exit",
+      "notes": "grace 0 requests shutdown and forces exit at once",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": 0,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "int"
+            },
+            {
+              "effect": "force_exit_requested",
+              "code": 130,
+              "reason": "zero_grace"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 1
+          },
+          "effects": []
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "grace-zero-term",
+      "notes": "grace 0 for term uses code 143",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": 0
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 7
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            },
+            {
+              "effect": "force_exit_requested",
+              "code": 143,
+              "reason": "zero_grace"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "completion-before-deadline",
+      "notes": "completion stops the listener and abandons the deadline",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": 1000
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "shutdown_complete",
+            "now_ms": 100
+          },
+          "effects": [
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 5000
+          },
+          "effects": []
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "deadline-checked-before-event",
+      "notes": "an expired deadline fires before the event's own rules; the event is then ignored",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": 1000
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 1500
+          },
+          "effects": [
+            {
+              "effect": "force_exit_requested",
+              "code": 143,
+              "reason": "grace_expired"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "deadline-beats-double-tap",
+      "notes": "an expired grace deadline wins over a double tap in the same event",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": {
+          "window_ms": 2000,
+          "exit_code": 130
+        },
+        "grace_ms": {
+          "int": 1000,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "int"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 1500
+          },
+          "effects": [
+            {
+              "effect": "force_exit_requested",
+              "code": 130,
+              "reason": "grace_expired"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "grace-applies-to-shutdown-signal",
+      "notes": "the deadline comes from the signal that requested shutdown",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": 1000,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 5000
+          },
+          "effects": []
+        }
+      ],
+      "final_phase": "shutting_down"
+    },
+    {
+      "id": "stop-in-running",
+      "notes": "stop moves to stopped; later events are ignored",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "stop",
+            "now_ms": 5
+          },
+          "effects": [
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 6
+          },
+          "effects": []
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "stop-abandons-deadline",
+      "notes": "stop during shutdown abandons the deadline",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": 1000
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "stop",
+            "now_ms": 10
+          },
+          "effects": [
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 2000
+          },
+          "effects": []
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "stop-is-idempotent",
+      "notes": "a second stop has no effect",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "stop",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "stop",
+            "now_ms": 1
+          },
+          "effects": []
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "completion-in-running-ignored",
+      "notes": "shutdown_complete without a shutdown has no effect",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "shutdown_complete",
+            "now_ms": 0
+          },
+          "effects": []
+        }
+      ],
+      "final_phase": "running"
+    },
+    {
+      "id": "tick-in-running-ignored",
+      "notes": "a tick without a deadline has no effect",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 100
+          },
+          "effects": []
+        }
+      ],
+      "final_phase": "running"
+    },
+    {
+      "id": "grace-wins-over-stop-at-equality",
+      "notes": "a stop at exactly the deadline loses to the due grace",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": 1000
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "stop",
+            "now_ms": 1000
+          },
+          "effects": [
+            {
+              "effect": "force_exit_requested",
+              "code": 143,
+              "reason": "grace_expired"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "grace-wins-over-completion-at-equality",
+      "notes": "completion at exactly the deadline loses to the due grace",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": 1000
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "shutdown_complete",
+            "now_ms": 1000
+          },
+          "effects": [
+            {
+              "effect": "force_exit_requested",
+              "code": 143,
+              "reason": "grace_expired"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "unsubscribed-signal-advances-deadline",
+      "notes": "an unsubscribed signal still serves as a clock for the deadline",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": 1000
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "hup",
+            "now_ms": 999
+          },
+          "effects": []
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "hup",
+            "now_ms": 1000
+          },
+          "effects": [
+            {
+              "effect": "force_exit_requested",
+              "code": 143,
+              "reason": "grace_expired"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "reversed-timestamp-clamped",
+      "notes": "a timestamp before the clock is clamped to the clock",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": {
+          "window_ms": 2000,
+          "exit_code": 130
+        },
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 5000
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "int"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 1000
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "force_exit_requested",
+              "code": 130,
+              "reason": "double_tap"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "reversed-timestamp-does-not-fire-or-rewind",
+      "notes": "a reversed tick is clamped to the clock: it neither fires early nor moves the deadline",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": 1000
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 500
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 1400
+          },
+          "effects": []
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 200
+          },
+          "effects": []
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 1500
+          },
+          "effects": [
+            {
+              "effect": "force_exit_requested",
+              "code": 143,
+              "reason": "grace_expired"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "time-out-of-range-refused",
+      "notes": "now_ms above 2^53-1 is refused and leaves state unchanged",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 9007199254740992
+          },
+          "error": "time_out_of_range"
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 9007199254740991
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        }
+      ],
+      "final_phase": "shutting_down"
+    },
+    {
+      "id": "deadline-past-ceiling-refused",
+      "notes": "a deadline later than MAX_NOW_MS could never be reached, so the shutdown signal is refused with deadline_overflow and the state is unchanged",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": 86400000
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 9007199168340992
+          },
+          "error": "deadline_overflow"
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 9007199254740991
+          },
+          "effects": []
+        }
+      ],
+      "final_phase": "running"
+    },
+    {
+      "id": "deadline-at-ceiling-expires",
+      "notes": "a deadline equal to MAX_NOW_MS is accepted and expires at MAX_NOW_MS",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": 86400000
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 9007199168340991
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 9007199254740990
+          },
+          "effects": []
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 9007199254740991
+          },
+          "effects": [
+            {
+              "effect": "force_exit_requested",
+              "code": 143,
+              "reason": "grace_expired"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "clamp-applies-to-double-tap-gap",
+      "notes": "a reversed int is measured from the clamped clock, so it is outside the window",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": {
+          "window_ms": 2000,
+          "exit_code": 130
+        },
+        "grace_ms": {
+          "int": null,
+          "term": null
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 0
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "int"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 5000
+          },
+          "effects": []
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 1000
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "int",
+            "now_ms": 7000
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "int"
+            },
+            {
+              "effect": "force_exit_requested",
+              "code": 130,
+              "reason": "double_tap"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    },
+    {
+      "id": "clamp-applies-to-deadline-base",
+      "notes": "a reversed shutdown signal starts its deadline from the clamped clock",
+      "policy": {
+        "subscriptions": [
+          "int",
+          "term"
+        ],
+        "double_tap": null,
+        "grace_ms": {
+          "int": null,
+          "term": 1000
+        }
+      },
+      "steps": [
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 5000
+          },
+          "effects": []
+        },
+        {
+          "event": {
+            "type": "signal",
+            "id": "term",
+            "now_ms": 1000
+          },
+          "effects": [
+            {
+              "effect": "deliver",
+              "signal": "term"
+            },
+            {
+              "effect": "shutdown_requested",
+              "signal": "term"
+            }
+          ]
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 5999
+          },
+          "effects": []
+        },
+        {
+          "event": {
+            "type": "tick",
+            "now_ms": 6000
+          },
+          "effects": [
+            {
+              "effect": "force_exit_requested",
+              "code": 143,
+              "reason": "grace_expired"
+            },
+            {
+              "effect": "listener_stopped"
+            }
+          ]
+        }
+      ],
+      "final_phase": "stopped"
+    }
+  ],
+  "max_now_ms": 9007199254740991
+}

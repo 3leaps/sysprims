@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/sysprims-catalog",
     "crates/sysprims-core",
     "crates/sysprims-timeout",
     "crates/sysprims-signal",
@@ -23,6 +24,7 @@ authors = ["3leaps Architecture Council"]
 publish = false
 
 [workspace.dependencies]
+sysprims-catalog = { version = "0.5.3", path = "crates/sysprims-catalog" }
 sysprims-core = { version = "0.5.3", path = "crates/sysprims-core" }
 sysprims-timeout = { version = "0.5.3", path = "crates/sysprims-timeout" }
 sysprims-signal = { version = "0.5.3", path = "crates/sysprims-signal" }
@@ -33,11 +35,6 @@ sysprims-session = { version = "0.5.3", path = "crates/sysprims-session" }
 # Canonical Serialization
 canonprims-core = "=0.1.5"
 canonprims-json = "=0.1.5"
-
-# Fulmen Ecosystem
-# NOTE: Pinned to ensure stable semantics across bindings and avoid accidental
-# API changes.
-rsfulmen = { version = "=0.1.7", default-features = false, features = ["foundry-core"] }
 
 # Core Platform Abstractions
 libc = "0.2"

@@ -190,7 +190,8 @@ test("signal conformance vectors (4-language parity)", () => {
 	assert.equal(constants.signals_common.SIGPIPE, SIGPIPE);
 	assert.equal(constants.signals_common.SIGALRM, SIGALRM);
 	assert.equal(constants.signals_common.SIGTERM, SIGTERM);
-	const platKey = os.platform() === "darwin" ? "darwin" : "other";
+	const platKey =
+		os.platform() === "darwin" || os.platform() === "freebsd" ? os.platform() : "other";
 	assert.equal(constants.signals_platform[platKey].SIGUSR1, SIGUSR1);
 	assert.equal(constants.signals_platform[platKey].SIGUSR2, SIGUSR2);
 

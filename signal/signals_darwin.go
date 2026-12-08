@@ -4,9 +4,28 @@
 
 package signal
 
+import "github.com/3leaps/sysprims/catalog"
+
+// targetPlatform selects the catalog numbering for this build.
+const targetPlatform = catalog.Darwin
+
 const (
-	// SIGUSR1 is User-defined signal 1 on macOS/Darwin (30).
-	SIGUSR1 = 30
-	// SIGUSR2 is User-defined signal 2 on macOS/Darwin (31).
-	SIGUSR2 = 31
+	// SIGHUP is the hangup signal number on macOS.
+	SIGHUP = catalog.DarwinSIGHUP
+	// SIGINT is the interrupt (Ctrl+C) signal number on macOS.
+	SIGINT = catalog.DarwinSIGINT
+	// SIGQUIT is the quit signal number on macOS.
+	SIGQUIT = catalog.DarwinSIGQUIT
+	// SIGKILL is the kill (cannot be caught) signal number on macOS.
+	SIGKILL = catalog.DarwinSIGKILL
+	// SIGUSR1 is the user-defined signal 1 signal number on macOS.
+	SIGUSR1 = catalog.DarwinSIGUSR1
+	// SIGUSR2 is the user-defined signal 2 signal number on macOS.
+	SIGUSR2 = catalog.DarwinSIGUSR2
+	// SIGPIPE is the broken pipe signal number on macOS.
+	SIGPIPE = catalog.DarwinSIGPIPE
+	// SIGALRM is the alarm clock signal number on macOS.
+	SIGALRM = catalog.DarwinSIGALRM
+	// SIGTERM is the termination request signal number on macOS.
+	SIGTERM = catalog.DarwinSIGTERM
 )

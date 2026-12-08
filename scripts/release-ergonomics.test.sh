@@ -63,6 +63,43 @@ out="$(env PATH="$find_bin:$PATH" SYSPRIMS_RELEASE_TAG=v9.9.9 FAKE_GH_RUNS_JSON=
 	echo "missing attempt: $out" >&2
 	exit 1
 }
+# dist/ hint cases run in a scratch root so the test never reads or touches
+# the real dist/.
+find_root="$fixture_dir/find-root"
+mkdir -p "$find_root/scripts" "$find_root/dist"
+cp "$fixture_root/scripts/release-find-run.sh" "$find_root/scripts/"
+
+# Clean dist/release: next hint is the bare download.
+out="$(env PATH="$find_bin:$PATH" SYSPRIMS_RELEASE_TAG=v9.9.9 FAKE_GH_RUNS_JSON="$fixture_dir/runs-ok.json" \
+	"$find_root/scripts/release-find-run.sh")"
+[[ "$out" == *"# next:   make release-download SYSPRIMS_RELEASE_RUN_ID=1002 SYSPRIMS_RELEASE_RUN_ATTEMPT=2"* ]] || {
+	echo "missing clean next hint: $out" >&2
+	exit 1
+}
+[[ "$out" != *"release-clean"* ]] || {
+	echo "unexpected release-clean hint on clean dist: $out" >&2
+	exit 1
+}
+
+# Leftover dist/release.anchor: next hint leads with release-clean.
+: >"$find_root/dist/release.anchor"
+out="$(env PATH="$find_bin:$PATH" SYSPRIMS_RELEASE_TAG=v9.9.9 FAKE_GH_RUNS_JSON="$fixture_dir/runs-ok.json" \
+	"$find_root/scripts/release-find-run.sh")"
+[[ "$out" == *"# next:   make release-clean && make release-download SYSPRIMS_RELEASE_RUN_ID=1002"* ]] || {
+	echo "missing release-clean hint with anchor present: $out" >&2
+	exit 1
+}
+rm -f "$find_root/dist/release.anchor"
+
+# Leftover payload in dist/release (no anchor): same hint.
+mkdir -p "$find_root/dist/release"
+: >"$find_root/dist/release/stale.tar.gz"
+out="$(env PATH="$find_bin:$PATH" SYSPRIMS_RELEASE_TAG=v9.9.9 FAKE_GH_RUNS_JSON="$fixture_dir/runs-ok.json" \
+	"$find_root/scripts/release-find-run.sh")"
+[[ "$out" == *"# next:   make release-clean && make release-download"* ]] || {
+	echo "missing release-clean hint with leftover payload: $out" >&2
+	exit 1
+}
 
 # Fails cleanly when no successful run exists.
 cat >"$fixture_dir/runs-pending.json" <<'JSON'

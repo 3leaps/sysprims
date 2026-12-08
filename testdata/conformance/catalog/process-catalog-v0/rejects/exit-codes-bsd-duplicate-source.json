@@ -1,0 +1,6 @@
+{
+  "target": "exit_codes",
+  "mutation": "duplicate_bsd_mapping_source",
+  "expected_error": "duplicate_bsd_mapping_source",
+  "notes": "Duplicate BSD source code in bsd_to_fulmen must fail closed."
+}

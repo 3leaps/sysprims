@@ -3,7 +3,7 @@
 //! This crate provides the foundational types used across all sysprims modules:
 //! - Error types per ADR-0008
 //! - Schema ID constants for JSON output contracts
-//! - Re-exports from rsfulmen for signal and exit code constants
+//! - The process exit-code profile constants ([`exit_codes`], from `sysprims-catalog`)
 //! - Platform detection utilities
 //!
 //! ## Error Handling
@@ -16,25 +16,27 @@
 //! JSON outputs include `schema_id` fields referencing schemas hosted at
 //! `schemas.3leaps.dev/sysprims/`. See the [`schema`] module for constants.
 //!
-//! ## Ecosystem Integration
+//! ## Process Catalog
 //!
-//! Signal and exit code constants are re-exported from rsfulmen for
-//! Fulmen ecosystem alignment. Access via [`signals`] and [`exit_codes`].
+//! Exit-code constants come from the workspace `sysprims-catalog` crate,
+//! generated from the pinned crucible `process-catalog/v0` export. Access them
+//! via [`exit_codes`]; the full catalog (signals, profiles, mappings) is
+//! re-exported as [`catalog`]. Native signal constants live in
+//! `sysprims-signal`.
 
 use std::env::consts::OS;
 
 pub mod error;
-pub mod guard_signals;
 pub mod schema;
 pub mod time;
 
 // Re-export canonical error type at crate root
 pub use error::{SysprimsError, SysprimsResult};
 
-// Re-export rsfulmen foundry types for ecosystem alignment
-// Using module re-exports (not glob) to keep origin obvious and avoid pollution
-pub use rsfulmen::foundry::exit_codes;
-pub use rsfulmen::foundry::signals;
+// Workspace process catalog. Module re-exports (not glob) keep the origin
+// obvious.
+pub use sysprims_catalog as catalog;
+pub use sysprims_catalog::exit_codes;
 
 // ============================================================================
 // Platform Detection
@@ -110,10 +112,8 @@ mod tests {
     }
 
     #[test]
-    fn test_rsfulmen_reexports() {
-        // Verify rsfulmen constants are accessible through our re-exports
-        assert_eq!(signals::SIGTERM, 15);
-        assert_eq!(signals::SIGKILL, 9);
+    fn test_catalog_reexports() {
+        assert_eq!(catalog::signal_by_id("term").unwrap().name, "SIGTERM");
         assert_eq!(exit_codes::EXIT_SUCCESS, 0);
         assert_eq!(exit_codes::EXIT_SIGNAL_TERM, 143);
     }

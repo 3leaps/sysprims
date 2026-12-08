@@ -139,8 +139,8 @@ func runVectors(vectorsPath string) {
 	assertEq(int(common["SIGTERM"].(float64)), signal.SIGTERM, "SIGTERM")
 
 	platKey := "other"
-	if runtime.GOOS == "darwin" {
-		platKey = "darwin"
+	if runtime.GOOS == "darwin" || runtime.GOOS == "freebsd" {
+		platKey = runtime.GOOS
 	}
 	plat := constants["signals_platform"].(map[string]any)[platKey].(map[string]any)
 	assertEq(int(plat["SIGUSR1"].(float64)), signal.SIGUSR1, "SIGUSR1")

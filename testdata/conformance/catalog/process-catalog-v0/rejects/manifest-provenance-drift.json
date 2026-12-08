@@ -1,0 +1,6 @@
+{
+  "target": "manifest",
+  "mutation": "manifest_provenance_drift",
+  "expected_error": "manifest_provenance_mismatch",
+  "notes": "Drifted or zeroed upstream_provenance commits in MANIFEST.json must fail closed."
+}

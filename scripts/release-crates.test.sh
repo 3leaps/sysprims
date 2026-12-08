@@ -51,6 +51,7 @@ rc.validate(with_rec, order + ['sysprims-recurrence'], manifests(order + ['syspr
 plan = pathlib.Path(sys.argv[1]).parent / 'config/release/publishable-crates.txt'
 names = rc.read_plan(plan)
 assert names == [
+    'sysprims-catalog',
     'sysprims-core',
     'sysprims-evidence',
     'sysprims-signal',

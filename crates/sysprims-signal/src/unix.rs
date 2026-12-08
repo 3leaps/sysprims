@@ -61,7 +61,7 @@ mod tests {
         // See docs/safety/signal-dispatch.md for full explanation.
         //
         // Some systems may return EPERM if pid exists but is protected.
-        let result = kill_impl(99999, rsfulmen::foundry::signals::SIGTERM);
+        let result = kill_impl(99999, crate::SIGTERM);
         assert!(matches!(
             result,
             Err(SysprimsError::NotFound { .. } | SysprimsError::PermissionDenied { .. })

@@ -136,6 +136,24 @@ size and latency.
 - `terminateMany(pids)`
 - `forceKillMany(pids)`
 
+### Process Catalog
+
+Read-only lookups over the pinned crucible `process-catalog/v0` tables (no
+process control). Lookup failures throw `CatalogError`, whose `code` is the
+catalog error code (for example `unknown_signal`) and whose message starts with
+it. Argument type and range failures throw `SysprimsError` (`InvalidArgument`).
+
+- `catalogSource()`, `listCatalogSignals()`, `shellPresentation()`
+- `resolveSignal(query)`, `resolveSignalNumber(platform, number)`
+- `exitCodeInfo(codeOrName)`, `mapBsdToFulmen(code)`, `mapFulmenToBsd(code)`
+- `compareProfileCode(code, leftProfile, rightProfile)`
+- `shellSignalExitCode(signalId, platform)`
+- `interpretObservedExit(kind, value, platform)`
+
+String arguments cross Node-API as UTF-8: a lone UTF-16 surrogate in a
+JavaScript string is replaced with U+FFFD before the lookup, so such input
+never matches a catalog name and is reported as a lookup failure.
+
 ### Spawn Operations
 
 - `spawnInGroup(config)`

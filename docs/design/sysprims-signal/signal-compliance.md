@@ -31,7 +31,7 @@ last_updated: "2026-01-09"
 | NotFound for missing PID    | §4.4         | Unix/Windows impl                       | integration                    | Pass   |
 | PermissionDenied            | §4.4         | Unix/Windows impl                       | integration                    | Pass   |
 | Windows killpg NotSupported | §4.2         | `killpg` returns NotSupported           | `killpg_is_not_supported_*`    | Pass   |
-| rsfulmen constants          | §4.3         | `pub use rsfulmen::*`                   | `rsfulmen_constants_available` | Pass   |
+| Catalog constants           | §4.3         | `sysprims-catalog` generated tables     | `catalog_constants_available`  | Pass   |
 
 ### ADR-0011 Compliance (Safety-Critical)
 
@@ -55,7 +55,7 @@ None. Implementation matches spec.
 | ------------------------- | ----- | ------ |
 | PID validation (ADR-0011) | 7     | Pass   |
 | Signal resolution         | 3     | Pass   |
-| rsfulmen integration      | 1     | Pass   |
+| Catalog constants         | 1     | Pass   |
 | Platform-specific         | 1     | Pass   |
 
 **Key safety tests:**

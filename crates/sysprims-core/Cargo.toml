@@ -13,7 +13,7 @@ documentation = "https://docs.rs/sysprims-core"
 readme = "README.md"
 
 [dependencies]
-rsfulmen = { workspace = true }
+sysprims-catalog.workspace = true
 thiserror = { workspace = true }
 time = { workspace = true }
 

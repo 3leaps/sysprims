@@ -1,0 +1,276 @@
+{
+  "contract_id": "contract:process-catalog/v0",
+  "suite_id": "exit-code-profiles",
+  "description": "Independent golden and negative conformance vectors for Fulmen exit-code lookup, aliases, directional BSD sysexits mappings (exact vs partial, unmapped, non-invertible), numeric-coincidence non-equivalence, and lossy 128+N shell presentation vs observed termination.",
+  "vectors": [
+    {
+      "id": "ec.lookup.canonical-term",
+      "operation": "resolve_exit_code",
+      "input": {
+        "query": "EXIT_SIGNAL_TERM"
+      },
+      "expected": {
+        "ok": true,
+        "code": 143,
+        "name": "EXIT_SIGNAL_TERM",
+        "category": "signals",
+        "signal_id": "term"
+      },
+      "notes": "Canonical signal exit-code name resolves with signal_id cross-reference."
+    },
+    {
+      "id": "ec.lookup.alias-exit-sigint",
+      "operation": "resolve_exit_code",
+      "input": {
+        "query": "EXIT_SIGINT"
+      },
+      "expected": {
+        "ok": true,
+        "code": 130,
+        "name": "EXIT_SIGNAL_INT",
+        "category": "signals",
+        "signal_id": "int"
+      },
+      "notes": "Deliberate alias EXIT_SIGINT resolves to EXIT_SIGNAL_INT (130)."
+    },
+    {
+      "id": "ec.lookup.kill-137-signal-ref",
+      "operation": "resolve_exit_code",
+      "input": {
+        "code": 137
+      },
+      "expected": {
+        "ok": true,
+        "code": 137,
+        "name": "EXIT_SIGNAL_KILL",
+        "category": "signals",
+        "signal_id": "kill"
+      },
+      "notes": "EXIT_SIGNAL_KILL (137) carries the concurred additive signal_id reference to kill."
+    },
+    {
+      "id": "ec.lookup.unknown-code-refused",
+      "operation": "resolve_exit_code",
+      "input": {
+        "code": 250
+      },
+      "expected": {
+        "ok": false,
+        "error": "unknown_exit_code"
+      },
+      "notes": "Unassigned user-range exit code is not a Fulmen catalog entry."
+    },
+    {
+      "id": "ec.bsd-to-fulmen.64-exact-invertible",
+      "operation": "map_bsd_to_fulmen",
+      "input": {
+        "bsd_code": 64
+      },
+      "expected": {
+        "disposition": "mapped",
+        "fulmen_code": 64,
+        "fulmen_name": "EXIT_USAGE",
+        "quality": "exact",
+        "invertible": true
+      },
+      "notes": "EX_USAGE (64) maps exactly and bidirectionally to EXIT_USAGE (64)."
+    },
+    {
+      "id": "ec.bsd-to-fulmen.71-to-33-partial-non-invertible",
+      "operation": "map_bsd_to_fulmen",
+      "input": {
+        "bsd_code": 71
+      },
+      "expected": {
+        "disposition": "mapped",
+        "fulmen_code": 33,
+        "fulmen_name": "EXIT_RESOURCE_EXHAUSTED",
+        "quality": "partial",
+        "invertible": false
+      },
+      "notes": "EX_OSERR (71) maps to Fulmen 33 (not Fulmen 71), partial and non-invertible."
+    },
+    {
+      "id": "ec.bsd-to-fulmen.74-to-54-partial-non-invertible",
+      "operation": "map_bsd_to_fulmen",
+      "input": {
+        "bsd_code": 74
+      },
+      "expected": {
+        "disposition": "mapped",
+        "fulmen_code": 54,
+        "fulmen_name": "EXIT_FILE_WRITE_ERROR",
+        "quality": "partial",
+        "invertible": false
+      },
+      "notes": "EX_IOERR (74) maps to Fulmen 54, partial and non-invertible."
+    },
+    {
+      "id": "ec.bsd-to-fulmen.75-to-34-partial-non-invertible",
+      "operation": "map_bsd_to_fulmen",
+      "input": {
+        "bsd_code": 75
+      },
+      "expected": {
+        "disposition": "mapped",
+        "fulmen_code": 34,
+        "fulmen_name": "EXIT_OPERATION_TIMEOUT",
+        "quality": "partial",
+        "invertible": false
+      },
+      "notes": "EX_TEMPFAIL (75) maps to Fulmen 34, partial and non-invertible."
+    },
+    {
+      "id": "ec.bsd-to-fulmen.76-explicitly-unmapped",
+      "operation": "map_bsd_to_fulmen",
+      "input": {
+        "bsd_code": 76
+      },
+      "expected": {
+        "disposition": "unmapped"
+      },
+      "notes": "EX_PROTOCOL (76) is explicitly unmapped in BSD-to-Fulmen direction (no implied inverse of 73->76)."
+    },
+    {
+      "id": "ec.fulmen-to-bsd.73-to-76-exact-non-invertible",
+      "operation": "map_fulmen_to_bsd",
+      "input": {
+        "fulmen_code": 73
+      },
+      "expected": {
+        "disposition": "mapped",
+        "bsd_code": 76,
+        "bsd_name": "EX_PROTOCOL",
+        "quality": "exact",
+        "invertible": false
+      },
+      "notes": "EXIT_CERTIFICATE_INVALID (73) maps to EX_PROTOCOL (76) with quality=exact and invertible=false."
+    },
+    {
+      "id": "ec.fulmen-to-bsd.126-to-77-partial",
+      "operation": "map_fulmen_to_bsd",
+      "input": {
+        "fulmen_code": 126
+      },
+      "expected": {
+        "disposition": "mapped",
+        "bsd_code": 77,
+        "bsd_name": "EX_NOPERM",
+        "quality": "partial",
+        "invertible": false
+      },
+      "notes": "EXIT_CANNOT_EXECUTE (126) maps to EX_NOPERM (77) with quality=partial, distinct from exact mappings."
+    },
+    {
+      "id": "ec.fulmen-to-bsd.127-to-69-partial",
+      "operation": "map_fulmen_to_bsd",
+      "input": {
+        "fulmen_code": 127
+      },
+      "expected": {
+        "disposition": "mapped",
+        "bsd_code": 69,
+        "bsd_name": "EX_UNAVAILABLE",
+        "quality": "partial",
+        "invertible": false
+      },
+      "notes": "EXIT_NOT_FOUND (127) maps to EX_UNAVAILABLE (69) with quality=partial."
+    },
+    {
+      "id": "ec.fulmen-to-bsd.33-unmapped-no-inverse",
+      "operation": "map_fulmen_to_bsd",
+      "input": {
+        "fulmen_code": 33
+      },
+      "expected": {
+        "disposition": "unmapped"
+      },
+      "notes": "Fulmen 33 has no inverse mapping back to BSD EX_OSERR (71)."
+    },
+    {
+      "id": "ec.coincidence.70-not-equivalent",
+      "operation": "compare_profile_code",
+      "input": {
+        "code": 70,
+        "left_profile": "fulmen",
+        "right_profile": "bsd-sysexits"
+      },
+      "expected": {
+        "equivalent": false,
+        "left_name": "EXIT_AUTHENTICATION_FAILED",
+        "right_name": "EX_SOFTWARE"
+      },
+      "notes": "Matching integer 70 does not imply semantic equivalence across profiles."
+    },
+    {
+      "id": "ec.coincidence.71-not-equivalent",
+      "operation": "compare_profile_code",
+      "input": {
+        "code": 71,
+        "left_profile": "fulmen",
+        "right_profile": "bsd-sysexits"
+      },
+      "expected": {
+        "equivalent": false,
+        "left_name": "EXIT_AUTHORIZATION_FAILED",
+        "right_name": "EX_OSERR"
+      },
+      "notes": "Fulmen 71 (authorization failed) and BSD 71 (EX_OSERR) are distinct records."
+    },
+    {
+      "id": "ec.shell-projection.usr1-linux-vs-darwin",
+      "operation": "project_shell_signal_exit",
+      "input": {
+        "signal_id": "usr1",
+        "platforms": [
+          "linux",
+          "darwin"
+        ]
+      },
+      "expected": {
+        "lossy": true,
+        "semantics": "presentation_projection_only",
+        "codes": {
+          "linux": 138,
+          "darwin": 158
+        }
+      },
+      "notes": "SIGUSR1 shell presentation is 138 on Linux (128+10) and 158 on Darwin (128+30)."
+    },
+    {
+      "id": "ec.shell-projection.usr2-linux-vs-darwin",
+      "operation": "project_shell_signal_exit",
+      "input": {
+        "signal_id": "usr2",
+        "platforms": [
+          "linux",
+          "darwin"
+        ]
+      },
+      "expected": {
+        "lossy": true,
+        "semantics": "presentation_projection_only",
+        "codes": {
+          "linux": 140,
+          "darwin": 159
+        }
+      },
+      "notes": "SIGUSR2 shell presentation is 140 on Linux (128+12) and 159 on Darwin (128+31)."
+    },
+    {
+      "id": "ec.observed.exit-143-does-not-prove-sigterm",
+      "operation": "interpret_observed_exit_code",
+      "input": {
+        "observed_kind": "exited",
+        "exit_code": 143,
+        "platform": "linux"
+      },
+      "expected": {
+        "proves_signal_termination": false,
+        "candidate_shell_presentation_signal": "term",
+        "semantics": "presentation_projection_only"
+      },
+      "notes": "Observed exit(143) is not proof of SIGTERM termination; 128+N inverse is only a candidate under the lossy shell-presentation convention."
+    }
+  ]
+}

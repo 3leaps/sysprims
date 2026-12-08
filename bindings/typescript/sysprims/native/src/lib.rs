@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use napi_derive::napi;
 
+mod catalog;
 mod containment;
 pub use containment::{
     sysprims_containment_close, sysprims_containment_identity, sysprims_containment_poll,
@@ -867,6 +868,146 @@ pub fn sysprims_match_signal_names(pattern: String) -> Vec<String> {
         .into_iter()
         .map(str::to_string)
         .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Process catalog (pure lookups over the generated process-catalog/v0 tables)
+// ---------------------------------------------------------------------------
+
+/// Result envelope for catalog lookups. `code` carries a `SysprimsErrorCode`
+/// for argument validation failures; `error` carries the catalog error code
+/// (`unknown_signal`, ...) for lookup failures. On success `code` is `Ok`,
+/// `error` is absent, and `json` holds the result.
+#[napi(object)]
+pub struct SysprimsCatalogResult {
+    pub code: i32,
+    pub error: Option<String>,
+    pub json: Option<String>,
+    pub message: Option<String>,
+}
+
+fn catalog_result(
+    result: Result<serde_json::Value, catalog::LookupError>,
+) -> SysprimsCatalogResult {
+    match result {
+        Ok(value) => SysprimsCatalogResult {
+            code: SysprimsErrorCode::Ok as i32,
+            error: None,
+            json: Some(value.to_string()),
+            message: None,
+        },
+        Err(err) => SysprimsCatalogResult {
+            code: SysprimsErrorCode::Ok as i32,
+            error: Some(err.code.to_string()),
+            json: None,
+            message: Some(err.message),
+        },
+    }
+}
+
+fn catalog_invalid(err: SysprimsError) -> SysprimsCatalogResult {
+    SysprimsCatalogResult {
+        code: SysprimsErrorCode::from(&err) as i32,
+        error: None,
+        json: None,
+        message: Some(err.to_string()),
+    }
+}
+
+#[napi]
+pub fn sysprims_catalog_source() -> String {
+    catalog::source().to_string()
+}
+
+#[napi]
+pub fn sysprims_catalog_signals() -> String {
+    catalog::signals().to_string()
+}
+
+#[napi]
+pub fn sysprims_catalog_shell_presentation() -> String {
+    catalog::shell_presentation().to_string()
+}
+
+#[napi]
+pub fn sysprims_catalog_resolve_signal(query: String) -> SysprimsCatalogResult {
+    catalog_result(catalog::resolve_signal(&query))
+}
+
+#[napi]
+pub fn sysprims_catalog_resolve_signal_number(
+    platform: String,
+    number: f64,
+) -> SysprimsCatalogResult {
+    match validate_i32_number(number, "number") {
+        Ok(number) => catalog_result(catalog::resolve_signal_number(&platform, number)),
+        Err(e) => catalog_invalid(e),
+    }
+}
+
+#[napi]
+pub fn sysprims_catalog_exit_code(code: f64) -> SysprimsCatalogResult {
+    match validate_i32_number(code, "code") {
+        Ok(code) => catalog_result(catalog::exit_code(code)),
+        Err(e) => catalog_invalid(e),
+    }
+}
+
+#[napi]
+pub fn sysprims_catalog_exit_code_by_name(name: String) -> SysprimsCatalogResult {
+    catalog_result(catalog::exit_code_by_name(&name))
+}
+
+#[napi]
+pub fn sysprims_catalog_map_bsd_to_fulmen(code: f64) -> SysprimsCatalogResult {
+    match validate_i32_number(code, "code") {
+        Ok(code) => catalog_result(Ok(catalog::map_bsd_to_fulmen(code))),
+        Err(e) => catalog_invalid(e),
+    }
+}
+
+#[napi]
+pub fn sysprims_catalog_map_fulmen_to_bsd(code: f64) -> SysprimsCatalogResult {
+    match validate_i32_number(code, "code") {
+        Ok(code) => catalog_result(Ok(catalog::map_fulmen_to_bsd(code))),
+        Err(e) => catalog_invalid(e),
+    }
+}
+
+#[napi]
+pub fn sysprims_catalog_compare_profile_code(
+    code: f64,
+    left_profile: String,
+    right_profile: String,
+) -> SysprimsCatalogResult {
+    match validate_i32_number(code, "code") {
+        Ok(code) => catalog_result(catalog::compare_profile_code(
+            code,
+            &left_profile,
+            &right_profile,
+        )),
+        Err(e) => catalog_invalid(e),
+    }
+}
+
+#[napi]
+pub fn sysprims_catalog_shell_signal_exit_code(
+    signal_id: String,
+    platform: String,
+) -> SysprimsCatalogResult {
+    catalog_result(catalog::shell_signal_exit_code(&signal_id, &platform))
+}
+
+#[napi]
+pub fn sysprims_catalog_interpret_observed_exit(
+    kind: String,
+    value: f64,
+    platform: String,
+) -> SysprimsCatalogResult {
+    match validate_i32_number(value, "value") {
+        Ok(value) => catalog_result(catalog::interpret_observed_exit(&kind, value, &platform)),
+        Err(e) => catalog_invalid(e),
+    }
 }
 
 #[napi]

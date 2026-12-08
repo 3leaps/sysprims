@@ -1,0 +1,6 @@
+{
+  "target": "exit_codes",
+  "mutation": "invalid_numeric_coincidence",
+  "expected_error": "invalid_numeric_coincidence",
+  "notes": "Dangling BSD or Fulmen names in numeric_coincidences must fail closed."
+}

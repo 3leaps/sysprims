@@ -26,10 +26,10 @@ or incompatible narrowing or widening is not.
 
 | Surface | Count | Policy |
 | --- | ---: | --- |
-| N-API runtime functions | 36 | Every function is classified below. |
-| Public TypeScript functions | 33 | All remain public and patch-compatible. |
-| Other public runtime values | 14 | `SysprimsError`, `SysprimsErrorCode`, `ContainedProcess`, `ProcessHandle`, `MAX_SAFE_PID`, `SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGKILL`, `SIGPIPE`, `SIGALRM`, `SIGTERM`, `SIGUSR1`, and `SIGUSR2` remain public. |
-| Explicit package-root type exports | 45 | All remain public and patch-compatible. |
+| N-API runtime functions | 48 | Every function is classified below. |
+| Public TypeScript functions | 44 | All remain public and patch-compatible. |
+| Other public runtime values | 15 | `SysprimsError`, `SysprimsErrorCode`, `CatalogError`, `ContainedProcess`, `ProcessHandle`, `MAX_SAFE_PID`, `SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGKILL`, `SIGPIPE`, `SIGALRM`, `SIGTERM`, `SIGUSR1`, and `SIGUSR2` remain public. |
+| Explicit package-root type exports | 61 | All remain public and patch-compatible. |
 
 ## Public Capability Matrix
 
@@ -52,6 +52,7 @@ or incompatible narrowing or widening is not.
 | Signal one process | `sysprims_signal::kill`, `sysprims_signal::validate_pid` | `sysprimsSignalSend` | `signalSend`, `validatePid`; `MAX_SAFE_PID`, `SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGKILL`, `SIGPIPE`, `SIGALRM`, `SIGTERM`, `SIGUSR1`, `SIGUSR2` | exposed | Rust rejects unsafe PID values before platform conversion. Windows supports a limited signal set. |
 | Signal one process group | `sysprims_signal::killpg`, `sysprims_signal::validate_pgid` | `sysprimsSignalSendGroup` | `signalSendGroup`, `terminateGroup`, `forceKillGroup`, `validatePgid` | exposed | Unix only. Public APIs never encode groups as negative PIDs. |
 | Signal catalog and name-based dispatch | `sysprims_signal::{resolve_signal_name, match_signal_names, kill_by_name, kill_group_by_name}` | `sysprimsResolveSignalName`, `sysprimsMatchSignalNames`, `sysprimsKillByName`, `sysprimsKillGroupByName` | `resolveSignalName`, `matchSignalNames`, `killByName`, `killGroupByName` | exposed | Resolves and globs canonical signal names and short IDs across the 4-language signal conformance catalog. |
+| Process catalog lookups | `sysprims_signal::catalog::{SOURCE, signals, shell_presentation, resolve_signal_name, resolve_signal_number, exit_code, exit_code_by_name, map_bsd_to_fulmen, map_fulmen_to_bsd, compare_profile_code, shell_signal_exit_code, interpret_observed_exit}` | `sysprimsCatalogSource`, `sysprimsCatalogSignals`, `sysprimsCatalogShellPresentation`, `sysprimsCatalogResolveSignal`, `sysprimsCatalogResolveSignalNumber`, `sysprimsCatalogExitCode`, `sysprimsCatalogExitCodeByName`, `sysprimsCatalogMapBsdToFulmen`, `sysprimsCatalogMapFulmenToBsd`, `sysprimsCatalogCompareProfileCode`, `sysprimsCatalogShellSignalExitCode`, `sysprimsCatalogInterpretObservedExit` | `catalogSource`, `listCatalogSignals`, `resolveSignal`, `resolveSignalNumber`, `exitCodeInfo`, `mapBsdToFulmen`, `mapFulmenToBsd`, `compareProfileCode`, `shellSignalExitCode`, `interpretObservedExit`, `shellPresentation`, `CatalogError`; `CatalogDoubleTapDefaults`, `CatalogErrorCode`, `CatalogExitCode`, `CatalogExitInterpretation`, `CatalogExitProfile`, `CatalogMappedCode`, `CatalogObservedKind`, `CatalogPlatform`, `CatalogPlatformSupport`, `CatalogProfileComparison`, `CatalogShellCodes`, `CatalogShellPresentation`, `CatalogSignal`, `CatalogSignalNumbers`, `CatalogSource`, `CatalogWindowsMapping` | exposed | Pure synchronous lookups over static tables generated from the pinned crucible `process-catalog/v0` export; no process control, I/O, or handler installation. Lookup failures throw `CatalogError` carrying the catalog error code; argument type and range failures throw `SysprimsError`. String arguments cross Node-API as UTF-8, which replaces a lone UTF-16 surrogate with U+FFFD. Exercised by the crucible conformance vectors. |
 | Process-bound signal and exit handle | `sysprims_signal::{open_process_handle, open_process_handle_verified, ProcessHandle}` | `sysprimsProcessHandleOpen`, `sysprimsProcessHandleExited`, `sysprimsProcessHandleSignal`, `sysprimsProcessHandleClose` | `openProcessHandle`, `openProcessHandleVerified`, `ProcessHandle`; `OpenProcessHandleOptions`, `SignalBinding` | exposed | Brackets handle registration with native process start-identity checks and binds signal delivery to an OS descriptor/handle (`pidfd` on Linux `>= 5.3`, `HANDLE` on Windows) or re-checks the `kqueue` exit watch and `kinfo_proc` start-identity before numeric `kill` on macOS. |
 | Graceful direct termination | `sysprims_signal::terminate` | `sysprimsTerminate` | `terminate` | exposed | SIGTERM on Unix; immediate `TerminateProcess` semantics on Windows. |
 | Forced direct termination | `sysprims_signal::force_kill` | `sysprimsForceKill` | `forceKill` | exposed | SIGKILL on Unix and immediate termination on Windows. |
@@ -93,6 +94,18 @@ runtime names shown here.
 | `sysprimsMatchSignalNames` | `sysprims_match_signal_names` | `matchSignalNames` | exposed |  |
 | `sysprimsKillByName` | `sysprims_kill_by_name` | `killByName` | exposed |  |
 | `sysprimsKillGroupByName` | `sysprims_kill_group_by_name` | `killGroupByName` | exposed |  |
+| `sysprimsCatalogSource` | `sysprims_catalog_source` | `catalogSource` | exposed |  |
+| `sysprimsCatalogSignals` | `sysprims_catalog_signals` | `listCatalogSignals` | exposed |  |
+| `sysprimsCatalogShellPresentation` | `sysprims_catalog_shell_presentation` | `shellPresentation` | exposed |  |
+| `sysprimsCatalogResolveSignal` | `sysprims_catalog_resolve_signal` | `resolveSignal` | exposed |  |
+| `sysprimsCatalogResolveSignalNumber` | `sysprims_catalog_resolve_signal_number` | `resolveSignalNumber` | exposed |  |
+| `sysprimsCatalogExitCode` | `sysprims_catalog_exit_code` | `exitCodeInfo` | exposed |  |
+| `sysprimsCatalogExitCodeByName` | `sysprims_catalog_exit_code_by_name` | `exitCodeInfo` | exposed |  |
+| `sysprimsCatalogMapBsdToFulmen` | `sysprims_catalog_map_bsd_to_fulmen` | `mapBsdToFulmen` | exposed |  |
+| `sysprimsCatalogMapFulmenToBsd` | `sysprims_catalog_map_fulmen_to_bsd` | `mapFulmenToBsd` | exposed |  |
+| `sysprimsCatalogCompareProfileCode` | `sysprims_catalog_compare_profile_code` | `compareProfileCode` | exposed |  |
+| `sysprimsCatalogShellSignalExitCode` | `sysprims_catalog_shell_signal_exit_code` | `shellSignalExitCode` | exposed |  |
+| `sysprimsCatalogInterpretObservedExit` | `sysprims_catalog_interpret_observed_exit` | `interpretObservedExit` | exposed |  |
 | `sysprimsProcessHandleOpen` | `sysprims_process_handle_open` | `openProcessHandle`, `openProcessHandleVerified` | exposed |  |
 | `sysprimsProcessHandleExited` | `sysprims_process_handle_exited` | `ProcessHandle` | exposed |  |
 | `sysprimsProcessHandleSignal` | `sysprims_process_handle_signal` | `ProcessHandle` | exposed |  |
@@ -110,9 +123,10 @@ runtime names shown here.
 | `sysprimsContainmentTerminate` | `sysprims_timeout::containment_terminate` | `ContainedProcess` | exposed |  |
 | `sysprimsContainmentClose` | `sysprims_timeout::containment_close` | `ContainedProcess` | exposed |  |
 
-The N-API result objects `SysprimsCallJsonResult`, `SysprimsCallU32Result`, and
-`SysprimsCallVoidResult` are internal transport shapes, not supported public
-constructors. The package currently has no `exports` map and ships `dist/`, so
+The N-API result objects `SysprimsCallJsonResult`, `SysprimsCallU32Result`,
+`SysprimsCallVoidResult`, and `SysprimsCatalogResult` are internal transport
+shapes, not supported public constructors. The package currently has no
+`exports` map and ships `dist/`, so
 consumers can technically deep-import `dist/ffi` and reach native aliases marked
 internal-only above. Those paths are unsupported implementation details. Adding
 an `exports` map would break existing deep imports and is outside this
@@ -133,6 +147,7 @@ rather than claiming physical encapsulation.
 | `sysprims_proc::GuardRunner` managed loop | none | none | excluded | Native blocking scheduling and signal integration do not define a safe JavaScript event-loop and disposal contract. Public `guardStep` remains available. |
 | `sysprims_signal::{kill_many, terminate_many, force_kill_many}` | none | `killMany`, `terminateMany`, `forceKillMany` | exposed through JavaScript composition | Existing public conveniences preserve per-PID error reporting without exposing a new native authority. |
 | `sysprims_signal::{resolve_signal_name, match_signal_names, kill_by_name, kill_group_by_name}` | `sysprimsResolveSignalName`, `sysprimsMatchSignalNames`, `sysprimsKillByName`, `sysprimsKillGroupByName` | `resolveSignalName`, `matchSignalNames`, `killByName`, `killGroupByName` | exposed | Shared 4-language signal catalog and name-based dispatch surface. |
+| `sysprims_signal::catalog` (re-export of `sysprims-catalog`) | `sysprimsCatalogSource`, `sysprimsCatalogSignals`, `sysprimsCatalogShellPresentation`, `sysprimsCatalogResolveSignal`, `sysprimsCatalogResolveSignalNumber`, `sysprimsCatalogExitCode`, `sysprimsCatalogExitCodeByName`, `sysprimsCatalogMapBsdToFulmen`, `sysprimsCatalogMapFulmenToBsd`, `sysprimsCatalogCompareProfileCode`, `sysprimsCatalogShellSignalExitCode`, `sysprimsCatalogInterpretObservedExit` | `catalogSource`, `listCatalogSignals`, `resolveSignal`, `resolveSignalNumber`, `exitCodeInfo`, `mapBsdToFulmen`, `mapFulmenToBsd`, `compareProfileCode`, `shellSignalExitCode`, `interpretObservedExit`, `shellPresentation`, `CatalogError` | exposed | Read-only process catalog (signals, exit codes, profile mappings, shell presentation) shared with the Rust, Go, and Python surfaces and pinned to one crucible export. |
 | `sysprims_signal::{open_process_handle, open_process_handle_verified, ProcessHandle}` | `sysprimsProcessHandleOpen`, `sysprimsProcessHandleExited`, `sysprimsProcessHandleSignal`, `sysprimsProcessHandleClose` | `openProcessHandle`, `openProcessHandleVerified`, `ProcessHandle` | exposed | Process-bound exit watch and signal handle (`ProcessHandle`) across macOS (`kqueue`), Linux (`pidfd`), and Windows (`HANDLE`). |
 | `sysprims_signal::{terminate_group, force_kill_group}` | `sysprimsSignalSendGroup` | `terminateGroup`, `forceKillGroup` | exposed | Group termination conveniences over `signalSendGroup`. |
 | `sysprims_proc::{snapshot, snapshot_with_options, snapshot_filtered}` | default N-API aliases or none | `processList` | exposed through the options-capable operation | These Rust convenience variants collapse into the single public filtered/options-capable operation. |
@@ -145,9 +160,15 @@ rather than claiming physical encapsulation.
 
 ## Public Type Export Inventory
 
-The emitted package root must continue to export these 45 explicit type names:
+The emitted package root must continue to export these 61 explicit type names:
 
 `AncestorsOptions`, `AncestorsResult`, `BatchKillFailure`, `BatchKillResult`,
+`CatalogDoubleTapDefaults`, `CatalogErrorCode`, `CatalogExitCode`,
+`CatalogExitInterpretation`, `CatalogExitProfile`, `CatalogMappedCode`,
+`CatalogObservedKind`, `CatalogPlatform`, `CatalogPlatformSupport`,
+`CatalogProfileComparison`, `CatalogShellCodes`, `CatalogShellPresentation`,
+`CatalogSignal`, `CatalogSignalNumbers`, `CatalogSource`,
+`CatalogWindowsMapping`,
 `ContainedProcessWaitOptions`, `ContainmentCompletion`, `ContainmentIdentity`,
 `ContainmentSnapshot`, `CpuMode`, `DescendantsLevel`, `DescendantsOptions`,
 `DescendantsResult`, `FdFilter`, `FdSnapshot`, `GuardAction`, `GuardConfig`,
@@ -160,8 +181,9 @@ The emitted package root must continue to export these 45 explicit type names:
 `SpawnContainedOptions`, `SpawnInGroupConfig`, `SpawnInGroupResult`,
 `TerminateTreeConfig`, `TerminateTreeResult`, and `WaitPidResult`.
 
-`ContainedProcess`, `ProcessHandle`, `SysprimsError`, and `SysprimsErrorCode`
-also remain available in both the value and type namespaces. `FdInfo` and
+`CatalogError`, `ContainedProcess`, `ProcessHandle`, `SysprimsError`, and
+`SysprimsErrorCode` also remain available in both the value and type
+namespaces. `FdInfo` and
 `FdKind` remain package-root type exports because existing public `FdSnapshot`
 and `FdFilter` declarations already reference them.
 
