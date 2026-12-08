@@ -769,7 +769,16 @@ export function matchSignalNames(pattern: string): string[] {
 //
 // String arguments cross Node-API as UTF-8: a lone UTF-16 surrogate is replaced
 // with U+FFFD before the lookup, so such input never matches a catalog name.
+// The replacement happens here, not in the runtime, so Node and Bun pass the
+// same bytes.
 // -----------------------------------------------------------------------------
+
+const LONE_SURROGATE =
+	/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+function wellFormed(value: string): string {
+	return value.replace(LONE_SURROGATE, "\uFFFD");
+}
 
 function requireString(value: unknown, name: string): string {
 	if (typeof value !== "string") {
@@ -778,7 +787,7 @@ function requireString(value: unknown, name: string): string {
 			`${name} must be a string`,
 		);
 	}
-	return value;
+	return wellFormed(value);
 }
 
 /** Provenance of the catalog tables. */
@@ -804,13 +813,13 @@ export function shellPresentation(): CatalogShellPresentation {
 /**
  * Resolve a signal name, alias, or id (ASCII case-insensitive, trimmed) to its
  * full record. Throws `CatalogError` (`unknown_signal`) when nothing matches.
- * Node-API replaces a lone UTF-16 surrogate in `query` with U+FFFD.
+ * A lone UTF-16 surrogate in `query` is replaced with U+FFFD.
  */
 export function resolveSignal(query: string): CatalogSignal {
-	requireString(query, "query");
+	const q = requireString(query, "query");
 	const lib = loadSysprims();
 	return callCatalog(() =>
-		lib.sysprimsCatalogResolveSignal(query),
+		lib.sysprimsCatalogResolveSignal(q),
 	) as CatalogSignal;
 }
 
@@ -823,11 +832,11 @@ export function resolveSignalNumber(
 	platform: CatalogPlatform,
 	number: number,
 ): CatalogSignal {
-	requireString(platform, "platform");
+	const p = requireString(platform, "platform");
 	validateSignal(number, "number");
 	const lib = loadSysprims();
 	return callCatalog(() =>
-		lib.sysprimsCatalogResolveSignalNumber(platform, number),
+		lib.sysprimsCatalogResolveSignalNumber(p, number),
 	) as CatalogSignal;
 }
 
@@ -838,8 +847,9 @@ export function resolveSignalNumber(
 export function exitCodeInfo(codeOrName: number | string): CatalogExitCode {
 	const lib = loadSysprims();
 	if (typeof codeOrName === "string") {
+		const name = wellFormed(codeOrName);
 		return callCatalog(() =>
-			lib.sysprimsCatalogExitCodeByName(codeOrName),
+			lib.sysprimsCatalogExitCodeByName(name),
 		) as CatalogExitCode;
 	}
 	validateSignal(codeOrName, "codeOrName");
@@ -876,11 +886,11 @@ export function compareProfileCode(
 	rightProfile: CatalogExitProfile,
 ): CatalogProfileComparison {
 	validateSignal(code, "code");
-	requireString(leftProfile, "leftProfile");
-	requireString(rightProfile, "rightProfile");
+	const left = requireString(leftProfile, "leftProfile");
+	const right = requireString(rightProfile, "rightProfile");
 	const lib = loadSysprims();
 	return callCatalog(() =>
-		lib.sysprimsCatalogCompareProfileCode(code, leftProfile, rightProfile),
+		lib.sysprimsCatalogCompareProfileCode(code, left, right),
 	) as CatalogProfileComparison;
 }
 
@@ -893,11 +903,11 @@ export function shellSignalExitCode(
 	signalId: string,
 	platform: CatalogPlatform,
 ): number {
-	requireString(signalId, "signalId");
-	requireString(platform, "platform");
+	const id = requireString(signalId, "signalId");
+	const p = requireString(platform, "platform");
 	const lib = loadSysprims();
 	return callCatalog(() =>
-		lib.sysprimsCatalogShellSignalExitCode(signalId, platform),
+		lib.sysprimsCatalogShellSignalExitCode(id, p),
 	) as number;
 }
 
@@ -912,12 +922,12 @@ export function interpretObservedExit(
 	value: number,
 	platform: CatalogPlatform,
 ): CatalogExitInterpretation {
-	requireString(kind, "kind");
+	const k = requireString(kind, "kind");
 	validateSignal(value, "value");
-	requireString(platform, "platform");
+	const p = requireString(platform, "platform");
 	const lib = loadSysprims();
 	return callCatalog(() =>
-		lib.sysprimsCatalogInterpretObservedExit(kind, value, platform),
+		lib.sysprimsCatalogInterpretObservedExit(k, value, p),
 	) as CatalogExitInterpretation;
 }
 

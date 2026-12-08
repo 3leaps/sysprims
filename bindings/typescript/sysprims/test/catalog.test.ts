@@ -379,10 +379,22 @@ test("catalog lookups beyond the vectors", () => {
 	assert.ok(longMessage.includes(`"${"x".repeat(64)}"\u2026`), longMessage);
 	assert.ok(!longMessage.includes("x".repeat(65)), longMessage);
 
-	// Node-API replaces a lone surrogate with U+FFFD; the lookup then fails.
+	// The wrapper replaces a lone surrogate with U+FFFD on every runtime; the
+	// lookup then fails, even when the rest of the string is a valid name.
 	assert.equal(
 		codeOf(() => resolveSignal("SIG\ud800")),
 		"unknown_signal",
+	);
+	for (const q of ["term\ud800", "\udc00term", "TERM\ud800"]) {
+		assert.equal(
+			codeOf(() => resolveSignal(q)),
+			"unknown_signal",
+			q,
+		);
+	}
+	assert.equal(
+		codeOf(() => exitCodeInfo("EXIT_SUCCESS\ud800")),
+		"unknown_exit_code",
 	);
 	assert.throws(
 		() => shellSignalExitCode("term", "x\ud800" as CatalogPlatform),
