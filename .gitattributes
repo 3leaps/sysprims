@@ -8,3 +8,6 @@ go/recurrence/tzdata/** -text
 # Scripts and Go sources keep LF on every platform.
 *.sh text eol=lf
 *.go text eol=lf
+
+# Generated catalog sources are compared byte for byte with the generator output.
+crates/sysprims-catalog/src/generated/*.rs text eol=lf
