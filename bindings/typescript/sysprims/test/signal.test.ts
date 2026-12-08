@@ -19,6 +19,8 @@ import {
 	SIGUSR2,
 	SysprimsError,
 	SysprimsErrorCode,
+	killByName,
+	killGroupByName,
 	killMany,
 	matchSignalNames,
 	openProcessHandle,
@@ -321,4 +323,53 @@ test("signal conformance vectors (4-language parity)", () => {
 			"utf8",
 		);
 	}
+});
+
+test("lone surrogates never match a signal name or start identity", async () => {
+	const isInvalid = (err: unknown) =>
+		err instanceof SysprimsError &&
+		err.code === SysprimsErrorCode.InvalidArgument;
+
+	for (const q of ["TERM\ud800", "\udc00TERM", "SIGTERM\ud800"]) {
+		assert.throws(() => resolveSignalName(q), isInvalid, JSON.stringify(q));
+	}
+	assert.deepEqual(matchSignalNames("SIG*\ud800"), []);
+	assert.deepEqual(matchSignalNames("\udc00SIG*"), []);
+
+	const self = openProcessHandle(process.pid);
+	try {
+		assert.throws(
+			() =>
+				openProcessHandleVerified(process.pid, `${self.startIdentity}\ud800`),
+			(err: unknown) => err instanceof SysprimsError,
+		);
+	} finally {
+		self.close();
+	}
+
+	// A child of our own in its own process group: if a name were to resolve,
+	// the signal could only reach this child.
+	const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], {
+		stdio: "ignore",
+		detached: process.platform !== "win32",
+	});
+	assert.ok(typeof child.pid === "number" && child.pid > 0);
+	const childExit = new Promise<void>((resolve) => {
+		child.once("exit", () => resolve());
+	});
+	const ch = openProcessHandle(child.pid);
+	try {
+		assert.throws(() => killByName(child.pid as number, "TERM\ud800"), isInvalid);
+		if (process.platform !== "win32") {
+			assert.throws(
+				() => killGroupByName(child.pid as number, "TERM\ud800"),
+				isInvalid,
+			);
+		}
+		assert.equal(ch.exited(), false);
+		ch.forceKill();
+	} finally {
+		ch.close();
+	}
+	await childExit;
 });

@@ -60,6 +60,24 @@ export function validatePort(value: number, name = "local_port"): number {
 	return validateInteger(value, name, 1, 65535);
 }
 
+// String arguments cross Node-API as UTF-8. Node replaces a lone UTF-16
+// surrogate with U+FFFD; Bun drops it, so "TERM\ud800" would arrive as "TERM".
+// Replacing it here makes both runtimes pass the same bytes, and such input
+// never matches a signal name, catalog name or start identity.
+const LONE_SURROGATE =
+	/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+export function wellFormed(value: string): string {
+	return value.replace(LONE_SURROGATE, "\uFFFD");
+}
+
+export function requireString(value: unknown, name: string): string {
+	if (typeof value !== "string") {
+		invalid(`${name} must be a string`);
+	}
+	return wellFormed(value);
+}
+
 export function validateProcessFilter(
 	filter?: ProcessFilter,
 	name = "filter",
