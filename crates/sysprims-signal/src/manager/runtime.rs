@@ -872,6 +872,10 @@ mod tests {
     static SERIAL: Mutex<()> = Mutex::new(());
     const WAIT: Duration = Duration::from_secs(10);
 
+    /// A subscribed signal that does not request shutdown and that this
+    /// platform can receive: Windows receives only `int`, `quit` and `term`.
+    const EV: &str = if cfg!(windows) { "quit" } else { "usr1" };
+
     fn serial() -> MutexGuard<'static, ()> {
         lock(&SERIAL)
     }
@@ -904,14 +908,14 @@ mod tests {
     #[test]
     fn deliver_runs_handlers_in_registration_order() {
         let _g = serial();
-        let m = SignalManager::new(policy(&["int", "term", "usr1"]));
+        let m = SignalManager::new(policy(&["int", "term", EV]));
         let l = log();
         let (done_tx, done_rx) = mpsc::channel();
         let mut regs = Vec::new();
         for name in ["a", "b", "c"] {
             let l = Arc::clone(&l);
             regs.push(
-                m.handle("usr1", move |s| push(&l, format!("{name}:{s}")))
+                m.handle(EV, move |s| push(&l, format!("{name}:{s}")))
                     .unwrap(),
             );
         }
@@ -922,45 +926,49 @@ mod tests {
         );
         let done = Mutex::new(done_tx);
         regs.push(
-            m.handle("usr1", move |_| {
+            m.handle(EV, move |_| {
                 let _ = lock(&done).send(());
             })
             .unwrap(),
         );
         m.start().unwrap();
-        m.inject("usr1");
+        m.inject(EV);
         done_rx.recv_timeout(WAIT).unwrap();
-        assert_eq!(entries(&l), ["a:usr1", "b:usr1", "c:usr1"]);
+        assert_eq!(
+            entries(&l),
+            [format!("a:{EV}"), format!("b:{EV}"), format!("c:{EV}")]
+        );
         // An unsubscribed id is ignored by the reducer.
         m.inject("hup");
         m.stop();
         m.wait();
         assert!(m.is_stopped());
-        assert_eq!(entries(&l), ["a:usr1", "b:usr1", "c:usr1"]);
+        assert_eq!(
+            entries(&l),
+            [format!("a:{EV}"), format!("b:{EV}"), format!("c:{EV}")]
+        );
     }
 
     #[test]
     fn registration_drop_and_unregister_remove_handlers() {
         let _g = serial();
-        let m = SignalManager::new(policy(&["int", "term", "usr1"]));
+        let m = SignalManager::new(policy(&["int", "term", EV]));
         let l = log();
         let l1 = Arc::clone(&l);
-        let r1 = m.handle("usr1", move |_| push(&l1, "dropped")).unwrap();
+        let r1 = m.handle(EV, move |_| push(&l1, "dropped")).unwrap();
         let l2 = Arc::clone(&l);
-        let r2 = m
-            .handle("usr1", move |_| push(&l2, "unregistered"))
-            .unwrap();
+        let r2 = m.handle(EV, move |_| push(&l2, "unregistered")).unwrap();
         let (tx, rx) = mpsc::channel();
         let tx = Mutex::new(tx);
         let _r3 = m
-            .handle("usr1", move |_| {
+            .handle(EV, move |_| {
                 let _ = lock(&tx).send(());
             })
             .unwrap();
         drop(r1);
         r2.unregister();
         m.start().unwrap();
-        m.inject("usr1");
+        m.inject(EV);
         rx.recv_timeout(WAIT).unwrap();
         assert!(entries(&l).is_empty());
     }
@@ -1015,28 +1023,26 @@ mod tests {
     #[test]
     fn panics_are_isolated_and_reported() {
         let _g = serial();
-        let m = SignalManager::new(policy(&["int", "term", "usr1"]));
+        let m = SignalManager::new(policy(&["int", "term", EV]));
         let d = diagnostics(&m);
         let l = log();
         let _r1 = m
-            .handle("usr1", |_| panic!("handler boom with secret text"))
+            .handle(EV, |_| panic!("handler boom with secret text"))
             .unwrap();
         let l1 = Arc::clone(&l);
-        let _r2 = m
-            .handle("usr1", move |_| push(&l1, "after-handler"))
-            .unwrap();
+        let _r2 = m.handle(EV, move |_| push(&l1, "after-handler")).unwrap();
         let l2 = Arc::clone(&l);
         m.on_shutdown(move || push(&l2, "after-hook"));
         m.on_shutdown(|| panic!("hook boom"));
         m.start().unwrap();
-        m.inject("usr1");
+        m.inject(EV);
         m.inject("term");
         m.wait();
         assert_eq!(entries(&l), ["after-handler", "after-hook"]);
         assert_eq!(
             *lock(&d),
             [
-                Diagnostic::HandlerPanicked { signal: "usr1" },
+                Diagnostic::HandlerPanicked { signal: EV },
                 Diagnostic::HookPanicked
             ]
         );
@@ -1087,11 +1093,11 @@ mod tests {
     #[test]
     fn stop_handle_from_handler() {
         let _g = serial();
-        let m = SignalManager::new(policy(&["int", "term", "usr1"]));
+        let m = SignalManager::new(policy(&["int", "term", EV]));
         let h = m.stop_handle();
-        let _r = m.handle("usr1", move |_| h.stop()).unwrap();
+        let _r = m.handle(EV, move |_| h.stop()).unwrap();
         m.start().unwrap();
-        m.inject("usr1");
+        m.inject(EV);
         m.wait();
         assert!(m.is_stopped());
     }
@@ -1100,19 +1106,19 @@ mod tests {
     fn drop_from_callback_worker_does_not_deadlock() {
         let _g = serial();
         let slot: Arc<Mutex<Option<SignalManager>>> = Arc::new(Mutex::new(None));
-        let m = SignalManager::new(policy(&["int", "term", "usr1"]));
+        let m = SignalManager::new(policy(&["int", "term", EV]));
         let (tx, rx) = mpsc::channel();
         let tx = Mutex::new(tx);
         let slot2 = Arc::clone(&slot);
         let _r = m
-            .handle("usr1", move |_| {
+            .handle(EV, move |_| {
                 let taken = lock(&slot2).take();
                 drop(taken);
                 let _ = lock(&tx).send(());
             })
             .unwrap();
         m.start().unwrap();
-        m.inject("usr1");
+        m.inject(EV);
         *lock(&slot) = Some(m);
         rx.recv_timeout(WAIT)
             .expect("drop inside a handler returned");
