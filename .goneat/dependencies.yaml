@@ -35,6 +35,9 @@ cooling:
   alert_only: false
   grace_period_days: 3
   exceptions:
+    - pattern: "serde_json"
+      until: "2026-12-15"
+      reason: "RUSTSEC-2026-0649 and RUSTSEC-2026-0650 fix in 1.0.157"
     - pattern: "github.com/3leaps/*"
       reason: "Internal packages"
     - pattern: "canonprims-*"
