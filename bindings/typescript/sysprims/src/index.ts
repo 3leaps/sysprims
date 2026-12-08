@@ -58,10 +58,12 @@ import {
 	validateMaxLevels,
 	validatePgid,
 	validatePid,
+	requireString,
 	validatePort,
 	validateProcessFilter,
 	validateSignal,
 	validateU32,
+	wellFormed,
 } from "./validation";
 
 export {
@@ -740,25 +742,15 @@ export function forceKillGroup(pgid: number): void {
 }
 
 export function resolveSignalName(signalName: string): number {
-	if (typeof signalName !== "string") {
-		throw new SysprimsError(
-			SysprimsErrorCode.InvalidArgument,
-			"signalName must be a string",
-		);
-	}
+	const name = requireString(signalName, "signalName");
 	const lib = loadSysprims();
-	return callI32Out(() => lib.sysprimsResolveSignalName(signalName));
+	return callI32Out(() => lib.sysprimsResolveSignalName(name));
 }
 
 export function matchSignalNames(pattern: string): string[] {
-	if (typeof pattern !== "string") {
-		throw new SysprimsError(
-			SysprimsErrorCode.InvalidArgument,
-			"pattern must be a string",
-		);
-	}
+	const p = requireString(pattern, "pattern");
 	const lib = loadSysprims();
-	return lib.sysprimsMatchSignalNames(pattern);
+	return lib.sysprimsMatchSignalNames(p);
 }
 
 // -----------------------------------------------------------------------------
@@ -767,28 +759,9 @@ export function matchSignalNames(pattern: string): string[] {
 // throw `CatalogError` (message starts with the catalog error code); argument
 // type and range failures throw `SysprimsError` (`InvalidArgument`).
 //
-// String arguments cross Node-API as UTF-8: a lone UTF-16 surrogate is replaced
-// with U+FFFD before the lookup, so such input never matches a catalog name.
-// The replacement happens here, not in the runtime, so Node and Bun pass the
-// same bytes.
+// A lone UTF-16 surrogate in a string argument is replaced with U+FFFD before
+// the lookup, so such input never matches a catalog name.
 // -----------------------------------------------------------------------------
-
-const LONE_SURROGATE =
-	/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
-
-function wellFormed(value: string): string {
-	return value.replace(LONE_SURROGATE, "\uFFFD");
-}
-
-function requireString(value: unknown, name: string): string {
-	if (typeof value !== "string") {
-		throw new SysprimsError(
-			SysprimsErrorCode.InvalidArgument,
-			`${name} must be a string`,
-		);
-	}
-	return wellFormed(value);
-}
 
 /** Provenance of the catalog tables. */
 export function catalogSource(): CatalogSource {
@@ -933,26 +906,16 @@ export function interpretObservedExit(
 
 export function killByName(pid: number, signalName: string): void {
 	validatePid(pid);
-	if (typeof signalName !== "string") {
-		throw new SysprimsError(
-			SysprimsErrorCode.InvalidArgument,
-			"signalName must be a string",
-		);
-	}
+	const name = requireString(signalName, "signalName");
 	const lib = loadSysprims();
-	callVoid(() => lib.sysprimsKillByName(pid, signalName));
+	callVoid(() => lib.sysprimsKillByName(pid, name));
 }
 
 export function killGroupByName(pgid: number, signalName: string): void {
 	validatePid(pgid, "pgid");
-	if (typeof signalName !== "string") {
-		throw new SysprimsError(
-			SysprimsErrorCode.InvalidArgument,
-			"signalName must be a string",
-		);
-	}
+	const name = requireString(signalName, "signalName");
 	const lib = loadSysprims();
-	callVoid(() => lib.sysprimsKillGroupByName(pgid, signalName));
+	callVoid(() => lib.sysprimsKillGroupByName(pgid, name));
 }
 
 let processHandleBackstop: FinalizationRegistry<bigint> | null = null;
@@ -1095,18 +1058,13 @@ export function openProcessHandle(
 	options?: OpenProcessHandleOptions,
 ): ProcessHandle {
 	validatePid(pid);
-	if (
-		options?.expectedStartIdentity !== undefined &&
-		typeof options.expectedStartIdentity !== "string"
-	) {
-		throw new SysprimsError(
-			SysprimsErrorCode.InvalidArgument,
-			"expectedStartIdentity must be a string",
-		);
-	}
+	const expected =
+		options?.expectedStartIdentity === undefined
+			? null
+			: requireString(options.expectedStartIdentity, "expectedStartIdentity");
 	const lib = loadSysprims();
 	const wire = callJsonReturn(() =>
-		lib.sysprimsProcessHandleOpen(pid, options?.expectedStartIdentity ?? null),
+		lib.sysprimsProcessHandleOpen(pid, expected),
 	) as ProcessHandleOpenWire;
 	return new ProcessHandle(
 		PROCESS_HANDLE_INTERNAL,
