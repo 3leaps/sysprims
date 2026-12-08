@@ -19,7 +19,7 @@ const (
 	HostCollectorName = "sysprims"
 	// HostCollectorVersion matches crates/sysprims-proc Cargo.toml version so
 	// Rust and pure-Go collectors produce byte-identical canonical JSON.
-	HostCollectorVersion = "0.5.3"
+	HostCollectorVersion = "0.6.0"
 	// MaxIORegStdoutBytes caps /usr/sbin/ioreg stdout reads on macOS.
 	MaxIORegStdoutBytes = 65536
 )

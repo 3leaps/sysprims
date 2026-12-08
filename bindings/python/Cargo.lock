@@ -339,11 +339,11 @@ dependencies = [
 
 [[package]]
 name = "sysprims-catalog"
-version = "0.5.3"
+version = "0.6.0"
 
 [[package]]
 name = "sysprims-core"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "sysprims-catalog",
  "thiserror",
@@ -352,7 +352,7 @@ dependencies = [
 
 [[package]]
 name = "sysprims-evidence"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "canonprims-core",
  "canonprims-json",
@@ -364,7 +364,7 @@ dependencies = [
 
 [[package]]
 name = "sysprims-proc"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "libc",
  "serde",
@@ -380,7 +380,7 @@ dependencies = [
 
 [[package]]
 name = "sysprims-py"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "pyo3",
  "serde",
@@ -395,7 +395,7 @@ dependencies = [
 
 [[package]]
 name = "sysprims-recurrence"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "jiff",
  "serde",
@@ -405,7 +405,7 @@ dependencies = [
 
 [[package]]
 name = "sysprims-session"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "libc",
  "sysprims-core",
@@ -413,7 +413,7 @@ dependencies = [
 
 [[package]]
 name = "sysprims-signal"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "libc",
  "sysprims-catalog",
@@ -424,7 +424,7 @@ dependencies = [
 
 [[package]]
 name = "sysprims-timeout"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "libc",
  "serde",

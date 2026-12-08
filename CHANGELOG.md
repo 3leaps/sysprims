@@ -10,6 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-08
+
 ### Added
 
 - `sysprims-catalog` crate (`no_std`, no dependencies, `forbid(unsafe_code)`)
@@ -127,6 +129,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `sysprims kill --list` prints the signal table ordered by signal number.
 - Go `signal` package delegates lookups to the new `catalog` package and
   defines its `SIG*` constants per OS from the catalog tables.
+- Development tooling pins goneat v0.6.11 and the fulmen-toolbox v0.5.19
+  runner image.
 
 ### Fixed
 
@@ -135,6 +139,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   conformance vectors carry a `freebsd` entry and both difftools select it.
 - `make release-find-run` suggests `make release-clean` first when
   `dist/release` already holds a staged release.
+- TypeScript: `resolveSignalName`, `matchSignalNames`, `killByName`,
+  `killGroupByName`, and the expected start identity of `openProcessHandle`
+  replace a lone UTF-16 surrogate with U+FFFD before calling the native module.
+  Under Bun, such input previously lost the surrogate, so `"TERM\ud800"`
+  resolved to `TERM`.
+
+### Security
+
+- `serde_json` is updated to 1.0.157, which fixes RUSTSEC-2026-0649 and
+  RUSTSEC-2026-0650.
 
 ## [0.5.3] - 2026-12-02
 
@@ -1207,7 +1221,8 @@ TypeScript bindings parity release for proc/ports/signals. Node.js developers no
   - Signal tests now use deterministic patterns: reject pid=0, spawn-and-kill for terminate/forceKill
   - Eliminates flakiness from arbitrary PIDs that may exist on CI runners
 
-[Unreleased]: https://github.com/3leaps/sysprims/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/3leaps/sysprims/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/3leaps/sysprims/compare/v0.5.3...v0.6.0
 [0.5.3]: https://github.com/3leaps/sysprims/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/3leaps/sysprims/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/3leaps/sysprims/compare/v0.5.0...v0.5.1
