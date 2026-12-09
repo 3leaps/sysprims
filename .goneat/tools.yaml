@@ -42,6 +42,7 @@ scopes:
       - checkmake
       - yamlfmt
       - actionlint
+      - shfmt
       - gitleaks
       - cargo-deny
       - cargo-audit
@@ -59,6 +60,7 @@ scopes:
       - yamllint
       - prettier
       - actionlint
+      - shfmt
       # Rust
       - cargo-deny
       - cargo-audit
@@ -86,6 +88,7 @@ scopes:
       - yamllint
       - prettier
       - actionlint
+      - shfmt
   rust:
     description: Rust development and quality tools
     tools:
@@ -244,6 +247,24 @@ tools:
       - -version
     check_args:
       - -h
+    installer_priority:
+      all:
+        - go-install
+  shfmt:
+    name: shfmt
+    description: Shell formatter run by goneat lint (matches the CI toolbox image)
+    kind: go
+    detect_command: shfmt --version
+    install_package: mvdan.cc/sh/v3/cmd/shfmt@v3.15.0
+    # Cooling checks this exact pin, not upstream latest. Older releases format
+    # differently, so the minimum fails detection of an older binary on PATH.
+    minimum_version: 3.15.0
+    recommended_version: 3.15.0
+    version_scheme: semver
+    version_args:
+      - --version
+    check_args:
+      - --help
     installer_priority:
       all:
         - go-install
