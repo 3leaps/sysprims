@@ -597,7 +597,9 @@ impl SignalManager {
 
     /// Block until the listener stopped and every registration was
     /// released. Blocks indefinitely on a manager that is neither started
-    /// nor stopped.
+    /// nor stopped. It does not wait for the callback worker: a handler or
+    /// hook that is still running, or a delivery dispatched before the
+    /// listener stopped, can run after `wait` returns.
     ///
     /// Do not call it from a signal handler or a shutdown hook. Both run on
     /// the callback worker, which must finish the hook chain before the
@@ -991,8 +993,13 @@ mod tests {
             let _ = release_rx.recv_timeout(WAIT);
         });
         let l2 = Arc::clone(&l);
+        let (handled_tx, handled_rx) = mpsc::channel();
+        let handled_tx = Mutex::new(handled_tx);
         let _r = m
-            .handle("term", move |s| push(&l2, format!("handler:{s}")))
+            .handle("term", move |s| {
+                push(&l2, format!("handler:{s}"));
+                let _ = lock(&handled_tx).send(());
+            })
             .unwrap();
         m.start().unwrap();
         m.inject("term");
@@ -1003,6 +1010,11 @@ mod tests {
         m.inject("int");
         release_tx.send(()).unwrap();
         m.wait();
+        // wait() does not wait for the callback worker, so the delivery
+        // queued behind the chain can still be running here.
+        for _ in 0..2 {
+            handled_rx.recv_timeout(WAIT).unwrap();
+        }
         assert_eq!(
             entries(&l),
             ["handler:term", "hook3", "hook2", "hook1", "handler:term"],
