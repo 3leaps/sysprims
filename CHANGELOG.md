@@ -10,11 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- `make bootstrap` installs shfmt 3.15.0, matching the CI toolbox image, and the tool check fails on an older shfmt on `PATH`.
-
-## [0.6.0] - 2026-12-08
+## [0.6.0] - 2026-12-09
 
 ### Added
 
@@ -134,7 +130,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Go `signal` package delegates lookups to the new `catalog` package and
   defines its `SIG*` constants per OS from the catalog tables.
 - Development tooling pins goneat v0.6.11 and the fulmen-toolbox v0.5.19
-  runner image.
+  runner image. `make bootstrap` installs shfmt 3.15.0, the version in that
+  image, and the tool check fails on an older shfmt on `PATH`.
 
 ### Fixed
 
