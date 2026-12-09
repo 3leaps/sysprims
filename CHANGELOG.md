@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `make bootstrap` installs shfmt 3.15.0, matching the CI toolbox image, and the tool check fails on an older shfmt on `PATH`.
+
 ## [0.6.0] - 2026-12-08
 
 ### Added
