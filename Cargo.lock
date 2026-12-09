@@ -781,14 +781,14 @@ dependencies = [
 
 [[package]]
 name = "sysprims-catalog"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "sysprims-cli"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "assert_cmd",
  "clap",
@@ -806,7 +806,7 @@ dependencies = [
 
 [[package]]
 name = "sysprims-core"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "sysprims-catalog",
  "thiserror",
@@ -815,7 +815,7 @@ dependencies = [
 
 [[package]]
 name = "sysprims-evidence"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "canonprims-core",
  "canonprims-json",
@@ -827,7 +827,7 @@ dependencies = [
 
 [[package]]
 name = "sysprims-proc"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "canonprims-core",
  "canonprims-json",
@@ -845,7 +845,7 @@ dependencies = [
 
 [[package]]
 name = "sysprims-recurrence"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "jiff",
  "serde",
@@ -855,7 +855,7 @@ dependencies = [
 
 [[package]]
 name = "sysprims-session"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "canonprims-core",
  "canonprims-json",
@@ -867,7 +867,7 @@ dependencies = [
 
 [[package]]
 name = "sysprims-signal"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "canonprims-core",
  "canonprims-json",
@@ -881,7 +881,7 @@ dependencies = [
 
 [[package]]
 name = "sysprims-timeout"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "canonprims-core",
  "canonprims-json",
@@ -897,7 +897,7 @@ dependencies = [
 
 [[package]]
 name = "sysprims-ts-napi"
-version = "0.5.3"
+version = "0.6.0"
 dependencies = [
  "napi",
  "napi-build",
