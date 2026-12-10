@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The release workflow's package check packages the first crate in the
+  crates.io publication order (`sysprims-catalog`) instead of
+  `sysprims-core`, which cannot be packaged before `sysprims-catalog` of the
+  same version is on crates.io.
+
 ## [0.6.0] - 2026-12-09
 
 ### Added
