@@ -67,7 +67,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Version validated: $FILE_VERSION (python=$PY_DISP, typescript=$TS_DISP)"
   verify-cargo-package:
-    name: Verify Core Cargo Package
+    name: Verify Root Cargo Package
     runs-on: ubuntu-24.04  # pin:runner=linux-x64
     needs: validate-version
     steps:
@@ -78,8 +78,15 @@ jobs:
         uses: ./.github/actions/setup-rust
         with:
           toolchain: 1.88.0  # pin:rust=msrv
+      # The first crate in the publication order depends on no other workspace
+      # crate (scripts/release-crates.py checks the order), so it packages
+      # before any crate of this version is on crates.io.
       - name: Package dependency root without publishing
-        run: cargo package -p sysprims-core --no-verify
+        run: |
+          set -euo pipefail
+          mapfile -t crates < <(python3 -I -B scripts/release-crates.py list)
+          test "${#crates[@]}" -gt 0
+          cargo package -p "${crates[0]}" --no-verify
   # Build Linux targets using cargo-zigbuild for glibc version targeting
   build-linux:
     name: Build Linux
