@@ -383,6 +383,34 @@ function signed(root, directory, version) {
   run(root, "bash", ["scripts/verify-public-keys.sh", directory]);
 }
 
+function sleepMs(ms) {
+  if (ms <= 0) return;
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+export function downloadReleaseWithRetry(root, tag, remoteDir, { maxAttempts = 5, baseDelayMs } = {}) {
+  const parsedEnv = Number.parseInt(process.env.SYSPRIMS_RELEASE_DOWNLOAD_RETRY_MS ?? "", 10);
+  const initialDelay = baseDelayMs ?? (Number.isFinite(parsedEnv) && parsedEnv >= 0 ? parsedEnv : 1000);
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    const result = spawnSync("gh", ["release", "download", tag, "--dir", remoteDir], {
+      cwd: root,
+      encoding: "utf8",
+      env: process.env,
+    });
+    if (result.error) fail(`cannot run gh: ${result.error.message}`);
+    if (result.status === 0) return result.stdout;
+    const detail = `${result.stderr || ""}${result.stdout || ""}`.trim();
+    const isTransientNotFound = /\brelease not found\b/i.test(detail);
+    if (!isTransientNotFound || attempt === maxAttempts) {
+      fail(`gh release download ${tag} --dir ${remoteDir} failed${detail ? `:\n${detail}` : ""}`);
+    }
+    for (const entry of readdirSync(remoteDir)) {
+      rmSync(join(remoteDir, entry), { recursive: true, force: true });
+    }
+    sleepMs(initialDelay * (2 ** (attempt - 1)));
+  }
+}
+
 function uploaded(root, directory, version) {
   const tag = `v${version}`;
   const { base, signed: inventory } = inventoryForTag(root, tag);
@@ -394,7 +422,7 @@ function uploaded(root, directory, version) {
   const temporary = fixtureDir ? null : mkdtempSync(join(tmpdir(), "sysprims-release-remote-"));
   const remoteDir = fixtureDir ?? temporary;
   try {
-    if (!fixtureDir) run(root, "gh", ["release", "download", tag, "--dir", remoteDir]);
+    if (!fixtureDir) downloadReleaseWithRetry(root, tag, remoteDir);
     assertInventory(remoteDir, inventory, "remote uploaded");
     verifyAssetDigests(remoteDir, metadata.assets, inventory);
     verifyTaggedAssets(root, remoteDir, version);

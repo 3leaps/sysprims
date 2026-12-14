@@ -71,6 +71,21 @@ jobs:
         run: scripts/ci-install-decernor.sh
       - name: Synthetic release-tooling controls
         run: make release-tooling-test
+  verify-cargo-package:
+    name: Verify Root Cargo Package
+    runs-on: ubuntu-24.04  # pin:runner=linux-x64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - name: Install Rust MSRV toolchain
+        uses: ./.github/actions/setup-rust
+        with:
+          toolchain: 1.88.0  # pin:rust=msrv
+      - name: Package dependency root without publishing
+        run: |
+          set -euo pipefail
+          mapfile -t crates < <(python3 -I -B scripts/release-crates.py list)
+          test "${#crates[@]}" -gt 0
+          cargo package -p "${crates[0]}" --no-verify
   typescript-api-drift:
     name: TypeScript API Drift
     runs-on: ubuntu-24.04  # pin:runner=linux-x64

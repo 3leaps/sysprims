@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { existsSync as existsSyncLocal } from "node:fs";
 import { tmpdir } from "node:os";
 import { after, test } from "node:test";
-import { ANCHORS, NPM_TARBALL_PACKAGES, PYTHON_WHEEL_TAGS, assertInventory, checkRemote, expectedInventory, nextStepHint, producerOf, inventoryForCommit, provenance, remoteRegistries, remoteRequirements, requiredTags, verifyChecksums, verifyPublishedStage, verifyTaggedAssets } from "./release-integrity.mjs";
+import { ANCHORS, NPM_TARBALL_PACKAGES, PYTHON_WHEEL_TAGS, assertInventory, checkRemote, downloadReleaseWithRetry, expectedInventory, nextStepHint, producerOf, inventoryForCommit, provenance, remoteRegistries, remoteRequirements, requiredTags, verifyChecksums, verifyPublishedStage, verifyTaggedAssets } from "./release-integrity.mjs";
 
 const roots = [];
 after(() => {
@@ -1067,5 +1067,57 @@ test("publish verifies remote draft byte read-back, undrafts, and requires immut
       env: { ...process.env, SYSPRIMS_RELEASE_TAG: `v${f.version}`, SYSPRIMS_RELEASE_METADATA_FILE: join(f.root, "metadata.json"), RELEASE_TAG: undefined },
     });
     assert.equal(remoteRes.status, 0, remoteRes.stderr);
+  }
+});
+
+test("downloadReleaseWithRetry retries transient release-not-found and fails fast on other errors", () => {
+  const work = mkdtempSync(join(tmpdir(), "sysprims-gh-retry-"));
+  roots.push(work);
+  const stubBin = join(work, "bin");
+  const outDir = join(work, "out");
+  const counterFile = join(work, "attempts.txt");
+  mkdirSync(stubBin, { recursive: true });
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(
+    join(stubBin, "gh"),
+    `#!/bin/sh
+set -eu
+n=0
+if [ -f "${counterFile}" ]; then n=$(cat "${counterFile}"); fi
+n=$((n + 1))
+printf '%s' "$n" > "${counterFile}"
+if [ "\${GH_STUB_MODE:-transient}" = "fatal" ]; then
+  echo "HTTP 403: forbidden" >&2
+  exit 1
+fi
+if [ "$n" -lt 3 ]; then
+  echo "release not found" >&2
+  exit 1
+fi
+printf 'ok\\n' > "${outDir}/asset.txt"
+`,
+    { mode: 0o755 },
+  );
+
+  const prevPath = process.env.PATH;
+  const prevMode = process.env.GH_STUB_MODE;
+  try {
+    process.env.PATH = `${stubBin}:${prevPath}`;
+    process.env.GH_STUB_MODE = "transient";
+    downloadReleaseWithRetry(work, "v0.6.1", outDir, { maxAttempts: 4, baseDelayMs: 0 });
+    assert.equal(readFileSync(counterFile, "utf8"), "3");
+    assert.equal(readFileSync(join(outDir, "asset.txt"), "utf8"), "ok\n");
+
+    writeFileSync(counterFile, "0");
+    process.env.GH_STUB_MODE = "fatal";
+    assert.throws(
+      () => downloadReleaseWithRetry(work, "v0.6.1", outDir, { maxAttempts: 4, baseDelayMs: 0 }),
+      /HTTP 403: forbidden/,
+    );
+    assert.equal(readFileSync(counterFile, "utf8"), "1");
+  } finally {
+    process.env.PATH = prevPath;
+    if (prevMode === undefined) delete process.env.GH_STUB_MODE;
+    else process.env.GH_STUB_MODE = prevMode;
   }
 });
