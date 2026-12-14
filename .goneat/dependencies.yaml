@@ -35,6 +35,15 @@ cooling:
   alert_only: false
   grace_period_days: 3
   exceptions:
+    - pattern: "serde"
+      until: "2026-12-16"
+      reason: "Replace yanked 1.0.229 with 1.0.230 (cools 2026-12-15T22:29Z)"
+    - pattern: "serde_core"
+      until: "2026-12-16"
+      reason: "Replace yanked 1.0.229 with 1.0.230 (cools 2026-12-15T22:29Z)"
+    - pattern: "serde_derive"
+      until: "2026-12-16"
+      reason: "Replace yanked 1.0.229 with 1.0.230 (cools 2026-12-15T22:29Z)"
     - pattern: "github.com/3leaps/*"
       reason: "Internal packages"
     - pattern: "canonprims-*"
