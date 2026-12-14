@@ -10,12 +10,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-14
+
 ### Fixed
 
 - The release workflow's package check packages the first crate in the
   crates.io publication order (`sysprims-catalog`) instead of
   `sysprims-core`, which cannot be packaged before `sysprims-catalog` of the
-  same version is on crates.io.
+  same version is on crates.io, and the same check now runs on pull requests.
+- `scripts/release-integrity.mjs` retries `gh release download` in `uploaded()`
+  on transient `"release not found"` responses right after draft creation.
+- `scripts/signal-crosscheck.sh` checks TypeScript `dist-test` freshness and
+  surfaces `node --test` failure output instead of hiding it.
+
+### Security
+
+- Updated `serde`, `serde_core`, and `serde_derive` from yanked `1.0.229` to
+  `1.0.230` in `Cargo.lock` and `bindings/python/Cargo.lock`, and
+  `pin-project-lite` from yanked `0.2.18` to `0.2.19` in `Cargo.lock`.
+- Removed the expired `serde_json` cooling exception from
+  `.goneat/dependencies.yaml`.
 
 ## [0.6.0] - 2026-12-09
 
@@ -1229,7 +1243,8 @@ TypeScript bindings parity release for proc/ports/signals. Node.js developers no
   - Signal tests now use deterministic patterns: reject pid=0, spawn-and-kill for terminate/forceKill
   - Eliminates flakiness from arbitrary PIDs that may exist on CI runners
 
-[Unreleased]: https://github.com/3leaps/sysprims/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/3leaps/sysprims/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/3leaps/sysprims/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/3leaps/sysprims/compare/v0.5.3...v0.6.0
 [0.5.3]: https://github.com/3leaps/sysprims/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/3leaps/sysprims/compare/v0.5.1...v0.5.2
