@@ -30,10 +30,25 @@ if ! cmp -s "${work}/rust.ndjson" "${work}/go.ndjson"; then
 fi
 echo "[ok] signal NDJSON identical between Rust and pure Go ($(wc -l <"${work}/rust.ndjson" | tr -d ' ') lines)"
 
-if [ -f "bindings/typescript/sysprims/dist-test/test/signal.test.js" ] && command -v node >/dev/null 2>&1; then
-	SIGNAL_CONFORMANCE_VECTORS="${ROOT}/testdata/conformance/signal/vectors.json" \
+ts_dir="bindings/typescript/sysprims"
+ts_test="${ts_dir}/dist-test/test/signal.test.js"
+if [ -f "$ts_test" ] && command -v node >/dev/null 2>&1; then
+	stale_ts="$(find "${ts_dir}/src" "${ts_dir}/test" -type f -name '*.ts' -newer "$ts_test" -print -quit 2>/dev/null || true)"
+	if [ -n "$stale_ts" ]; then
+		if [ -d "${ts_dir}/node_modules" ] && command -v npm >/dev/null 2>&1; then
+			(cd "$ts_dir" && npm run --silent build && npm run --silent build:test)
+		else
+			echo "error: TypeScript dist-test is stale relative to ${stale_ts}; rebuild in ${ts_dir} (npm run build && npm run build:test)" >&2
+			exit 1
+		fi
+	fi
+	if ! SIGNAL_CONFORMANCE_VECTORS="${ROOT}/testdata/conformance/signal/vectors.json" \
 		SIGNAL_NDJSON_OUT="${work}/ts.ndjson" \
-		node --test "bindings/typescript/sysprims/dist-test/test/signal.test.js" >/dev/null
+		node --test "$ts_test" >"${work}/ts-node.log" 2>&1; then
+		echo "error: TypeScript signal parity test failed:" >&2
+		cat "${work}/ts-node.log" >&2
+		exit 1
+	fi
 	if ! cmp -s "${work}/rust.ndjson" "${work}/ts.ndjson"; then
 		echo "error: signal NDJSON differs between Rust and TypeScript" >&2
 		diff -u "${work}/rust.ndjson" "${work}/ts.ndjson" | head -n 40 >&2
