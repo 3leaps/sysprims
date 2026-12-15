@@ -53,7 +53,7 @@ create_exception!(_sysprims, RawCatalogError, PyException);
 
 fn map_error_code(err: &SysprimsError) -> i32 {
     match err.error_code() {
-        1..=8 => err.error_code(),
+        1..=9 => err.error_code(),
         _ => 99,
     }
 }
@@ -137,10 +137,14 @@ fn parse_process_options(options_json: &str) -> Result<ProcessOptions, SysprimsE
     }
     let wire: ProcessOptionsWire = serde_json::from_str(options_json)
         .map_err(|err| SysprimsError::invalid_argument(format!("invalid options JSON: {err}")))?;
-    Ok(ProcessOptions {
-        include_env: wire.include_env,
-        include_threads: wire.include_threads,
-    })
+    let mut options = ProcessOptions::default();
+    if wire.include_env {
+        options = options.with_env();
+    }
+    if wire.include_threads {
+        options = options.with_threads();
+    }
+    Ok(options)
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize)]

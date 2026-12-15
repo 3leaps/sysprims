@@ -44,6 +44,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::net::IpAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use sysprims_core::schema::{
@@ -260,22 +261,85 @@ pub struct FdSnapshot {
     pub warnings: Vec<String>,
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+/// Controlling terminal attachment state for a process.
+///
+/// Display names alone are not stable cross-namespace join keys; callers
+/// joining across namespaces should pair `(device, raw_dev)` with process
+/// namespace identity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum ControllingTty {
+    /// Process is positively observed to be attached to a controlling terminal.
+    ///
+    /// `device` is the normalized short device name (e.g., `"ttys014"`,
+    /// `"pts/3"`, `"tty1"`) when resolvable, or `None` if the device number
+    /// could not be mapped to a name. `raw_dev` is the underlying OS device
+    /// number so an unresolvable name still reads as attached and distinct
+    /// device pairs never silently collapse.
+    Attached {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        device: Option<String>,
+        raw_dev: u64,
+    },
+    /// Process is positively observed to have no controlling terminal.
+    Detached,
+    /// Controlling terminal cannot be observed on this platform or is unavailable.
+    Unsupported,
+}
+
+/// Host memory pressure level reported by the OS kernel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum HostMemoryPressureLevel {
+    /// Normal memory pressure.
+    Normal,
+    /// Warning / elevated memory pressure.
+    Warn,
+    /// Critical memory pressure.
+    Critical,
+}
+
 /// Options controlling optional process detail collection.
 ///
-/// These options are additive and opt-in. Existing APIs default to both values
-/// disabled to avoid extra syscall/parse overhead.
+/// Existing APIs default to all flags `false` to preserve backwards
+/// compatibility with both `Default::default()` and older JSON readers.
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
 pub struct ProcessOptions {
     /// Include environment variables in `ProcessInfo.env`.
     ///
     /// Platform notes:
     /// - Linux/macOS: best-effort for visible processes.
-    /// - Windows: currently unsupported in v0.1.14 (`env` remains `None`).
+    /// - Windows: currently unsupported (`env` remains `None`).
     pub include_env: bool,
 
     /// Include thread count in `ProcessInfo.thread_count`.
     pub include_threads: bool,
+
+    /// Omit command-line arguments and skip argv kernel reads
+    /// (`KERN_PROCARGS2` on macOS, `/proc/[pid]/cmdline` on Linux).
+    ///
+    /// When enabled, `ProcessInfo.cmdline` is empty and `ProcessInfo.name`
+    /// falls back to the kernel short name (`comm`, ~15–16 chars) or
+    /// executable basename, which may differ from default mode.
+    ///
+    /// Cannot be combined with `include_env: true`.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub omit_cmdline: bool,
+
+    /// Include controlling terminal state in `ProcessInfo.controlling_tty`.
+    ///
+    /// Defaults to `false` so default JSON snapshots remain strictly compatible
+    /// with `process-info.schema.json` consumers.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub include_controlling_tty: bool,
 }
 
 impl ProcessOptions {
@@ -288,6 +352,20 @@ impl ProcessOptions {
     /// Enable thread count collection.
     pub fn with_threads(mut self) -> Self {
         self.include_threads = true;
+        self
+    }
+
+    /// Omit command-line arguments and skip argv kernel reads.
+    ///
+    /// Cannot be combined with [`Self::with_env`].
+    pub fn without_cmdline(mut self) -> Self {
+        self.omit_cmdline = true;
+        self
+    }
+
+    /// Enable controlling terminal collection on `ProcessInfo.controlling_tty`.
+    pub fn with_controlling_tty(mut self) -> Self {
+        self.include_controlling_tty = true;
         self
     }
 }
@@ -307,6 +385,7 @@ pub(crate) const MAX_ENV_TOTAL_BYTES: usize = 1_048_576;
 /// All fields are populated on a best-effort basis. Fields that cannot be read
 /// (e.g., due to permissions) are set to default values or `None`.
 #[derive(Debug, Clone, Serialize)]
+#[non_exhaustive]
 pub struct ProcessInfo {
     /// Process ID.
     pub pid: u32,
@@ -360,6 +439,34 @@ pub struct ProcessInfo {
     /// Thread count (best-effort, opt-in via `ProcessOptions`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thread_count: Option<u32>,
+
+    /// Controlling terminal attachment state (best-effort).
+    ///
+    /// `None` means absent in older serialized data or unrequested; live
+    /// snapshots populate `Some(ControllingTty::...)` on all platforms.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub controlling_tty: Option<ControllingTty>,
+}
+
+impl Default for ProcessInfo {
+    fn default() -> Self {
+        Self {
+            pid: 0,
+            ppid: 0,
+            name: String::new(),
+            user: None,
+            cpu_percent: 0.0,
+            memory_kb: 0,
+            elapsed_seconds: 0,
+            start_time_unix_ms: None,
+            exe_path: None,
+            state: ProcessState::Unknown,
+            cmdline: Vec::new(),
+            env: None,
+            thread_count: None,
+            controlling_tty: None,
+        }
+    }
 }
 
 /// Process state.
@@ -454,9 +561,10 @@ impl ProcessFilter {
 }
 
 fn validate_process_options(options: &ProcessOptions) -> SysprimsResult<()> {
-    #[cfg(feature = "proc_ext")]
-    {
-        let _ = options;
+    if options.include_env && options.omit_cmdline {
+        return Err(SysprimsError::invalid_argument(
+            "include_env cannot be combined with omit_cmdline",
+        ));
     }
 
     #[cfg(not(feature = "proc_ext"))]
@@ -690,6 +798,11 @@ pub fn cpu_total_time_ns(pid: u32) -> SysprimsResult<u64> {
 /// println!("memory footprint: {} bytes", bytes);
 /// ```
 pub fn memory_footprint_bytes(pid: u32) -> SysprimsResult<u64> {
+    validate_safe_pid(pid)?;
+    platform::memory_footprint_bytes_impl(pid)
+}
+
+fn validate_safe_pid(pid: u32) -> SysprimsResult<()> {
     const MAX_SAFE_PID: u32 = i32::MAX as u32;
 
     if pid == 0 {
@@ -701,7 +814,68 @@ pub fn memory_footprint_bytes(pid: u32) -> SysprimsResult<u64> {
             pid, MAX_SAFE_PID
         )));
     }
-    platform::memory_footprint_bytes_impl(pid)
+    Ok(())
+}
+
+/// Get the controlling terminal state for a single process by PID.
+///
+/// Returns `Err(SysprimsError::NotFound)` if the process does not exist, and
+/// `Err(SysprimsError::PermissionDenied)` if access is denied (permission
+/// denied is never mapped to a [`ControllingTty`] state).
+pub fn controlling_tty(pid: u32) -> SysprimsResult<ControllingTty> {
+    validate_safe_pid(pid)?;
+    platform::controlling_tty_impl(pid)
+}
+
+/// Get the current working directory of a process by PID.
+///
+/// Best-effort point-in-time observation: concurrent `chdir` or directory
+/// unlinking in the target process may race this query.
+///
+/// # Platform Notes
+///
+/// - **macOS:** Uses `proc_pidinfo(PROC_PIDVNODEPATHINFO)`.
+/// - **Linux:** Inspects `/proc/<pid>/cwd` and checks target inode link count
+///   (`st_nlink == 0`) to detect unlinked working directories without relying
+///   on `" (deleted)"` suffix parsing.
+/// - **Windows:** Supported for the current process (`pid == std::process::id()`);
+///   not implemented for other processes in this version (returns `NotSupported`).
+///
+/// # Errors
+///
+/// - [`SysprimsError::InvalidArgument`] for PID `0` or `> i32::MAX`.
+/// - [`SysprimsError::NotFound`] if the process does not exist.
+/// - [`SysprimsError::PermissionDenied`] if access to the process is denied.
+/// - [`SysprimsError::ResourceUnavailable`] if the process is live but its
+///   working directory has been unlinked.
+/// - [`SysprimsError::NotSupported`] for external PIDs on Windows.
+pub fn process_cwd(pid: u32) -> SysprimsResult<PathBuf> {
+    validate_safe_pid(pid)?;
+    platform::process_cwd_impl(pid)
+}
+
+/// Get the current host memory pressure level reported by the OS kernel.
+///
+/// # Platform Notes
+///
+/// - **macOS:** Reads `sysctlbyname("kern.memorystatus_vm_pressure_level")`.
+/// - **Linux / Windows:** Returns [`SysprimsError::NotSupported`] in `v0.7.0`.
+pub fn host_memory_pressure() -> SysprimsResult<HostMemoryPressureLevel> {
+    platform::host_memory_pressure_impl()
+}
+
+/// List direct child PIDs of a parent process (`ppid`).
+///
+/// Returns direct children only (no grandchildren), sorted and deduplicated,
+/// best-effort under process churn. Distinguishes a missing/inaccessible parent
+/// (`NotFound` / `PermissionDenied`) from a live parent with zero children
+/// (`Ok(vec![])`).
+pub fn child_pids(ppid: u32) -> SysprimsResult<Vec<u32>> {
+    validate_safe_pid(ppid)?;
+    let mut children = platform::child_pids_impl(ppid)?;
+    children.sort_unstable();
+    children.dedup();
+    Ok(children)
 }
 
 /// Get a snapshot of listening ports.
@@ -2682,6 +2856,7 @@ mod tests {
             cmdline: vec![],
             env: None,
             thread_count: None,
+            controlling_tty: None,
         }
     }
 
@@ -3025,5 +3200,394 @@ mod tests {
         // max_depth=0 means just the starting PID
         assert_eq!(result.chain.len(), 1);
         assert_eq!(result.chain[0].pid, pid);
+    }
+
+    #[test]
+    fn test_proc_query_helpers_reject_unsafe_pids() {
+        let unsafe_pids = [0u32, (i32::MAX as u32) + 1, u32::MAX];
+        for pid in unsafe_pids {
+            assert!(
+                matches!(
+                    controlling_tty(pid),
+                    Err(SysprimsError::InvalidArgument { .. })
+                ),
+                "controlling_tty must reject unsafe PID {pid}"
+            );
+            assert!(
+                matches!(process_cwd(pid), Err(SysprimsError::InvalidArgument { .. })),
+                "process_cwd must reject unsafe PID {pid}"
+            );
+            assert!(
+                matches!(child_pids(pid), Err(SysprimsError::InvalidArgument { .. })),
+                "child_pids must reject unsafe PID {pid}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_process_options_omit_cmdline_wire_compat_and_validation() {
+        // Default serializes without omit_cmdline or include_controlling_tty so old
+        // deny_unknown_fields readers and v1.1.0 schema validators accept it.
+        let default_json = serde_json::to_string(&ProcessOptions::default()).unwrap();
+        assert!(
+            !default_json.contains("omit_cmdline"),
+            "default ProcessOptions must omit omit_cmdline on wire: {default_json}"
+        );
+        assert!(
+            !default_json.contains("include_controlling_tty"),
+            "default ProcessOptions must omit include_controlling_tty on wire: {default_json}"
+        );
+
+        // Default snapshot must not emit controlling_tty (preserves additionalProperties: false).
+        let self_default = get_process(std::process::id()).unwrap();
+        assert!(self_default.controlling_tty.is_none());
+        let self_default_val = serde_json::to_value(&self_default).unwrap();
+        assert!(
+            self_default_val.get("controlling_tty").is_none(),
+            "default ProcessInfo JSON must omit controlling_tty: {self_default_val}"
+        );
+
+        // Opt-in with_controlling_tty() populates controlling_tty without reading argv.
+        let self_tty = get_process_with_options(
+            std::process::id(),
+            ProcessOptions::default()
+                .without_cmdline()
+                .with_controlling_tty(),
+        )
+        .unwrap();
+        assert!(self_tty.controlling_tty.is_some());
+        assert!(self_tty.cmdline.is_empty());
+
+        // Old wire payload without omit_cmdline deserializes cleanly to omit_cmdline == false.
+        let parsed: ProcessOptions =
+            serde_json::from_str(r#"{"include_env":false,"include_threads":true}"#).unwrap();
+        assert!(!parsed.omit_cmdline);
+        assert!(parsed.include_threads);
+
+        // New wire payload with omit_cmdline: true deserializes cleanly.
+        let parsed_omit: ProcessOptions = serde_json::from_str(r#"{"omit_cmdline":true}"#).unwrap();
+        assert!(parsed_omit.omit_cmdline);
+
+        // Reject include_env + omit_cmdline in either builder order and from JSON before any read.
+        let both_a = ProcessOptions::default().with_env().without_cmdline();
+        let both_b = ProcessOptions::default().without_cmdline().with_env();
+        let both_json: ProcessOptions =
+            serde_json::from_str(r#"{"include_env":true,"omit_cmdline":true}"#).unwrap();
+
+        for opts in [both_a, both_b, both_json] {
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            platform::reset_argv_read_count();
+
+            assert!(matches!(
+                snapshot_with_options(opts),
+                Err(SysprimsError::InvalidArgument { .. })
+            ));
+            assert!(matches!(
+                get_process_with_options(std::process::id(), opts),
+                Err(SysprimsError::InvalidArgument { .. })
+            ));
+
+            #[cfg(any(target_os = "macos", target_os = "linux"))]
+            assert_eq!(
+                platform::argv_read_count(),
+                0,
+                "rejected options must never invoke argv reader"
+            );
+        }
+    }
+
+    #[test]
+    fn test_without_cmdline_performs_zero_argv_reads() {
+        let opts = ProcessOptions::default().without_cmdline();
+
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        platform::reset_argv_read_count();
+
+        let self_info = get_process_with_options(std::process::id(), opts).unwrap();
+        assert!(self_info.cmdline.is_empty());
+        assert!(self_info.env.is_none());
+        assert!(!self_info.name.is_empty());
+
+        let snap = snapshot_with_options(opts).unwrap();
+        assert!(!snap.processes.is_empty());
+        assert!(snap.processes.iter().all(|p| p.cmdline.is_empty()));
+
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        assert_eq!(
+            platform::argv_read_count(),
+            0,
+            "without_cmdline must perform zero argv reads across get_process and snapshot"
+        );
+    }
+
+    #[test]
+    fn test_controlling_tty_serde_and_distinct_raw_dev() {
+        let a = ControllingTty::Attached {
+            device: Some("ttys014".to_string()),
+            raw_dev: 0x1000_000e,
+        };
+        let b = ControllingTty::Attached {
+            device: None,
+            raw_dev: 0x1000_000f,
+        };
+        assert_ne!(a, b);
+        let json_a = serde_json::to_string(&a).unwrap();
+        assert!(json_a.contains(r#""status":"attached""#));
+        assert!(json_a.contains(r#""device":"ttys014""#));
+        let json_b = serde_json::to_string(&b).unwrap();
+        assert!(!json_b.contains("device"));
+        assert!(json_b.contains("raw_dev"));
+
+        let roundtrip: ControllingTty = serde_json::from_str(&json_a).unwrap();
+        assert_eq!(roundtrip, a);
+    }
+
+    #[test]
+    fn test_process_cwd_self_and_nonexistent() {
+        let pid = std::process::id();
+        let actual = process_cwd(pid).unwrap();
+        let expected = std::env::current_dir().unwrap();
+        let actual_canon = std::fs::canonicalize(&actual).unwrap_or(actual);
+        let expected_canon = std::fs::canonicalize(&expected).unwrap_or(expected);
+        assert_eq!(actual_canon, expected_canon);
+
+        #[cfg(unix)]
+        assert!(matches!(
+            process_cwd(99_999_999),
+            Err(SysprimsError::NotFound { .. })
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_process_cwd_child_literal_deleted_and_unlinked() {
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+
+        let base = std::env::temp_dir().join(format!(
+            "sysprims-cwd-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let literal_deleted = base.join("foo (deleted)");
+        let will_unlink = base.join("ephemeral");
+        std::fs::create_dir_all(&literal_deleted).unwrap();
+        std::fs::create_dir_all(&will_unlink).unwrap();
+
+        // 1) A live directory literally named "foo (deleted)" must return Ok(PathBuf).
+        let mut child_lit = Command::new("sleep")
+            .arg("30")
+            .current_dir(&literal_deleted)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let lit_cwd = process_cwd(child_lit.id()).unwrap();
+        assert_eq!(
+            std::fs::canonicalize(&lit_cwd).unwrap(),
+            std::fs::canonicalize(&literal_deleted).unwrap()
+        );
+        let _ = child_lit.kill();
+        let _ = child_lit.wait();
+
+        // 2) An unlinked working directory must return Err(ResourceUnavailable), NOT NotFound.
+        let mut child_unlinked = Command::new("sleep")
+            .arg("30")
+            .current_dir(&will_unlink)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        // Verify cwd is observed before unlink.
+        assert!(process_cwd(child_unlinked.id()).is_ok());
+        std::fs::remove_dir(&will_unlink).unwrap();
+
+        let err = process_cwd(child_unlinked.id()).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                SysprimsError::ResourceUnavailable { pid, ref resource, .. }
+                    if pid == child_unlinked.id() && resource == "cwd"
+            ),
+            "expected ResourceUnavailable for unlinked cwd, got {err:?}"
+        );
+        let _ = child_unlinked.kill();
+        let _ = child_unlinked.wait();
+
+        // 3) Detached session child must report ControllingTty::Detached.
+        let mut detached = unsafe {
+            let mut cmd = Command::new("sleep");
+            cmd.arg("30")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .pre_exec(|| {
+                    if libc::setsid() == -1 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    Ok(())
+                });
+            cmd.spawn().unwrap()
+        };
+        assert_eq!(
+            controlling_tty(detached.id()).unwrap(),
+            ControllingTty::Detached
+        );
+        let _ = detached.kill();
+        let _ = detached.wait();
+
+        // 4) Nonexistent PID on controlling_tty returns NotFound.
+        assert!(matches!(
+            controlling_tty(99_999_999),
+            Err(SysprimsError::NotFound { .. })
+        ));
+
+        // 5) Real PTY child must report ControllingTty::Attached with a non-empty device name.
+        let mut master_fd: libc::c_int = -1;
+        let mut slave_fd: libc::c_int = -1;
+        let opened = unsafe {
+            libc::openpty(
+                &mut master_fd,
+                &mut slave_fd,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(opened, 0, "openpty failed");
+        let mut pty_child = unsafe {
+            let mut cmd = Command::new("sleep");
+            cmd.arg("30")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .pre_exec(move || {
+                    if libc::setsid() == -1 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    #[allow(clippy::useless_conversion)]
+                    if libc::ioctl(slave_fd, libc::TIOCSCTTY.into(), 0) == -1 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    if libc::dup2(slave_fd, 0) == -1 {
+                        return Err(std::io::Error::last_os_error());
+                    }
+                    libc::close(master_fd);
+                    if slave_fd > 0 {
+                        libc::close(slave_fd);
+                    }
+                    Ok(())
+                });
+            cmd.spawn().unwrap()
+        };
+        unsafe {
+            libc::close(slave_fd);
+        }
+        // Poll briefly for child pre_exec/exec to settle its controlling terminal.
+        let mut observed = ControllingTty::Detached;
+        for _ in 0..50 {
+            if let Ok(tty) = controlling_tty(pty_child.id()) {
+                observed = tty;
+                if matches!(observed, ControllingTty::Attached { .. }) {
+                    break;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        match observed {
+            ControllingTty::Attached { device, raw_dev } => {
+                assert!(raw_dev != 0, "attached PTY must report non-zero raw_dev");
+                assert!(
+                    device.as_deref().is_some_and(|d| !d.is_empty()),
+                    "attached PTY should resolve a short device name, got {device:?}"
+                );
+            }
+            other => panic!("expected ControllingTty::Attached for PTY child, got {other:?}"),
+        }
+        let _ = pty_child.kill();
+        let _ = pty_child.wait();
+        unsafe {
+            libc::close(master_fd);
+        }
+
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_host_memory_pressure_platform_contract() {
+        let result = host_memory_pressure();
+        #[cfg(target_os = "macos")]
+        {
+            let level = result.expect("host_memory_pressure must succeed on macOS");
+            assert!(matches!(
+                level,
+                HostMemoryPressureLevel::Normal
+                    | HostMemoryPressureLevel::Warn
+                    | HostMemoryPressureLevel::Critical
+            ));
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            assert!(matches!(result, Err(SysprimsError::NotSupported { .. })));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn test_child_pids_direct_sorted_and_missing_parent() {
+        use std::io::{BufRead, BufReader};
+        use std::process::{Command, Stdio};
+
+        let mut c1 = Command::new("sleep")
+            .arg("30")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        // Spawn a child shell that spawns a grandchild sleep and prints the grandchild PID.
+        let mut c2 = Command::new("sh")
+            .args(["-c", "sleep 30 & echo $!; wait"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(c2.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        let grandchild_pid: u32 = line.trim().parse().expect("grandchild pid");
+
+        let children = child_pids(std::process::id()).unwrap();
+        assert!(children.contains(&c1.id()));
+        assert!(children.contains(&c2.id()));
+        assert!(
+            !children.contains(&grandchild_pid),
+            "child_pids(self) must exclude grandchildren"
+        );
+        assert!(children.windows(2).all(|w| w[0] < w[1]));
+
+        // Direct child c2 sees its own child (grandchild_pid); leaf child c1 has no children.
+        let c2_children = child_pids(c2.id()).unwrap();
+        assert!(c2_children.contains(&grandchild_pid));
+        let leaf = child_pids(c1.id()).unwrap();
+        assert!(leaf.is_empty());
+
+        let _ = sysprims_signal::kill(grandchild_pid, sysprims_signal::SIGKILL);
+        let _ = c1.kill();
+        let _ = c2.kill();
+        let _ = c1.wait();
+        let _ = c2.wait();
+
+        assert!(matches!(
+            child_pids(99_999_999),
+            Err(SysprimsError::NotFound { .. })
+        ));
     }
 }

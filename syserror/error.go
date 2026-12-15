@@ -35,6 +35,8 @@ const (
 	ErrGroupCreationFailed ErrorCode = 7
 	// ErrSystem indicates a system-level error (errno or Win32 error code).
 	ErrSystem ErrorCode = 8
+	// ErrResourceUnavailable indicates a live process's requested resource is unavailable (e.g. unlinked cwd).
+	ErrResourceUnavailable ErrorCode = 9
 	// ErrInternal indicates an internal error in sysprims.
 	ErrInternal ErrorCode = 99
 )
@@ -60,6 +62,8 @@ func (c ErrorCode) String() string {
 		return "GroupCreationFailed"
 	case ErrSystem:
 		return "System"
+	case ErrResourceUnavailable:
+		return "ResourceUnavailable"
 	case ErrInternal:
 		return "Internal"
 	default:
@@ -89,6 +93,8 @@ func (c ErrorCode) Category() string {
 		return "group_creation_failed"
 	case ErrSystem:
 		return "system"
+	case ErrResourceUnavailable:
+		return "resource_unavailable"
 	case ErrInternal:
 		return "internal"
 	default:

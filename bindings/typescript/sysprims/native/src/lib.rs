@@ -34,6 +34,7 @@ pub enum SysprimsErrorCode {
     NotSupported = 6,
     GroupCreationFailed = 7,
     System = 8,
+    ResourceUnavailable = 9,
     Internal = 99,
 }
 
@@ -48,6 +49,7 @@ impl From<&SysprimsError> for SysprimsErrorCode {
             6 => SysprimsErrorCode::NotSupported,
             7 => SysprimsErrorCode::GroupCreationFailed,
             8 => SysprimsErrorCode::System,
+            9 => SysprimsErrorCode::ResourceUnavailable,
             _ => SysprimsErrorCode::Internal,
         }
     }
@@ -170,10 +172,14 @@ fn parse_process_options(options_json: &str) -> Result<ProcessOptions, SysprimsE
     let wire: ProcessOptionsWire = serde_json::from_str(options_json)
         .map_err(|e| SysprimsError::invalid_argument(format!("invalid options JSON: {}", e)))?;
 
-    Ok(ProcessOptions {
-        include_env: wire.include_env,
-        include_threads: wire.include_threads,
-    })
+    let mut options = ProcessOptions::default();
+    if wire.include_env {
+        options = options.with_env();
+    }
+    if wire.include_threads {
+        options = options.with_threads();
+    }
+    Ok(options)
 }
 
 #[derive(Debug, Clone, Copy, Default, serde::Deserialize)]

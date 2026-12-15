@@ -8,11 +8,13 @@
 
 use crate::{
     aggregate_error_warning, aggregate_permission_warning, make_port_snapshot, make_snapshot,
-    FdInfo, FdKind, PortBinding, PortBindingsSnapshot, ProcessInfo, ProcessOptions,
-    ProcessSnapshot, ProcessState, Protocol,
+    ControllingTty, FdInfo, FdKind, HostMemoryPressureLevel, PortBinding, PortBindingsSnapshot,
+    ProcessInfo, ProcessOptions, ProcessSnapshot, ProcessState, Protocol,
 };
 #[cfg(feature = "proc_ext")]
 use crate::{MAX_ENV_ENTRIES, MAX_ENV_KEY_BYTES, MAX_ENV_TOTAL_BYTES, MAX_ENV_VALUE_BYTES};
+#[cfg(test)]
+use std::cell::Cell;
 #[cfg(feature = "proc_ext")]
 use std::collections::BTreeMap;
 use std::collections::HashMap;
@@ -20,7 +22,8 @@ use std::ffi::CStr;
 use std::fs;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use std::path::Path;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -273,14 +276,15 @@ fn read_process_info(pid: u32, options: &ProcessOptions) -> SysprimsResult<Proce
     let statm_content = read_file(&proc_path.join("statm")).unwrap_or_default();
     let memory_kb = parse_memory(&statm_content);
 
-    // Read /proc/[pid]/cmdline (handles non-UTF-8 gracefully)
-    let cmdline = read_cmdline(&proc_path.join("cmdline"));
-
-    #[cfg(not(feature = "proc_ext"))]
-    let _ = options;
+    // Read /proc/[pid]/cmdline (skipped when omit_cmdline is enabled)
+    let cmdline = if options.omit_cmdline {
+        Vec::new()
+    } else {
+        read_cmdline(&proc_path.join("cmdline"))
+    };
 
     #[cfg(feature = "proc_ext")]
-    let env = if options.include_env {
+    let env = if options.include_env && !options.omit_cmdline {
         read_env(&proc_path.join("environ"))
     } else {
         None
@@ -331,15 +335,31 @@ fn read_process_info(pid: u32, options: &ProcessOptions) -> SysprimsResult<Proce
         _ => ProcessState::Unknown,
     };
 
-    // Use command name from cmdline if available, otherwise use comm
-    let name = if cmdline.is_empty() || cmdline[0].is_empty() {
-        stat.comm.clone()
+    // Use command name from cmdline if available, otherwise use comm (or exe_path basename when omit_cmdline)
+    let name = if options.omit_cmdline {
+        if !stat.comm.is_empty() {
+            stat.comm.clone()
+        } else if let Some(ref exe) = exe_path {
+            exe.rsplit('/').next().unwrap_or(exe).to_string()
+        } else {
+            stat.comm.clone()
+        }
     } else {
-        // Extract just the executable name from path
-        let cmd = &cmdline[0];
-        cmd.rsplit('/').next().unwrap_or(cmd).to_string()
+        let base_name = if cmdline.is_empty() || cmdline[0].is_empty() {
+            stat.comm.clone()
+        } else {
+            // Extract just the executable name from path
+            let cmd = &cmdline[0];
+            cmd.rsplit('/').next().unwrap_or(cmd).to_string()
+        };
+        crate::guard_discovery_name(&cmdline, &base_name).unwrap_or(base_name)
     };
-    let name = crate::guard_discovery_name(&cmdline, &name).unwrap_or(name);
+
+    let controlling_tty = if options.include_controlling_tty {
+        Some(controlling_tty_from_tty_nr(stat.tty_nr))
+    } else {
+        None
+    };
 
     Ok(ProcessInfo {
         pid,
@@ -355,6 +375,7 @@ fn read_process_info(pid: u32, options: &ProcessOptions) -> SysprimsResult<Proce
         cmdline,
         env,
         thread_count,
+        controlling_tty,
     })
 }
 
@@ -423,6 +444,209 @@ pub(crate) fn memory_footprint_bytes_impl(pid: u32) -> SysprimsResult<u64> {
     let status_bytes = fs::read(proc_path.join("status")).map_err(|e| map_io_error(e, pid))?;
     parse_proc_status_footprint_bytes(&status_bytes)
         .ok_or_else(|| SysprimsError::not_supported("memory_footprint_bytes", "linux"))
+}
+
+#[cfg(test)]
+thread_local! {
+    static CMDLINE_READ_COUNT: Cell<usize> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn reset_argv_read_count() {
+    CMDLINE_READ_COUNT.with(|c| c.set(0));
+}
+
+#[cfg(test)]
+pub(crate) fn argv_read_count() -> usize {
+    CMDLINE_READ_COUNT.with(Cell::get)
+}
+
+fn controlling_tty_from_tty_nr(tty_nr: i32) -> ControllingTty {
+    if tty_nr == 0 {
+        return ControllingTty::Detached;
+    }
+
+    let raw = tty_nr as u32;
+    let raw_dev = raw as u64;
+    let major = (raw >> 8) & 0xfff;
+    let minor = (raw & 0xff) | ((raw >> 12) & 0xfff00);
+
+    let device = match major {
+        // UNIX98 PTY slaves (/dev/pts/N)
+        136..=143 => Some(format!("pts/{minor}")),
+        // Virtual consoles & serial consoles
+        4 if minor < 64 => Some(format!("tty{minor}")),
+        4 if minor < 256 => Some(format!("ttyS{}", minor - 64)),
+        _ => fs::read_link(format!("/dev/char/{major}:{minor}"))
+            .ok()
+            .and_then(|target| {
+                let s = target.to_string_lossy();
+                let trimmed = s.trim_start_matches("../").trim_start_matches("/dev/");
+                if trimmed.is_empty() {
+                    None
+                } else {
+                    Some(trimmed.to_string())
+                }
+            }),
+    };
+
+    ControllingTty::Attached { device, raw_dev }
+}
+
+pub(crate) fn controlling_tty_impl(pid: u32) -> SysprimsResult<ControllingTty> {
+    let proc_path = Path::new("/proc").join(pid.to_string());
+    if !proc_path.exists() {
+        return Err(SysprimsError::not_found(pid));
+    }
+    let stat_content = read_file(&proc_path.join("stat")).map_err(|e| map_io_error(e, pid))?;
+    let stat = parse_stat(&stat_content)?;
+    Ok(controlling_tty_from_tty_nr(stat.tty_nr))
+}
+
+pub(crate) fn process_cwd_impl(pid: u32) -> SysprimsResult<PathBuf> {
+    let proc_path = Path::new("/proc").join(pid.to_string());
+    if !proc_path.exists() {
+        return Err(SysprimsError::not_found(pid));
+    }
+
+    let cwd_link = proc_path.join("cwd");
+    // Stat the procfs magic symlink target inode directly so we never infer
+    // unlinked status from a naive " (deleted)" path suffix or a different directory.
+    match fs::metadata(&cwd_link) {
+        Ok(meta) => {
+            if meta.nlink() == 0 {
+                return Err(SysprimsError::resource_unavailable(
+                    pid,
+                    "cwd",
+                    "working directory unlinked",
+                ));
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            return Err(SysprimsError::permission_denied(pid, "process_cwd"));
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            if !proc_path.exists() {
+                return Err(SysprimsError::not_found(pid));
+            }
+            return Err(SysprimsError::resource_unavailable(
+                pid,
+                "cwd",
+                "working directory unlinked",
+            ));
+        }
+        Err(e) => return Err(map_io_error(e, pid)),
+    }
+
+    fs::read_link(&cwd_link).map_err(|e| match e.kind() {
+        io::ErrorKind::PermissionDenied => SysprimsError::permission_denied(pid, "process_cwd"),
+        io::ErrorKind::NotFound => {
+            if !proc_path.exists() {
+                SysprimsError::not_found(pid)
+            } else {
+                SysprimsError::resource_unavailable(pid, "cwd", "working directory unlinked")
+            }
+        }
+        _ => map_io_error(e, pid),
+    })
+}
+
+pub(crate) fn host_memory_pressure_impl() -> SysprimsResult<HostMemoryPressureLevel> {
+    Err(SysprimsError::not_supported(
+        "host_memory_pressure",
+        "linux",
+    ))
+}
+
+pub(crate) fn child_pids_impl(ppid: u32) -> SysprimsResult<Vec<u32>> {
+    child_pids_from_proc_root(Path::new("/proc"), ppid)
+}
+
+fn child_pids_from_proc_root(proc_root: &Path, ppid: u32) -> SysprimsResult<Vec<u32>> {
+    let proc_path = proc_root.join(ppid.to_string());
+    if !proc_path.exists() {
+        return Err(SysprimsError::not_found(ppid));
+    }
+
+    // Verify parent readability upfront so inaccessible parents return
+    // PermissionDenied rather than silently appearing childless.
+    let _ = read_file(&proc_path.join("stat")).map_err(|e| map_io_error(e, ppid))?;
+
+    // Fast path: /proc/<ppid>/task/*/children (requires CONFIG_PROC_CHILDREN).
+    let task_dir = proc_path.join("task");
+    let mut task_permission_denied = false;
+    match fs::read_dir(&task_dir) {
+        Ok(entries) => {
+            let mut children = Vec::new();
+            let mut saw_children_file = false;
+            for entry in entries.flatten() {
+                let children_path = entry.path().join("children");
+                match fs::read_to_string(&children_path) {
+                    Ok(content) => {
+                        saw_children_file = true;
+                        for tok in content.split_whitespace() {
+                            if let Ok(child) = tok.parse::<u32>() {
+                                if child != 0 && child != ppid {
+                                    children.push(child);
+                                }
+                            }
+                        }
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+                        task_permission_denied = true;
+                    }
+                    Err(_) => {}
+                }
+            }
+            if saw_children_file && !task_permission_denied {
+                return Ok(children);
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
+            task_permission_denied = true;
+        }
+        Err(_) => {}
+    }
+
+    // Fallback: scan /proc/[pid]/stat ppid field only (never reads cmdline/environ).
+    let mut children = Vec::new();
+    let entries = fs::read_dir(proc_root).map_err(|e| {
+        if e.kind() == io::ErrorKind::PermissionDenied {
+            SysprimsError::permission_denied(ppid, "child_pids")
+        } else {
+            SysprimsError::internal(format!("Failed to read /proc for child_pids: {e}"))
+        }
+    })?;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        let Ok(pid) = name_str.parse::<u32>() else {
+            continue;
+        };
+        if pid == 0 || pid == ppid {
+            continue;
+        }
+        if let Ok(stat_content) = read_file(&entry.path().join("stat")) {
+            if let Ok(stat) = parse_stat(&stat_content) {
+                if stat.ppid == ppid {
+                    children.push(pid);
+                }
+            }
+        }
+    }
+
+    if children.is_empty() {
+        if task_permission_denied {
+            return Err(SysprimsError::permission_denied(ppid, "child_pids"));
+        }
+        if !proc_path.exists() {
+            return Err(SysprimsError::not_found(ppid));
+        }
+    }
+
+    Ok(children)
 }
 
 fn collect_socket_bindings() -> SysprimsResult<Vec<PortBinding>> {
@@ -638,6 +862,7 @@ struct StatInfo {
     comm: String,
     state: char,
     ppid: u32,
+    tty_nr: i32,
     utime: u64,
     stime: u64,
     starttime: u64,
@@ -671,6 +896,7 @@ fn parse_stat(content: &str) -> SysprimsResult<StatInfo> {
 
     let state = fields[0].chars().next().unwrap_or('?');
     let ppid: u32 = fields[1].parse().unwrap_or(0);
+    let tty_nr: i32 = fields[4].parse().unwrap_or(0);
     let utime: u64 = fields[11].parse().unwrap_or(0);
     let stime: u64 = fields[12].parse().unwrap_or(0);
     let starttime: u64 = fields[19].parse().unwrap_or(0);
@@ -679,6 +905,7 @@ fn parse_stat(content: &str) -> SysprimsResult<StatInfo> {
         comm,
         state,
         ppid,
+        tty_nr,
         utime,
         stime,
         starttime,
@@ -771,6 +998,8 @@ fn parse_memory(content: &str) -> u64 {
 /// Arguments are separated by null bytes. Uses lossy UTF-8 conversion
 /// to handle non-UTF-8 command line arguments gracefully.
 fn read_cmdline(path: &Path) -> Vec<String> {
+    #[cfg(test)]
+    CMDLINE_READ_COUNT.with(|c| c.set(c.get() + 1));
     let bytes = match fs::read(path) {
         Ok(b) => b,
         Err(_) => return Vec::new(),
@@ -983,5 +1212,86 @@ mod tests {
 
         let trailing_swap_token = b"Name:\tworker\nRssAnon:\t2048 kB\nVmSwap:\t512 kB garbage\n";
         assert_eq!(parse_proc_status_footprint_bytes(trailing_swap_token), None);
+    }
+
+    #[test]
+    fn test_controlling_tty_from_tty_nr() {
+        assert_eq!(controlling_tty_from_tty_nr(0), ControllingTty::Detached);
+
+        // UNIX98 PTY slave: major 136, minor 3 -> (136 << 8) | 3 = 34819
+        let pts3 = (136i32 << 8) | 3;
+        assert_eq!(
+            controlling_tty_from_tty_nr(pts3),
+            ControllingTty::Attached {
+                device: Some("pts/3".to_string()),
+                raw_dev: pts3 as u32 as u64,
+            }
+        );
+
+        // Virtual console: major 4, minor 1 -> (4 << 8) | 1 = 1025
+        let tty1 = (4i32 << 8) | 1;
+        assert_eq!(
+            controlling_tty_from_tty_nr(tty1),
+            ControllingTty::Attached {
+                device: Some("tty1".to_string()),
+                raw_dev: tty1 as u32 as u64,
+            }
+        );
+
+        // Serial console: major 4, minor 64 -> (4 << 8) | 64 = 1088
+        let ttys0 = (4i32 << 8) | 64;
+        assert_eq!(
+            controlling_tty_from_tty_nr(ttys0),
+            ControllingTty::Attached {
+                device: Some("ttyS0".to_string()),
+                raw_dev: ttys0 as u32 as u64,
+            }
+        );
+    }
+
+    #[test]
+    fn test_child_pids_from_proc_root_permission_denied_and_missing() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let base = std::env::temp_dir().join(format!(
+            "sysprims-fake-proc-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let parent_dir = base.join("100");
+        let task_dir = parent_dir.join("task").join("100");
+        fs::create_dir_all(&task_dir).unwrap();
+        let stat_path = parent_dir.join("stat");
+        fs::write(
+            &stat_path,
+            "100 (parent) S 1 100 100 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 100 0 0\n",
+        )
+        .unwrap();
+        fs::write(task_dir.join("children"), "101 102\n").unwrap();
+
+        let got = child_pids_from_proc_root(&base, 100).unwrap();
+        assert_eq!(got, vec![101, 102]);
+
+        // Missing parent -> NotFound.
+        assert!(matches!(
+            child_pids_from_proc_root(&base, 999),
+            Err(SysprimsError::NotFound { pid: 999 })
+        ));
+
+        // Unreadable parent stat -> PermissionDenied (skipped if running as root).
+        if unsafe { libc::geteuid() } != 0 {
+            fs::set_permissions(&stat_path, fs::Permissions::from_mode(0o000)).unwrap();
+            let err = child_pids_from_proc_root(&base, 100).unwrap_err();
+            fs::set_permissions(&stat_path, fs::Permissions::from_mode(0o644)).unwrap();
+            assert!(
+                matches!(err, SysprimsError::PermissionDenied { pid: 100, .. }),
+                "expected PermissionDenied for unreadable parent stat, got {err:?}"
+            );
+        }
+
+        let _ = fs::remove_dir_all(&base);
     }
 }

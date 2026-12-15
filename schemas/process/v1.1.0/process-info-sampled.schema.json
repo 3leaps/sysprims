@@ -114,6 +114,36 @@
             "null"
           ],
           "minimum": 0
+        },
+        "controlling_tty": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "required": [
+            "status"
+          ],
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "attached",
+                "detached",
+                "unsupported"
+              ]
+            },
+            "device": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "raw_dev": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "additionalProperties": false
         }
       }
     }

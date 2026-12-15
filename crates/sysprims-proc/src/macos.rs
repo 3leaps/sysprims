@@ -10,17 +10,22 @@
 
 use crate::{
     aggregate_error_warning, aggregate_permission_warning, make_port_snapshot, make_snapshot,
-    FdInfo, FdKind, PortBinding, PortBindingsSnapshot, ProcessInfo, ProcessOptions,
-    ProcessSnapshot, ProcessState, Protocol,
+    ControllingTty, FdInfo, FdKind, HostMemoryPressureLevel, PortBinding, PortBindingsSnapshot,
+    ProcessInfo, ProcessOptions, ProcessSnapshot, ProcessState, Protocol,
 };
 #[cfg(feature = "proc_ext")]
 use crate::{MAX_ENV_ENTRIES, MAX_ENV_KEY_BYTES, MAX_ENV_TOTAL_BYTES, MAX_ENV_VALUE_BYTES};
-use libc::{c_int, c_void, pid_t, uid_t};
+use libc::{c_char, c_int, c_void, dev_t, mode_t, pid_t, uid_t};
+#[cfg(test)]
+use std::cell::Cell;
 #[cfg(feature = "proc_ext")]
 use std::collections::BTreeMap;
-use std::ffi::CStr;
+use std::ffi::{CStr, OsStr};
 use std::mem;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
+use std::path::PathBuf;
 use std::sync::OnceLock;
 use std::thread;
 use std::time::Instant;
@@ -33,10 +38,28 @@ use sysprims_core::{SysprimsError, SysprimsResult};
 
 // Constants from <libproc.h>
 const PROC_ALL_PIDS: u32 = 1;
+const PROC_PPID_ONLY: u32 = 6;
 const PROC_PIDTBSDINFO: c_int = 3;
 const PROC_PIDTASKINFO: c_int = 4;
+const PROC_PIDVNODEPATHINFO: c_int = 9;
 const MAXCOMLEN: usize = 16;
 const MAXPATHLEN: usize = 1024;
+const NODEV: u32 = u32::MAX;
+
+#[cfg(test)]
+thread_local! {
+    static PROCARGS_CALL_COUNT: Cell<usize> = const { Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(crate) fn reset_argv_read_count() {
+    PROCARGS_CALL_COUNT.with(|c| c.set(0));
+}
+
+#[cfg(test)]
+pub(crate) fn argv_read_count() -> usize {
+    PROCARGS_CALL_COUNT.with(Cell::get)
+}
 
 const PROC_PIDLISTFDS: c_int = 1;
 const PROC_PIDFDVNODEPATHINFO: c_int = 2;
@@ -290,6 +313,61 @@ extern "C" {
     fn proc_pid_rusage(pid: c_int, flavor: c_int, buffer: *mut c_void) -> c_int;
 
     fn mach_timebase_info(info: *mut MachTimebaseInfo) -> c_int;
+
+    fn devname_r(dev: dev_t, type_: mode_t, buf: *mut c_char, len: c_int) -> *mut c_char;
+}
+
+/// `struct vinfo_stat` from `<sys/proc_info.h>`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct VinfoStat {
+    vst_dev: u32,
+    vst_mode: u16,
+    vst_nlink: u16,
+    vst_ino: u64,
+    vst_uid: uid_t,
+    vst_gid: u32,
+    vst_atime: i64,
+    vst_atimensec: i64,
+    vst_mtime: i64,
+    vst_mtimensec: i64,
+    vst_ctime: i64,
+    vst_ctimensec: i64,
+    vst_birthtime: i64,
+    vst_birthtimensec: i64,
+    vst_size: i64,
+    vst_blocks: i64,
+    vst_blksize: i32,
+    vst_flags: u32,
+    vst_gen: u32,
+    vst_rdev: u32,
+    vst_qspare: [i64; 2],
+}
+
+/// `struct vnode_info` from `<sys/proc_info.h>`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct VnodeInfo {
+    vi_stat: VinfoStat,
+    vi_type: c_int,
+    vi_pad: c_int,
+    vi_fsid: [i32; 2],
+}
+
+/// `struct vnode_info_path` from `<sys/proc_info.h>`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct VnodeInfoPath {
+    vip_vi: VnodeInfo,
+    vip_path: [u8; MAXPATHLEN],
+}
+
+/// `struct proc_vnodepathinfo` from `<sys/proc_info.h>` (returned by `PROC_PIDVNODEPATHINFO`).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct ProcVnodePathInfo {
+    pvi_cdir: VnodeInfoPath,
+    pvi_rdir: VnodeInfoPath,
 }
 
 /// Mach timebase info for converting Mach time units to nanoseconds.
@@ -952,25 +1030,35 @@ fn read_process_info(pid: u32, options: &ProcessOptions) -> SysprimsResult<Proce
         _ => ProcessState::Unknown,
     };
 
-    let procargs = read_procargs(pid);
-    let cmdline = procargs
-        .as_ref()
-        .map(|buf| parse_cmdline_from_procargs(buf))
-        .unwrap_or_default();
-
-    #[cfg(not(feature = "proc_ext"))]
-    let _ = options;
-
-    #[cfg(feature = "proc_ext")]
-    let env = if options.include_env {
-        procargs
-            .as_ref()
-            .and_then(|buf| parse_env_from_procargs(buf))
+    let controlling_tty = if options.include_controlling_tty {
+        Some(controlling_tty_from_tdev(bsd_info.e_tdev))
     } else {
         None
     };
-    #[cfg(not(feature = "proc_ext"))]
-    let env = None;
+
+    let (cmdline, env, name) = if options.omit_cmdline {
+        (Vec::new(), None, name)
+    } else {
+        let procargs = read_procargs(pid);
+        let cmdline = procargs
+            .as_ref()
+            .map(|buf| parse_cmdline_from_procargs(buf))
+            .unwrap_or_default();
+
+        #[cfg(feature = "proc_ext")]
+        let env = if options.include_env {
+            procargs
+                .as_ref()
+                .and_then(|buf| parse_env_from_procargs(buf))
+        } else {
+            None
+        };
+        #[cfg(not(feature = "proc_ext"))]
+        let env = None;
+
+        let name = crate::guard_discovery_name(&cmdline, &name).unwrap_or(name);
+        (cmdline, env, name)
+    };
 
     #[cfg(feature = "proc_ext")]
     let thread_count = if options.include_threads {
@@ -982,8 +1070,6 @@ fn read_process_info(pid: u32, options: &ProcessOptions) -> SysprimsResult<Proce
     };
     #[cfg(not(feature = "proc_ext"))]
     let thread_count = None;
-
-    let name = crate::guard_discovery_name(&cmdline, &name).unwrap_or(name);
 
     Ok(ProcessInfo {
         pid,
@@ -999,10 +1085,13 @@ fn read_process_info(pid: u32, options: &ProcessOptions) -> SysprimsResult<Proce
         cmdline,
         env,
         thread_count,
+        controlling_tty,
     })
 }
 
 fn read_procargs(pid: u32) -> Option<Vec<u8>> {
+    #[cfg(test)]
+    PROCARGS_CALL_COUNT.with(|c| c.set(c.get() + 1));
     // Defensive: avoid pid_t overflow / negative semantics via cast.
     if pid == 0 || pid > i32::MAX as u32 {
         return None;
@@ -1358,6 +1447,230 @@ pub(crate) fn memory_footprint_bytes_impl(pid: u32) -> SysprimsResult<u64> {
     }
 }
 
+fn controlling_tty_from_tdev(e_tdev: u32) -> ControllingTty {
+    if e_tdev == 0 || e_tdev == NODEV {
+        return ControllingTty::Detached;
+    }
+
+    let raw_dev = e_tdev as u64;
+    let mut buf = [0 as c_char; 256];
+    let ptr = unsafe {
+        devname_r(
+            e_tdev as dev_t,
+            libc::S_IFCHR as mode_t,
+            buf.as_mut_ptr(),
+            buf.len() as c_int,
+        )
+    };
+    let device = if ptr.is_null() {
+        None
+    } else {
+        let cstr = unsafe { CStr::from_ptr(buf.as_ptr()) };
+        let s = cstr.to_string_lossy();
+        if s.is_empty() || s == "??" {
+            None
+        } else {
+            Some(s.into_owned())
+        }
+    };
+
+    ControllingTty::Attached { device, raw_dev }
+}
+
+pub(crate) fn controlling_tty_impl(pid: u32) -> SysprimsResult<ControllingTty> {
+    let bsd_info = get_bsd_info(pid)?;
+    Ok(controlling_tty_from_tdev(bsd_info.e_tdev))
+}
+
+pub(crate) fn process_cwd_impl(pid: u32) -> SysprimsResult<PathBuf> {
+    let mut info: ProcVnodePathInfo = unsafe { mem::zeroed() };
+    let size = mem::size_of::<ProcVnodePathInfo>() as c_int;
+
+    let result = unsafe {
+        proc_pidinfo(
+            pid as c_int,
+            PROC_PIDVNODEPATHINFO,
+            0,
+            (&mut info as *mut ProcVnodePathInfo).cast::<c_void>(),
+            size,
+        )
+    };
+
+    if result <= 0 {
+        let errno = unsafe { *libc::__error() };
+        return match errno {
+            libc::ESRCH => Err(SysprimsError::not_found(pid)),
+            libc::EPERM | libc::EACCES => Err(SysprimsError::permission_denied(pid, "process_cwd")),
+            _ => Err(SysprimsError::not_found(pid)),
+        };
+    }
+
+    if result < size {
+        return Err(SysprimsError::internal(format!(
+            "proc_pidinfo(PROC_PIDVNODEPATHINFO) returned truncated size {} < {}",
+            result, size
+        )));
+    }
+
+    let cdir = &info.pvi_cdir;
+    if cdir.vip_vi.vi_stat.vst_nlink == 0 {
+        return Err(SysprimsError::resource_unavailable(
+            pid,
+            "cwd",
+            "working directory unlinked",
+        ));
+    }
+
+    let path_bytes = &cdir.vip_path;
+    let nul_pos = path_bytes
+        .iter()
+        .position(|&b| b == 0)
+        .unwrap_or(path_bytes.len());
+    if nul_pos == 0 {
+        return Err(SysprimsError::resource_unavailable(
+            pid,
+            "cwd",
+            "working directory unlinked",
+        ));
+    }
+
+    let path = PathBuf::from(OsStr::from_bytes(&path_bytes[..nul_pos]));
+
+    // On macOS APFS, `PROC_PIDVNODEPATHINFO` can return a cached path and
+    // non-zero `vst_nlink` for an unlinked directory. Verify the resolved path
+    // still refers to the exact `(vst_dev, vst_ino)` vnode returned by the kernel
+    // (without treating parent EACCES as unlinked).
+    match std::fs::metadata(&path) {
+        Ok(meta) => {
+            if meta.dev() as u32 != cdir.vip_vi.vi_stat.vst_dev
+                || meta.ino() != cdir.vip_vi.vi_stat.vst_ino
+            {
+                return Err(SysprimsError::resource_unavailable(
+                    pid,
+                    "cwd",
+                    "working directory unlinked",
+                ));
+            }
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(SysprimsError::resource_unavailable(
+                pid,
+                "cwd",
+                "working directory unlinked",
+            ));
+        }
+        Err(_) => {}
+    }
+
+    Ok(path)
+}
+
+pub(crate) fn host_memory_pressure_impl() -> SysprimsResult<HostMemoryPressureLevel> {
+    let mut level: c_int = 0;
+    let mut size: libc::size_t = mem::size_of::<c_int>();
+    let name = c"kern.memorystatus_vm_pressure_level";
+
+    let ret = unsafe {
+        libc::sysctlbyname(
+            name.as_ptr(),
+            (&mut level as *mut c_int).cast::<c_void>(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+
+    if ret != 0 {
+        let err = std::io::Error::last_os_error();
+        let errno = err.raw_os_error().unwrap_or(0);
+        return Err(SysprimsError::system(
+            format!("sysctlbyname(kern.memorystatus_vm_pressure_level) failed: {err}"),
+            errno,
+        ));
+    }
+
+    if size != mem::size_of::<c_int>() {
+        return Err(SysprimsError::internal(format!(
+            "unexpected sysctl size for kern.memorystatus_vm_pressure_level: {size}"
+        )));
+    }
+
+    match level {
+        1 => Ok(HostMemoryPressureLevel::Normal),
+        2 => Ok(HostMemoryPressureLevel::Warn),
+        4 => Ok(HostMemoryPressureLevel::Critical),
+        other => Err(SysprimsError::internal(format!(
+            "unexpected kern.memorystatus_vm_pressure_level value: {other}"
+        ))),
+    }
+}
+
+pub(crate) fn child_pids_impl(ppid: u32) -> SysprimsResult<Vec<u32>> {
+    let buffer_size = unsafe { proc_listpids(PROC_PPID_ONLY, ppid, std::ptr::null_mut(), 0) };
+    if buffer_size < 0 {
+        let errno = unsafe { *libc::__error() };
+        return match errno {
+            libc::ESRCH => Err(SysprimsError::not_found(ppid)),
+            libc::EPERM | libc::EACCES => Err(SysprimsError::permission_denied(ppid, "child_pids")),
+            _ => Err(SysprimsError::system(
+                "proc_listpids(PROC_PPID_ONLY) size query failed",
+                errno,
+            )),
+        };
+    }
+
+    if buffer_size == 0 {
+        // Distinguish live childless parent from missing/inaccessible parent.
+        let _ = get_bsd_info(ppid)?;
+        return Ok(Vec::new());
+    }
+
+    // Add headroom for concurrent spawns between size query and read, clamped to c_int::MAX.
+    let alloc_bytes = (buffer_size as usize)
+        .saturating_add(64 * mem::size_of::<pid_t>())
+        .min(c_int::MAX as usize);
+    let count = alloc_bytes / mem::size_of::<pid_t>();
+    let mut pids: Vec<pid_t> = vec![0; count];
+    let byte_len = c_int::try_from(count * mem::size_of::<pid_t>()).unwrap_or(c_int::MAX);
+
+    let actual = unsafe {
+        proc_listpids(
+            PROC_PPID_ONLY,
+            ppid,
+            pids.as_mut_ptr().cast::<c_void>(),
+            byte_len,
+        )
+    };
+
+    if actual < 0 {
+        let errno = unsafe { *libc::__error() };
+        return match errno {
+            libc::ESRCH => Err(SysprimsError::not_found(ppid)),
+            libc::EPERM | libc::EACCES => Err(SysprimsError::permission_denied(ppid, "child_pids")),
+            _ => Err(SysprimsError::system(
+                "proc_listpids(PROC_PPID_ONLY) read failed",
+                errno,
+            )),
+        };
+    }
+
+    let actual_count = actual as usize / mem::size_of::<pid_t>();
+    pids.truncate(actual_count);
+
+    let children: Vec<u32> = pids
+        .into_iter()
+        .filter(|&p| p > 0)
+        .map(|p| p as u32)
+        .filter(|&p| p != ppid)
+        .collect();
+
+    if children.is_empty() {
+        let _ = get_bsd_info(ppid)?;
+    }
+
+    Ok(children)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1417,5 +1730,13 @@ mod tests {
 
         let missing = memory_footprint_bytes_impl(99_999_999);
         assert!(matches!(missing, Err(SysprimsError::NotFound { .. })));
+    }
+
+    #[test]
+    fn test_proc_vnodepathinfo_sdk_size() {
+        assert_eq!(mem::size_of::<VinfoStat>(), 136);
+        assert_eq!(mem::size_of::<VnodeInfo>(), 152);
+        assert_eq!(mem::size_of::<VnodeInfoPath>(), 1176);
+        assert_eq!(mem::size_of::<ProcVnodePathInfo>(), 2352);
     }
 }

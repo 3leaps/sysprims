@@ -315,6 +315,15 @@ pub struct ContainmentAdoptionError<C> {
     pub child: C,
 }
 
+impl<C> ContainmentAdoptionError<C> {
+    /// Raw OS error code preserved from the underlying adoption failure, if available.
+    ///
+    /// Diagnostics only: callers must not infer child exit status from a generic OS code.
+    pub fn os_error(&self) -> Option<i32> {
+        extract_os_error(&self.error)
+    }
+}
+
 impl<C> std::fmt::Debug for ContainmentAdoptionError<C> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter
@@ -586,8 +595,18 @@ impl ContainmentChild for ContainedChild {
 pub(crate) fn extract_os_error(error: &SysprimsError) -> Option<i32> {
     match error {
         SysprimsError::System { errno, .. } => Some(*errno),
+        SysprimsError::SpawnFailed { source } => source.raw_os_error(),
+        SysprimsError::GroupCreationFailed { message } => parse_preserved_os_error(message),
         _ => None,
     }
+}
+
+fn parse_preserved_os_error(message: &str) -> Option<i32> {
+    let marker = "(os error ";
+    let start = message.rfind(marker)? + marker.len();
+    let rest = &message[start..];
+    let end = rest.find(')')?;
+    rest[..end].trim().parse::<i32>().ok()
 }
 
 /// An owned, stateful containment capability and child lifecycle.
@@ -1950,5 +1969,31 @@ mod tests {
         };
         assert!(matches!(err, ContainedSpawnError::NotStarted { .. }));
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_containment_adoption_error_os_error_and_destructuring() {
+        let sys_err = ContainmentAdoptionError {
+            error: SysprimsError::system("AssignProcessToJobObject failed", 5),
+            child: 42u32,
+        };
+        assert_eq!(sys_err.os_error(), Some(5));
+        let ContainmentAdoptionError { error, child } = sys_err;
+        assert_eq!(child, 42);
+        assert!(matches!(error, SysprimsError::System { errno: 5, .. }));
+
+        let group_err = ContainmentAdoptionError {
+            error: SysprimsError::group_creation_failed(
+                "AssignProcessToJobObject failed: Access is denied. (os error 5)",
+            ),
+            child: 7u32,
+        };
+        assert_eq!(group_err.os_error(), Some(5));
+
+        let non_os_err = ContainmentAdoptionError {
+            error: SysprimsError::invalid_argument("child process id is unavailable"),
+            child: 9u32,
+        };
+        assert_eq!(non_os_err.os_error(), None);
     }
 }

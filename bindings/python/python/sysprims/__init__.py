@@ -146,6 +146,7 @@ class SysprimsErrorCode(IntEnum):
     NOT_SUPPORTED = 6
     GROUP_CREATION_FAILED = 7
     SYSTEM = 8
+    RESOURCE_UNAVAILABLE = 9
     INTERNAL = 99
 
 

@@ -68,9 +68,14 @@ typedef enum {
     SYSPRIMS_ERR_PERMISSION_DENIED = 4,
     SYSPRIMS_ERR_NOT_FOUND = 5,
     SYSPRIMS_ERR_NOT_SUPPORTED = 6,
+    SYSPRIMS_ERR_GROUP_CREATION_FAILED = 7,
+    SYSPRIMS_ERR_SYSTEM = 8,
+    SYSPRIMS_ERR_RESOURCE_UNAVAILABLE = 9,
     SYSPRIMS_ERR_INTERNAL = 99,
 } SysprimsErrorCode;
 ```
+
+> **v0.7.0 addendum (`ResourceUnavailable`, code 9):** Added `SysprimsError::ResourceUnavailable { pid, resource, reason }` (`error_code() == 9`) for cases where a target PID is live but a requested per-process resource is unavailable (for example, an unlinked working directory), distinct from `NotFound` (process does not exist) and without leaking sensitive paths. Existing codes 0–8 and 99 are unchanged across Rust, Go (`syserror.ErrResourceUnavailable`), Python (`SysprimsErrorCode.RESOURCE_UNAVAILABLE`), and TypeScript (`SysprimsErrorCode.ResourceUnavailable`).
 
 ### Error Details (FFI)
 

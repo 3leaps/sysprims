@@ -8,16 +8,18 @@
 //! - `QueryFullProcessImageName` - process path
 
 use crate::{
-    aggregate_error_warning, make_port_snapshot, make_snapshot, FdInfo, PortBinding,
-    PortBindingsSnapshot, ProcessInfo, ProcessOptions, ProcessSnapshot, ProcessState, Protocol,
+    aggregate_error_warning, make_port_snapshot, make_snapshot, ControllingTty, FdInfo,
+    HostMemoryPressureLevel, PortBinding, PortBindingsSnapshot, ProcessInfo, ProcessOptions,
+    ProcessSnapshot, ProcessState, Protocol,
 };
 use std::collections::HashMap;
 use std::mem;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::path::PathBuf;
 use sysprims_core::{SysprimsError, SysprimsResult};
 use windows_sys::Win32::Foundation::{
     CloseHandle, GetLastError, ERROR_ACCESS_DENIED, ERROR_INSUFFICIENT_BUFFER,
-    ERROR_INVALID_PARAMETER, INVALID_HANDLE_VALUE, NO_ERROR,
+    ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE, NO_ERROR,
 };
 use windows_sys::Win32::NetworkManagement::IpHelper::{
     GetExtendedTcpTable, GetExtendedUdpTable, MIB_TCP6ROW_OWNER_PID, MIB_TCP6TABLE_OWNER_PID,
@@ -97,7 +99,7 @@ pub fn list_fds_impl(_pid: u32) -> SysprimsResult<(Vec<FdInfo>, Vec<String>)> {
 
 pub fn get_process_impl(pid: u32, options: &ProcessOptions) -> SysprimsResult<ProcessInfo> {
     // Find process in snapshot.
-    let snap = snapshot_impl(&ProcessOptions::default())?;
+    let snap = snapshot_impl(options)?;
     let mut process = snap
         .processes
         .into_iter()
@@ -105,13 +107,10 @@ pub fn get_process_impl(pid: u32, options: &ProcessOptions) -> SysprimsResult<Pr
         .ok_or_else(|| SysprimsError::not_found(pid))?;
 
     #[cfg(feature = "proc_ext")]
-    if options.include_threads {
+    if options.include_threads && process.thread_count.is_none() {
         let thread_counts = collect_thread_counts().unwrap_or_default();
         process.thread_count = thread_counts.get(&pid).copied();
     }
-
-    #[cfg(not(feature = "proc_ext"))]
-    let _ = options;
 
     Ok(process)
 }
@@ -261,10 +260,16 @@ unsafe fn process_entry_to_info(
     #[cfg(not(feature = "proc_ext"))]
     let thread_count = None;
 
+    let cmdline = if options.omit_cmdline {
+        Vec::new()
+    } else {
+        vec![name.clone()]
+    };
+
     Ok(ProcessInfo {
         pid,
         ppid,
-        name: name.clone(),
+        name,
         user: None, // Would require more complex token queries
         cpu_percent,
         memory_kb,
@@ -272,9 +277,14 @@ unsafe fn process_entry_to_info(
         start_time_unix_ms,
         exe_path,
         state: ProcessState::Unknown, // Windows doesn't expose this simply
-        cmdline: vec![name],
+        cmdline,
         env: None,
         thread_count,
+        controlling_tty: if options.include_controlling_tty {
+            Some(ControllingTty::Unsupported)
+        } else {
+            None
+        },
     })
 }
 
@@ -761,6 +771,93 @@ unsafe fn get_process_exe_path(pid: u32) -> Option<String> {
     // buf_len is number of wide chars written (excluding null).
     buf.truncate(buf_len as usize);
     Some(String::from_utf16_lossy(&buf))
+}
+
+pub(crate) fn controlling_tty_impl(_pid: u32) -> SysprimsResult<ControllingTty> {
+    Ok(ControllingTty::Unsupported)
+}
+
+pub(crate) fn process_cwd_impl(pid: u32) -> SysprimsResult<PathBuf> {
+    if pid == std::process::id() {
+        return std::env::current_dir().map_err(|e| {
+            SysprimsError::system(
+                format!("GetCurrentDirectoryW failed: {e}"),
+                e.raw_os_error().unwrap_or(0),
+            )
+        });
+    }
+    Err(SysprimsError::not_supported(
+        "process_cwd (not implemented for other processes)",
+        "windows",
+    ))
+}
+
+pub(crate) fn host_memory_pressure_impl() -> SysprimsResult<HostMemoryPressureLevel> {
+    Err(SysprimsError::not_supported(
+        "host_memory_pressure",
+        "windows",
+    ))
+}
+
+pub(crate) fn child_pids_impl(ppid: u32) -> SysprimsResult<Vec<u32>> {
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot == INVALID_HANDLE_VALUE {
+            return Err(SysprimsError::internal(format!(
+                "CreateToolhelp32Snapshot failed: {}",
+                GetLastError()
+            )));
+        }
+
+        let mut entry: PROCESSENTRY32W = mem::zeroed();
+        entry.dwSize = mem::size_of::<PROCESSENTRY32W>() as u32;
+
+        let mut children = Vec::new();
+        let mut parent_found = false;
+
+        if Process32FirstW(snapshot, &mut entry) == 0 {
+            let err = GetLastError();
+            CloseHandle(snapshot);
+            if err != ERROR_NO_MORE_FILES {
+                return Err(SysprimsError::system(
+                    format!("Process32FirstW failed: win32 error {err}"),
+                    err as i32,
+                ));
+            }
+            return Err(SysprimsError::not_found(ppid));
+        }
+
+        loop {
+            if entry.th32ProcessID == ppid {
+                parent_found = true;
+            }
+            if entry.th32ParentProcessID == ppid
+                && entry.th32ProcessID != 0
+                && entry.th32ProcessID != ppid
+            {
+                children.push(entry.th32ProcessID);
+            }
+            if Process32NextW(snapshot, &mut entry) == 0 {
+                let err = GetLastError();
+                if err != ERROR_NO_MORE_FILES {
+                    CloseHandle(snapshot);
+                    return Err(SysprimsError::system(
+                        format!("Process32NextW failed: win32 error {err}"),
+                        err as i32,
+                    ));
+                }
+                break;
+            }
+        }
+
+        CloseHandle(snapshot);
+
+        if !parent_found {
+            return Err(SysprimsError::not_found(ppid));
+        }
+
+        Ok(children)
+    }
 }
 
 #[cfg(test)]

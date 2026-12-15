@@ -33,6 +33,7 @@ fn error_code_slug(err: &SysprimsError) -> &'static str {
         SysprimsError::NotSupported { .. } => "not_supported",
         SysprimsError::GroupCreationFailed { .. } => "group_creation_failed",
         SysprimsError::System { .. } => "system",
+        SysprimsError::ResourceUnavailable { .. } => "resource_unavailable",
         SysprimsError::Internal { .. } => "internal",
     }
 }
@@ -70,21 +71,17 @@ fn build_synthetic_tree(tree_val: &Value) -> DescendantsResult {
                 .iter()
                 .map(|x| x.as_str().unwrap().to_string())
                 .collect();
-            procs.push(ProcessInfo {
-                pid: p["pid"].as_u64().unwrap() as u32,
-                ppid: p["ppid"].as_u64().unwrap() as u32,
-                name: p["name"].as_str().unwrap().to_string(),
-                user: p["user"].as_str().map(|s| s.to_string()),
-                cpu_percent: p["cpu_percent"].as_f64().unwrap(),
-                memory_kb: p["memory_kb"].as_u64().unwrap(),
-                elapsed_seconds: p["elapsed_seconds"].as_u64().unwrap(),
-                start_time_unix_ms: None,
-                exe_path: None,
-                state: parse_state(p["state"].as_str().unwrap()),
-                cmdline,
-                env: None,
-                thread_count: None,
-            });
+            let mut info = ProcessInfo::default();
+            info.pid = p["pid"].as_u64().unwrap() as u32;
+            info.ppid = p["ppid"].as_u64().unwrap() as u32;
+            info.name = p["name"].as_str().unwrap().to_string();
+            info.user = p["user"].as_str().map(|s| s.to_string());
+            info.cpu_percent = p["cpu_percent"].as_f64().unwrap();
+            info.memory_kb = p["memory_kb"].as_u64().unwrap();
+            info.elapsed_seconds = p["elapsed_seconds"].as_u64().unwrap();
+            info.state = parse_state(p["state"].as_str().unwrap());
+            info.cmdline = cmdline;
+            procs.push(info);
         }
         levels.push(DescendantsLevel {
             level: level_num,
