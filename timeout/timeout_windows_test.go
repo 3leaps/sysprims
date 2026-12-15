@@ -5,8 +5,10 @@
 package timeout_test
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -112,5 +114,99 @@ func TestWindowsSpawnContainedRapidFastExitLoop(t *testing.T) {
 		if err := h.Close(); err != nil {
 			t.Fatalf("iter %d close: %v", i, err)
 		}
+	}
+}
+
+// TestWindowsWaitDrainEscapedPipeHolder verifies that when a descendant holds an
+// inherited stdout pipe write handle past RunWithTimeout's kill/drain window,
+// RunWithTimeout returns within a bounded outer watchdog and leaves no leaked
+// pipe-reader goroutines.
+func TestWindowsWaitDrainEscapedPipeHolder(t *testing.T) {
+	dir := t.TempDir()
+	readyFile := filepath.Join(dir, "holder.ready")
+	doneFile := filepath.Join(dir, "holder.done")
+	// Holder switches away from the repo/test CWD immediately, emits HOLDER_STARTED
+	// to inherited stdout itself, creates readyFile so the leader exits only after
+	// the descendant has started and written, holds the inherited stdout pipe open
+	// for ~3s, and writes doneFile on exit so t.Cleanup never leaves orphan processes.
+	holderScript := filepath.Join(dir, "holder.cmd")
+	if err := os.WriteFile(holderScript, []byte(
+		"@echo off\r\ncd /d \"%TEMP%\"\r\necho HOLDER_STARTED\r\necho alive > \""+readyFile+"\"\r\nping -n 4 127.0.0.1 >nul\r\necho done > \""+doneFile+"\"\r\n",
+	), 0o600); err != nil {
+		t.Fatalf("write holder script: %v", err)
+	}
+	leaderScript := filepath.Join(dir, "leader.cmd")
+	if err := os.WriteFile(leaderScript, []byte(
+		"@echo off\r\ncd /d \"%TEMP%\"\r\nstart /B \"\" cmd.exe /C \""+holderScript+"\"\r\n"+
+			":wait\r\nif not exist \""+readyFile+"\" (\r\n"+
+			"  ping -n 1 -w 50 127.0.0.1 >nul\r\n"+
+			"  goto wait\r\n"+
+			")\r\nexit /b 0\r\n",
+	), 0o600); err != nil {
+		t.Fatalf("write leader script: %v", err)
+	}
+	t.Cleanup(func() {
+		waitUntil := time.Now().Add(6 * time.Second)
+		for time.Now().Before(waitUntil) {
+			if _, err := os.Stat(doneFile); err == nil {
+				time.Sleep(100 * time.Millisecond)
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
+
+	beforeGoroutines := runtime.NumGoroutine()
+	done := make(chan struct{})
+	var runErr error
+	var outcome *timeout.TimeoutResult
+
+	start := time.Now()
+	go func() {
+		defer close(done)
+		outcome, runErr = timeout.RunWithTimeout(
+			"cmd.exe",
+			[]string{"/C", leaderScript},
+			2*time.Second,
+			timeout.TimeoutConfig{
+				Grouping:       timeout.Foreground,
+				MaxStdoutBytes: 4096,
+				MaxStderrBytes: 4096,
+			},
+		)
+	}()
+
+	// Bounded outer watchdog: leader exits quickly once holder writes HOLDER_STARTED,
+	// so RunWithTimeout + waitDrain must return well before the holder's ~5s sleep ends.
+	const watchdog = 3 * time.Second
+	select {
+	case <-done:
+		elapsed := time.Since(start)
+		if runErr != nil {
+			t.Fatalf("RunWithTimeout failed unexpectedly: %v", runErr)
+		}
+		if outcome == nil {
+			t.Fatalf("RunWithTimeout returned nil outcome")
+		}
+		if !bytes.Contains(outcome.Stdout, []byte("HOLDER_STARTED")) {
+			t.Fatalf("expected holder stdout marker proving descendant pipe inheritance, got %q", string(outcome.Stdout))
+		}
+		if _, err := os.Stat(readyFile); err != nil {
+			t.Fatalf("expected holder readyFile to exist: %v", err)
+		}
+		t.Logf("RunWithTimeout(Foreground, escaped pipe holder) returned in %v (status=%s)", elapsed, outcome.Status)
+	case <-time.After(watchdog):
+		t.Fatalf("waitDrain hang confirmed: RunWithTimeout did not return within %v while escaped descendant held pipe write handle", watchdog)
+	}
+
+	// Allow brief goroutine wind-down, then verify neither stdout nor stderr
+	// collector goroutine remains wedged.
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) && runtime.NumGoroutine() > beforeGoroutines {
+		time.Sleep(25 * time.Millisecond)
+	}
+	afterGoroutines := runtime.NumGoroutine()
+	if afterGoroutines > beforeGoroutines {
+		t.Fatalf("goroutine leak after waitDrain return: before=%d after=%d", beforeGoroutines, afterGoroutines)
 	}
 }

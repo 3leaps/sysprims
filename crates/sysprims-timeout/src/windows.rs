@@ -1261,9 +1261,7 @@ fn create_job_object() -> SysprimsResult<HANDLE> {
     unsafe {
         let job = CreateJobObjectW(ptr::null(), ptr::null());
         if job.is_null() || job == INVALID_HANDLE_VALUE {
-            return Err(SysprimsError::group_creation_failed(
-                "CreateJobObjectW failed",
-            ));
+            return Err(last_group_error("CreateJobObjectW failed"));
         }
 
         // Configure job to kill all processes when handle is closed
@@ -1278,10 +1276,9 @@ fn create_job_object() -> SysprimsResult<HANDLE> {
         );
 
         if result == 0 {
+            let err = last_group_error("SetInformationJobObject failed");
             CloseHandle(job);
-            return Err(SysprimsError::group_creation_failed(
-                "SetInformationJobObject failed",
-            ));
+            return Err(err);
         }
 
         Ok(job)

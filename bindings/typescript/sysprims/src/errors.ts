@@ -10,6 +10,7 @@ export const SysprimsErrorCode = {
 	NotSupported: 6,
 	GroupCreationFailed: 7,
 	System: 8,
+	ResourceUnavailable: 9,
 	Internal: 99,
 } as const;
 

@@ -37,6 +37,7 @@ use thiserror::Error;
 /// | `NotSupported` | `SYSPRIMS_ERR_NOT_SUPPORTED` (6) |
 /// | `GroupCreationFailed` | `SYSPRIMS_ERR_GROUP_CREATION_FAILED` (7) |
 /// | `System` | `SYSPRIMS_ERR_SYSTEM` (8) |
+/// | `ResourceUnavailable` | `SYSPRIMS_ERR_RESOURCE_UNAVAILABLE` (9) |
 /// | `Internal` | `SYSPRIMS_ERR_INTERNAL` (99) |
 #[derive(Debug, Error)]
 pub enum SysprimsError {
@@ -146,6 +147,21 @@ pub enum SysprimsError {
         errno: i32,
     },
 
+    /// A target process exists, but a requested per-process resource is unavailable
+    /// (for example, an unlinked working directory).
+    ///
+    /// Distinct from [`SysprimsError::NotFound`] (which means the PID itself does
+    /// not exist) and carries no sensitive path bytes per ADR-0008.
+    #[error("Resource '{resource}' unavailable for PID {pid}: {reason}")]
+    ResourceUnavailable {
+        /// The live process ID whose resource could not be observed.
+        pid: u32,
+        /// Short resource identifier (e.g., `"cwd"`).
+        resource: String,
+        /// Non-sensitive reason (e.g., `"working directory unlinked"`).
+        reason: String,
+    },
+
     /// Internal error (should not happen in normal operation).
     ///
     /// Indicates a bug in sysprims or unexpected system state.
@@ -173,6 +189,7 @@ impl SysprimsError {
             SysprimsError::NotSupported { .. } => 6,
             SysprimsError::GroupCreationFailed { .. } => 7,
             SysprimsError::System { .. } => 8,
+            SysprimsError::ResourceUnavailable { .. } => 9,
             SysprimsError::Internal { .. } => 99,
         }
     }
@@ -261,6 +278,19 @@ impl SysprimsError {
         }
     }
 
+    /// Create a `ResourceUnavailable` error for a live process.
+    pub fn resource_unavailable(
+        pid: u32,
+        resource: impl Into<String>,
+        reason: impl Into<String>,
+    ) -> Self {
+        SysprimsError::ResourceUnavailable {
+            pid,
+            resource: resource.into(),
+            reason: reason.into(),
+        }
+    }
+
     /// Create an `Internal` error.
     pub fn internal(message: impl Into<String>) -> Self {
         SysprimsError::Internal {
@@ -340,6 +370,11 @@ mod tests {
         assert_eq!(SysprimsError::not_supported("", "").error_code(), 6);
         assert_eq!(SysprimsError::group_creation_failed("").error_code(), 7);
         assert_eq!(SysprimsError::system("", 0).error_code(), 8);
+        assert_eq!(
+            SysprimsError::resource_unavailable(1, "cwd", "working directory unlinked")
+                .error_code(),
+            9
+        );
         assert_eq!(SysprimsError::internal("").error_code(), 99);
     }
 

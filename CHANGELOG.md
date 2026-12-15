@@ -10,6 +10,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `sysprims-proc` (Rust-first):
+  - `ControllingTty` (`#[non_exhaustive]`) on `ProcessInfo.controlling_tty`
+    (opt-in via `ProcessOptions::with_controlling_tty()`, preserving strict
+    `process-info.schema.json` compatibility on default snapshots) and
+    `controlling_tty(pid)` (macOS `e_tdev` + `devname_r`, Linux `/proc/[pid]/stat`
+    `tty_nr`, Windows `ControllingTty::Unsupported`).
+  - `process_cwd(pid)` for targeted per-PID working directory inspection with
+    unlinked-directory detection (`macOS` `PROC_PIDVNODEPATHINFO`, `Linux`
+    `/proc/[pid]/cwd`, `Windows` self-PID via `GetCurrentDirectoryW` and
+    `NotSupported` for external PIDs).
+  - `host_memory_pressure()` and `HostMemoryPressureLevel` (`#[non_exhaustive]`;
+    macOS `kern.memorystatus_vm_pressure_level`, `NotSupported` on Linux/Windows).
+  - `ProcessOptions::without_cmdline()` (`omit_cmdline: bool`, wire-compatible
+    default-false) for metadata-only process enumeration with zero argv kernel
+    reads; rejects `include_env && omit_cmdline` on all platforms.
+  - `child_pids(ppid)` for direct, sorted, deduplicated child PID enumeration.
+- `sysprims-core`: `SysprimsError::ResourceUnavailable` (error code `9`),
+  mapped consistently across Rust, Go (`syserror.ErrResourceUnavailable`),
+  Python (`SysprimsErrorCode.RESOURCE_UNAVAILABLE`), TypeScript
+  (`SysprimsErrorCode.ResourceUnavailable`), and `docs/decisions/ADR-0008-error-handling.md`
+  without renumbering existing codes `0..=8` and `99`.
+- `sysprims-timeout`: `ContainmentAdoptionError::os_error()` accessor derived
+  from the preserved failure cause without adding a struct field.
+
+### Changed
+
+- **Source-breaking (`0.x` minor):** `SysprimsError` adds the
+  `ResourceUnavailable` variant (exhaustive `match` arms must handle it), and
+  `ProcessInfo` and `ProcessOptions` are now `#[non_exhaustive]` (construct via
+  `Default::default()` / builder methods instead of exhaustive struct literals).
+  When `ProcessOptions::without_cmdline()` is enabled, `ProcessInfo.name` comes
+  from the kernel short name (`comm`) or executable basename rather than `argv[0]`.
+
 ## [0.6.1] - 2026-12-14
 
 ### Fixed

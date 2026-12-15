@@ -22,7 +22,7 @@ Summary: 59 public values, 68 public types, and 48 N-API callables.
 - `SIGUSR1`: `number` (Signal one process)
 - `SIGUSR2`: `number` (Signal one process)
 - `SysprimsError`: `class` (Error values)
-- `SysprimsErrorCode`: `{ readonly Ok: 0; readonly InvalidArgument: 1; readonly SpawnFailed: 2; readonly Timeout: 3; readonly PermissionDenied: 4; readonly NotFound: 5; readonly NotSupported: 6; readonly GroupCreationFailed: 7; readonly System: 8; readonly Internal: 99; }` (Error values)
+- `SysprimsErrorCode`: `{ readonly Ok: 0; readonly InvalidArgument: 1; readonly SpawnFailed: 2; readonly Timeout: 3; readonly PermissionDenied: 4; readonly NotFound: 5; readonly NotSupported: 6; readonly GroupCreationFailed: 7; readonly System: 8; readonly ResourceUnavailable: 9; readonly Internal: 99; }` (Error values)
 - `ancestors`: `(pid: number, options?: AncestorsOptions \| undefined): AncestorsResult` (Ancestor traversal)
 - `catalogSource`: `(): CatalogSource` (Process catalog lookups)
 - `compareProfileCode`: `(code: number, leftProfile: CatalogExitProfile, rightProfile: CatalogExitProfile): CatalogProfileComparison` (Process catalog lookups)

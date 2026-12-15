@@ -29,6 +29,7 @@ fn error_code_slug(err: &SysprimsError) -> &'static str {
         SysprimsError::NotSupported { .. } => "not_supported",
         SysprimsError::GroupCreationFailed { .. } => "group_creation_failed",
         SysprimsError::System { .. } => "system",
+        SysprimsError::ResourceUnavailable { .. } => "resource_unavailable",
         SysprimsError::Internal { .. } => "internal",
     }
 }

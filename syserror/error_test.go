@@ -24,6 +24,7 @@ func TestErrorCodeStringsAndCategories(t *testing.T) {
 		{ErrNotSupported, 6, "NotSupported", "not_supported"},
 		{ErrGroupCreationFailed, 7, "GroupCreationFailed", "group_creation_failed"},
 		{ErrSystem, 8, "System", "system"},
+		{ErrResourceUnavailable, 9, "ResourceUnavailable", "resource_unavailable"},
 		{ErrInternal, 99, "Internal", "internal"},
 		{ErrorCode(42), 42, "Unknown", "unknown"},
 	}
