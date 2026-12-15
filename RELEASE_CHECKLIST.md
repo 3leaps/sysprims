@@ -30,7 +30,7 @@ bare `RELEASE_TAG` from any origin. Set this in the shell you use for the whole
 release, after `VERSION` holds the release version:
 
 ```bash
-unset RELEASE_TAG
+unset RELEASE_TAG RELEASE_RUN_ID RELEASE_RUN_ATTEMPT
 export SYSPRIMS_RELEASE_TAG="v$(cat VERSION)"
 ```
 
@@ -233,8 +233,8 @@ VERSION=$(cat VERSION)
 git switch --detach "v${VERSION}"
 ```
 
-After every release tag is pushed (three when the Go binding is published and
-the recurrence module is present), keep release execution in this order:
+After every release tag is pushed (`vX.Y.Z` and `go/recurrence/vX.Y.Z`), keep
+release execution in this order:
 
 1. Verify the tag-triggered release workflow and optional validation workflow.
    Locate the successful `release.yml` run id and attempt with optional
@@ -257,7 +257,7 @@ the recurrence module is present), keep release execution in this order:
 4. Export `SYSPRIMS_CARGO_TOKEN_FILE=/path/to/crates-io.token` (with
    `CARGO_REGISTRY_TOKEN` and `CARGO_REGISTRIES_CRATES_IO_TOKEN` unset;
    `publish-new` scope is not required unless adding a new crate) and publish the
-   seven crates.io library crates in dependency order with
+   eight crates.io library crates in dependency order with
    `make release-crates-publish` (from this detached tag checkout; fails fast if
    `SYSPRIMS_CARGO_TOKEN_FILE` is missing or empty).
 5. When the plan marks Python and/or TypeScript `publish`, run
