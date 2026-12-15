@@ -124,18 +124,20 @@ func TestWindowsSpawnContainedRapidFastExitLoop(t *testing.T) {
 func TestWindowsWaitDrainEscapedPipeHolder(t *testing.T) {
 	dir := t.TempDir()
 	readyFile := filepath.Join(dir, "holder.ready")
-	// Holder emits HOLDER_STARTED to inherited stdout itself, creates readyFile
-	// so the leader exits only after the descendant has started and written, then
-	// holds the inherited stdout pipe open for ~5s.
+	doneFile := filepath.Join(dir, "holder.done")
+	// Holder switches away from the repo/test CWD immediately, emits HOLDER_STARTED
+	// to inherited stdout itself, creates readyFile so the leader exits only after
+	// the descendant has started and written, holds the inherited stdout pipe open
+	// for ~3s, and writes doneFile on exit so t.Cleanup never leaves orphan processes.
 	holderScript := filepath.Join(dir, "holder.cmd")
 	if err := os.WriteFile(holderScript, []byte(
-		"@echo off\r\necho HOLDER_STARTED\r\necho alive > \""+readyFile+"\"\r\nping -n 6 127.0.0.1 >nul\r\n",
+		"@echo off\r\ncd /d \"%TEMP%\"\r\necho HOLDER_STARTED\r\necho alive > \""+readyFile+"\"\r\nping -n 4 127.0.0.1 >nul\r\necho done > \""+doneFile+"\"\r\n",
 	), 0o600); err != nil {
 		t.Fatalf("write holder script: %v", err)
 	}
 	leaderScript := filepath.Join(dir, "leader.cmd")
 	if err := os.WriteFile(leaderScript, []byte(
-		"@echo off\r\nstart /B \"\" cmd.exe /C \""+holderScript+"\"\r\n"+
+		"@echo off\r\ncd /d \"%TEMP%\"\r\nstart /B \"\" cmd.exe /C \""+holderScript+"\"\r\n"+
 			":wait\r\nif not exist \""+readyFile+"\" (\r\n"+
 			"  ping -n 1 -w 50 127.0.0.1 >nul\r\n"+
 			"  goto wait\r\n"+
@@ -143,6 +145,16 @@ func TestWindowsWaitDrainEscapedPipeHolder(t *testing.T) {
 	), 0o600); err != nil {
 		t.Fatalf("write leader script: %v", err)
 	}
+	t.Cleanup(func() {
+		waitUntil := time.Now().Add(6 * time.Second)
+		for time.Now().Before(waitUntil) {
+			if _, err := os.Stat(doneFile); err == nil {
+				time.Sleep(100 * time.Millisecond)
+				return
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+	})
 
 	beforeGoroutines := runtime.NumGoroutine()
 	done := make(chan struct{})
