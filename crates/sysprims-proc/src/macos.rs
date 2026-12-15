@@ -20,6 +20,7 @@ use libc::{c_char, c_int, c_void, dev_t, mode_t, pid_t, uid_t};
 use std::cell::Cell;
 #[cfg(feature = "proc_ext")]
 use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::ffi::{CStr, OsStr};
 use std::mem;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
@@ -411,13 +412,20 @@ fn mach_time_to_ns(mach_time: u64) -> u64 {
 pub fn snapshot_impl(options: &ProcessOptions) -> SysprimsResult<ProcessSnapshot> {
     let pids = list_all_pids()?;
     let mut processes = Vec::with_capacity(pids.len());
+    // Memoize `e_tdev -> ControllingTty` within this single snapshot so
+    // multiple processes sharing a PTY do not repeat `devname_r` `/dev` scans.
+    let mut tty_cache = if options.include_controlling_tty {
+        Some(HashMap::new())
+    } else {
+        None
+    };
 
     for pid in pids {
         if pid <= 0 {
             continue;
         }
         // Silently skip processes we can't read
-        if let Ok(info) = read_process_info(pid as u32, options) {
+        if let Ok(info) = read_process_info_with_cache(pid as u32, options, tty_cache.as_mut()) {
             processes.push(info);
         }
     }
@@ -968,6 +976,14 @@ fn read_in_addr(info: &InSockInfo) -> SysprimsResult<Option<IpAddr>> {
 
 /// Read process information for a single PID.
 fn read_process_info(pid: u32, options: &ProcessOptions) -> SysprimsResult<ProcessInfo> {
+    read_process_info_with_cache(pid, options, None)
+}
+
+fn read_process_info_with_cache(
+    pid: u32,
+    options: &ProcessOptions,
+    tty_cache: Option<&mut HashMap<u32, ControllingTty>>,
+) -> SysprimsResult<ProcessInfo> {
     let bsd_info = get_bsd_info(pid)?;
     let task_info = get_task_info(pid).ok();
     let name = get_process_name(pid).unwrap_or_else(|| extract_name(&bsd_info));
@@ -1031,7 +1047,14 @@ fn read_process_info(pid: u32, options: &ProcessOptions) -> SysprimsResult<Proce
     };
 
     let controlling_tty = if options.include_controlling_tty {
-        Some(controlling_tty_from_tdev(bsd_info.e_tdev))
+        let tty = match tty_cache {
+            Some(cache) => cache
+                .entry(bsd_info.e_tdev)
+                .or_insert_with(|| controlling_tty_from_tdev(bsd_info.e_tdev))
+                .clone(),
+            None => controlling_tty_from_tdev(bsd_info.e_tdev),
+        };
+        Some(tty)
     } else {
         None
     };
@@ -1539,8 +1562,9 @@ pub(crate) fn process_cwd_impl(pid: u32) -> SysprimsResult<PathBuf> {
     // On macOS APFS, `PROC_PIDVNODEPATHINFO` can return a cached path and
     // non-zero `vst_nlink` for an unlinked directory. Verify the resolved path
     // still refers to the exact `(vst_dev, vst_ino)` vnode returned by the kernel
+    // using `symlink_metadata` so a replacement leaf symlink is never traversed
     // (without treating parent EACCES as unlinked).
-    match std::fs::metadata(&path) {
+    match std::fs::symlink_metadata(&path) {
         Ok(meta) => {
             if meta.dev() as u32 != cdir.vip_vi.vi_stat.vst_dev
                 || meta.ino() != cdir.vip_vi.vi_stat.vst_ino

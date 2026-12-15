@@ -510,35 +510,7 @@ pub(crate) fn process_cwd_impl(pid: u32) -> SysprimsResult<PathBuf> {
     }
 
     let cwd_link = proc_path.join("cwd");
-    // Stat the procfs magic symlink target inode directly so we never infer
-    // unlinked status from a naive " (deleted)" path suffix or a different directory.
-    match fs::metadata(&cwd_link) {
-        Ok(meta) => {
-            if meta.nlink() == 0 {
-                return Err(SysprimsError::resource_unavailable(
-                    pid,
-                    "cwd",
-                    "working directory unlinked",
-                ));
-            }
-        }
-        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => {
-            return Err(SysprimsError::permission_denied(pid, "process_cwd"));
-        }
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            if !proc_path.exists() {
-                return Err(SysprimsError::not_found(pid));
-            }
-            return Err(SysprimsError::resource_unavailable(
-                pid,
-                "cwd",
-                "working directory unlinked",
-            ));
-        }
-        Err(e) => return Err(map_io_error(e, pid)),
-    }
-
-    fs::read_link(&cwd_link).map_err(|e| match e.kind() {
+    let map_cwd_io_err = |e: io::Error| match e.kind() {
         io::ErrorKind::PermissionDenied => SysprimsError::permission_denied(pid, "process_cwd"),
         io::ErrorKind::NotFound => {
             if !proc_path.exists() {
@@ -548,7 +520,31 @@ pub(crate) fn process_cwd_impl(pid: u32) -> SysprimsResult<PathBuf> {
             }
         }
         _ => map_io_error(e, pid),
-    })
+    };
+
+    // Stat the procfs magic symlink target inode before and after read_link so
+    // an unlink between the two calls cannot leak a " (deleted)" d_path string.
+    let before = fs::metadata(&cwd_link).map_err(&map_cwd_io_err)?;
+    if before.nlink() == 0 {
+        return Err(SysprimsError::resource_unavailable(
+            pid,
+            "cwd",
+            "working directory unlinked",
+        ));
+    }
+
+    let path = fs::read_link(&cwd_link).map_err(&map_cwd_io_err)?;
+
+    let after = fs::metadata(&cwd_link).map_err(&map_cwd_io_err)?;
+    if after.nlink() == 0 {
+        return Err(SysprimsError::resource_unavailable(
+            pid,
+            "cwd",
+            "working directory unlinked",
+        ));
+    }
+
+    Ok(path)
 }
 
 pub(crate) fn host_memory_pressure_impl() -> SysprimsResult<HostMemoryPressureLevel> {

@@ -440,10 +440,12 @@ pub struct ProcessInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub thread_count: Option<u32>,
 
-    /// Controlling terminal attachment state (best-effort).
+    /// Controlling terminal attachment state (best-effort, opt-in via
+    /// [`ProcessOptions::with_controlling_tty`]).
     ///
     /// `None` means absent in older serialized data or unrequested; live
-    /// snapshots populate `Some(ControllingTty::...)` on all platforms.
+    /// snapshots with [`ProcessOptions::with_controlling_tty`] populate
+    /// `Some(ControllingTty::...)` on all platforms.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub controlling_tty: Option<ControllingTty>,
 }
@@ -830,7 +832,10 @@ pub fn controlling_tty(pid: u32) -> SysprimsResult<ControllingTty> {
 /// Get the current working directory of a process by PID.
 ///
 /// Best-effort point-in-time observation: concurrent `chdir` or directory
-/// unlinking in the target process may race this query.
+/// unlinking in the target process may race this query. Verifying live CWD
+/// status stats the target directory entry, so daemon callers should keep this
+/// on targeted PIDs rather than whole-table sweeps over stalled network/FUSE
+/// mounts.
 ///
 /// # Platform Notes
 ///
