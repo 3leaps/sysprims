@@ -30,7 +30,8 @@ bare `RELEASE_TAG` from any origin. Set this in the shell you use for the whole
 release, after `VERSION` holds the release version:
 
 ```bash
-unset RELEASE_TAG RELEASE_RUN_ID RELEASE_RUN_ATTEMPT
+unset RELEASE_TAG
+unset RELEASE_RUN_ID RELEASE_RUN_ATTEMPT
 export SYSPRIMS_RELEASE_TAG="v$(cat VERSION)"
 ```
 
