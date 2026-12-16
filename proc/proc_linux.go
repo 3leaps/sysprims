@@ -616,37 +616,43 @@ func processCwdImpl(pid uint32) (string, error) {
 		}
 		if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ENOENT) {
 			if _, statErr := os.Stat(procDir); statErr != nil {
-				return syserror.NotFound(pid)
+				return mapReadErrorLinux(pid, statErr, "process_cwd")
 			}
 			return syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
 		}
 		return mapReadErrorLinux(pid, err, "process_cwd")
 	}
 
-	// Stat target inode before and after Readlink so an unlink between calls
-	// cannot leak a " (deleted)" d_path string.
-	var before unix.Stat_t
-	if err := unix.Stat(cwdLink, &before); err != nil {
-		return "", mapCwdErr(err)
-	}
-	if before.Nlink == 0 {
-		return "", syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
+	// Stat target inode before and after Readlink and confirm both stats observe
+	// the exact same (Dev, Ino) with Nlink > 0, retrying briefly on concurrent chdir.
+	const maxAttempts = 3
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		var before unix.Stat_t
+		if err := unix.Stat(cwdLink, &before); err != nil {
+			return "", mapCwdErr(err)
+		}
+		if before.Nlink == 0 {
+			return "", syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
+		}
+
+		path, err := os.Readlink(cwdLink)
+		if err != nil {
+			return "", mapCwdErr(err)
+		}
+
+		var after unix.Stat_t
+		if err := unix.Stat(cwdLink, &after); err != nil {
+			return "", mapCwdErr(err)
+		}
+		if after.Nlink == 0 {
+			return "", syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
+		}
+		if before.Dev == after.Dev && before.Ino == after.Ino {
+			return path, nil
+		}
 	}
 
-	path, err := os.Readlink(cwdLink)
-	if err != nil {
-		return "", mapCwdErr(err)
-	}
-
-	var after unix.Stat_t
-	if err := unix.Stat(cwdLink, &after); err != nil {
-		return "", mapCwdErr(err)
-	}
-	if after.Nlink == 0 {
-		return "", syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
-	}
-
-	return path, nil
+	return "", syserror.ResourceUnavailable(pid, "cwd", "working directory changed during observation")
 }
 
 func hostMemoryPressureImpl() (HostMemoryPressureLevel, error) {
@@ -667,6 +673,7 @@ func childPIDsImpl(ppid uint32) ([]uint32, error) {
 	// Fast path: /proc/<ppid>/task/*/children (requires CONFIG_PROC_CHILDREN).
 	taskDir := filepath.Join(procDir, "task")
 	taskPermissionDenied := false
+	taskTruncated := false
 	if taskEntries, err := os.ReadDir(taskDir); err == nil {
 		var children []uint32
 		sawChildrenFile := false
@@ -674,6 +681,10 @@ func childPIDsImpl(ppid uint32) ([]uint32, error) {
 			childrenPath := filepath.Join(taskDir, entry.Name(), "children")
 			data, err := readProcFileBounded(childrenPath, maxProcMediumFileBytes)
 			if err == nil {
+				if int64(len(data)) >= maxProcMediumFileBytes {
+					taskTruncated = true
+					break
+				}
 				sawChildrenFile = true
 				for _, tok := range strings.Fields(string(data)) {
 					if child, parseErr := strconv.ParseUint(tok, 10, 32); parseErr == nil {
@@ -687,7 +698,7 @@ func childPIDsImpl(ppid uint32) ([]uint32, error) {
 				taskPermissionDenied = true
 			}
 		}
-		if sawChildrenFile && !taskPermissionDenied {
+		if sawChildrenFile && !taskPermissionDenied && !taskTruncated {
 			return children, nil
 		}
 	} else if errors.Is(err, os.ErrPermission) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
@@ -719,8 +730,13 @@ func childPIDsImpl(ppid uint32) ([]uint32, error) {
 			children = append(children, uint32(pidVal)) // #nosec G115 -- ParseUint bitSize 32
 		}
 	}
-	if len(children) == 0 && taskPermissionDenied {
-		return nil, syserror.PermissionDenied(ppid, "child_pids")
+	if len(children) == 0 {
+		if taskPermissionDenied {
+			return nil, syserror.PermissionDenied(ppid, "child_pids")
+		}
+		if _, err := readProcFileBounded(filepath.Join(procDir, "stat"), maxProcSmallFileBytes); err != nil {
+			return nil, mapReadErrorLinux(ppid, err, "child_pids")
+		}
 	}
 	return children, nil
 }
