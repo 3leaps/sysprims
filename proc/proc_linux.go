@@ -173,6 +173,9 @@ func readProcessInfoLinux(pid uint32, opts ProcessOptions) (*ProcessInfo, error)
 	}
 
 	name := guardDiscoveryName(cmdline, stat.Name)
+	if name == "" && exePath != nil && *exePath != "" {
+		name = filepath.Base(*exePath)
+	}
 
 	return &ProcessInfo{
 		PID:             pid,
@@ -647,9 +650,24 @@ func processCwdImpl(pid uint32) (string, error) {
 		if after.Nlink == 0 {
 			return "", syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
 		}
-		if before.Dev == after.Dev && before.Ino == after.Ino {
-			return path, nil
+		if before.Dev != after.Dev || before.Ino != after.Ino {
+			continue
 		}
+
+		// Bind the Readlink string itself to the observed (Dev, Ino) via Lstat so an
+		// ABA chdir (A -> deleted B -> A) cannot let a deleted path slip through.
+		var pathStat unix.Stat_t
+		if err := unix.Lstat(path, &pathStat); err != nil {
+			if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENOTDIR) {
+				return "", syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
+			}
+			// Ignore EACCES/EPERM on an intermediate directory component; before/after
+			// procfs inode stats already confirmed Nlink > 0 on the same vnode.
+		} else if pathStat.Dev != before.Dev || pathStat.Ino != before.Ino {
+			continue
+		}
+
+		return path, nil
 	}
 
 	return "", syserror.ResourceUnavailable(pid, "cwd", "working directory changed during observation")

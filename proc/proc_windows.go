@@ -547,11 +547,19 @@ func controllingTtyImpl(_ uint32) (ControllingTty, error) {
 	return ControllingTty{Status: ControllingTtyUnsupported}, nil
 }
 
+func windowsErrno(err error) int32 {
+	var errno windows.Errno
+	if errors.As(err, &errno) {
+		return int32(errno) // #nosec G115 -- Win32 error code fits int32
+	}
+	return 0
+}
+
 func processCwdImpl(pid uint32) (string, error) {
 	if int(pid) == os.Getpid() {
 		wd, err := os.Getwd()
 		if err != nil {
-			return "", syserror.System("GetCurrentDirectoryW failed: "+err.Error(), 0)
+			return "", syserror.System("GetCurrentDirectoryW failed: "+err.Error(), windowsErrno(err))
 		}
 		return wd, nil
 	}
@@ -575,7 +583,7 @@ func childPIDsImpl(ppid uint32) ([]uint32, error) {
 		if errors.Is(err, windows.ERROR_NO_MORE_FILES) {
 			return nil, syserror.NotFound(ppid)
 		}
-		return nil, syserror.System("Process32First failed: "+err.Error(), 0)
+		return nil, syserror.System("Process32First failed: "+err.Error(), windowsErrno(err))
 	}
 
 	var children []uint32
@@ -590,7 +598,7 @@ func childPIDsImpl(ppid uint32) ([]uint32, error) {
 		pe.Size = uint32(unsafe.Sizeof(pe))
 		if err := windows.Process32Next(snap, &pe); err != nil {
 			if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
-				return nil, syserror.System("Process32Next failed: "+err.Error(), 0)
+				return nil, syserror.System("Process32Next failed: "+err.Error(), windowsErrno(err))
 			}
 			break
 		}

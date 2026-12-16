@@ -949,22 +949,34 @@ func childPIDsImpl(ppid uint32) ([]uint32, error) {
 		return []uint32{}, nil
 	}
 
+	const maxRetries = 4
 	count := (byteSize / 4) + 64
-	buf := make([]byte, count*4)
-	actual, err := procInfoSyscall(procInfoCallListPIDs, procPPIDOnly, ppid, 0, buf)
-	if err != nil {
-		if errors.Is(err, unix.ESRCH) {
-			return nil, syserror.NotFound(ppid)
+	var buf []byte
+	var actual int
+	for attempt := 0; attempt < maxRetries; attempt++ {
+		buf = make([]byte, count*4)
+		actual, err = procInfoSyscall(procInfoCallListPIDs, procPPIDOnly, ppid, 0, buf)
+		if err != nil {
+			if errors.Is(err, unix.ESRCH) {
+				return nil, syserror.NotFound(ppid)
+			}
+			if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
+				return nil, syserror.PermissionDenied(ppid, "child_pids")
+			}
+			var errno unix.Errno
+			var errnoInt int32
+			if errors.As(err, &errno) {
+				errnoInt = int32(errno) // #nosec G115 -- POSIX errno fits int32
+			}
+			return nil, syserror.System("proc_listpids(PROC_PPID_ONLY) read failed", errnoInt)
 		}
-		if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
-			return nil, syserror.PermissionDenied(ppid, "child_pids")
+		if actual < len(buf) {
+			break
 		}
-		var errno unix.Errno
-		var errnoInt int32
-		if errors.As(err, &errno) {
-			errnoInt = int32(errno) // #nosec G115 -- POSIX errno fits int32
+		if attempt == maxRetries-1 {
+			return nil, syserror.System("proc_listpids(PROC_PPID_ONLY) buffer saturated after retries", 0)
 		}
-		return nil, syserror.System("proc_listpids(PROC_PPID_ONLY) read failed", errnoInt)
+		count *= 2
 	}
 
 	n := actual / 4
