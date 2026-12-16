@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Removed temporary `.goneat/dependencies.yaml` cooling exceptions for `serde`,
+  `serde_core`, and `serde_derive` `1.0.230` following expiration of the 7-day
+  cooling window.
+
 ## [0.7.0] - 2026-12-15
 
 ### Added
