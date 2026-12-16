@@ -244,6 +244,17 @@ func System(message string, errno int32) *Error {
 	}
 }
 
+// ResourceUnavailable constructs an ErrResourceUnavailable error matching
+// SysprimsError::resource_unavailable.
+func ResourceUnavailable(pid uint32, resource, reason string) *Error {
+	return &Error{
+		Code:      ErrResourceUnavailable,
+		Message:   fmt.Sprintf("Resource '%s' unavailable for PID %d: %s", resource, pid, reason),
+		PID:       pid,
+		Operation: resource,
+	}
+}
+
 // Internal constructs an ErrInternal error matching SysprimsError::internal.
 func Internal(message string) *Error {
 	return &Error{

@@ -151,7 +151,9 @@ func readProcessInfoLinux(pid uint32, opts ProcessOptions) (*ProcessInfo, error)
 	}
 
 	var cmdline []string
-	if cmdBytes, err := readProcFileBounded(filepath.Join(procDir, "cmdline"), maxProcMediumFileBytes); err == nil {
+	if opts.OmitCmdline {
+		cmdline = []string{}
+	} else if cmdBytes, err := readProcFileBounded(filepath.Join(procDir, "cmdline"), maxProcMediumFileBytes); err == nil {
 		cmdline = parseNulSeparatedStrings(cmdBytes)
 	} else {
 		cmdline = []string{}
@@ -162,6 +164,12 @@ func readProcessInfoLinux(pid uint32, opts ProcessOptions) (*ProcessInfo, error)
 		if envBytes, err := readProcFileBounded(filepath.Join(procDir, "environ"), maxProcMediumFileBytes); err == nil {
 			env = parseNulSeparatedEnv(envBytes)
 		}
+	}
+
+	var controllingTTY *ControllingTty
+	if opts.IncludeControllingTTY {
+		tty := controllingTtyFromTtyNrLinux(stat.TTYNR)
+		controllingTTY = &tty
 	}
 
 	name := guardDiscoveryName(cmdline, stat.Name)
@@ -180,6 +188,7 @@ func readProcessInfoLinux(pid uint32, opts ProcessOptions) (*ProcessInfo, error)
 		Cmdline:         cmdline,
 		Env:             env,
 		ThreadCount:     threadCount,
+		ControllingTTY:  controllingTTY,
 	}, nil
 }
 
@@ -540,4 +549,178 @@ func memoryFootprintBytesImpl(pid uint32) (uint64, error) {
 		return 0, syserror.NotSupported("memory_footprint_bytes", "linux")
 	}
 	return bytesVal, nil
+}
+
+func controllingTtyFromTtyNrLinux(ttyNr int32) ControllingTty {
+	if ttyNr == 0 {
+		return ControllingTty{Status: ControllingTtyDetached}
+	}
+	raw := uint32(ttyNr) // #nosec G115 -- bit-preserving conversion of Linux tty_nr
+	rawDev := uint64(raw)
+	major := (raw >> 8) & 0xfff
+	minor := (raw & 0xff) | ((raw >> 12) & 0xfff00)
+
+	var device *string
+	switch {
+	case major >= 136 && major <= 143:
+		s := fmt.Sprintf("pts/%d", minor)
+		device = &s
+	case major == 4 && minor < 64:
+		s := fmt.Sprintf("tty%d", minor)
+		device = &s
+	case major == 4 && minor < 256:
+		s := fmt.Sprintf("ttyS%d", minor-64)
+		device = &s
+	default:
+		if target, err := os.Readlink(fmt.Sprintf("/dev/char/%d:%d", major, minor)); err == nil {
+			trimmed := strings.TrimPrefix(strings.TrimPrefix(target, "../"), "/dev/")
+			if trimmed != "" {
+				device = &trimmed
+			}
+		}
+	}
+
+	return ControllingTty{
+		Status: ControllingTtyAttached,
+		Device: device,
+		RawDev: &rawDev,
+	}
+}
+
+func controllingTtyImpl(pid uint32) (ControllingTty, error) {
+	procDir := fmt.Sprintf("/proc/%d", pid)
+	if _, err := os.Stat(procDir); err != nil {
+		return ControllingTty{}, mapReadErrorLinux(pid, err, "controlling_tty")
+	}
+	statBytes, err := readProcFileBounded(filepath.Join(procDir, "stat"), maxProcSmallFileBytes)
+	if err != nil {
+		return ControllingTty{}, mapReadErrorLinux(pid, err, "controlling_tty")
+	}
+	stat, err := parseLinuxStat(string(statBytes))
+	if err != nil {
+		return ControllingTty{}, err
+	}
+	return controllingTtyFromTtyNrLinux(stat.TTYNR), nil
+}
+
+func processCwdImpl(pid uint32) (string, error) {
+	procDir := fmt.Sprintf("/proc/%d", pid)
+	if _, err := os.Stat(procDir); err != nil {
+		return "", mapReadErrorLinux(pid, err, "process_cwd")
+	}
+	cwdLink := filepath.Join(procDir, "cwd")
+
+	mapCwdErr := func(err error) error {
+		if errors.Is(err, os.ErrPermission) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
+			return syserror.PermissionDenied(pid, "process_cwd")
+		}
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ENOENT) {
+			if _, statErr := os.Stat(procDir); statErr != nil {
+				return syserror.NotFound(pid)
+			}
+			return syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
+		}
+		return mapReadErrorLinux(pid, err, "process_cwd")
+	}
+
+	// Stat target inode before and after Readlink so an unlink between calls
+	// cannot leak a " (deleted)" d_path string.
+	var before unix.Stat_t
+	if err := unix.Stat(cwdLink, &before); err != nil {
+		return "", mapCwdErr(err)
+	}
+	if before.Nlink == 0 {
+		return "", syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
+	}
+
+	path, err := os.Readlink(cwdLink)
+	if err != nil {
+		return "", mapCwdErr(err)
+	}
+
+	var after unix.Stat_t
+	if err := unix.Stat(cwdLink, &after); err != nil {
+		return "", mapCwdErr(err)
+	}
+	if after.Nlink == 0 {
+		return "", syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
+	}
+
+	return path, nil
+}
+
+func hostMemoryPressureImpl() (HostMemoryPressureLevel, error) {
+	return "", syserror.NotSupported("host_memory_pressure", "linux")
+}
+
+func childPIDsImpl(ppid uint32) ([]uint32, error) {
+	procDir := fmt.Sprintf("/proc/%d", ppid)
+	if _, err := os.Stat(procDir); err != nil {
+		return nil, mapReadErrorLinux(ppid, err, "child_pids")
+	}
+	// Verify parent readability upfront so inaccessible parents return
+	// PermissionDenied rather than silently appearing childless.
+	if _, err := readProcFileBounded(filepath.Join(procDir, "stat"), maxProcSmallFileBytes); err != nil {
+		return nil, mapReadErrorLinux(ppid, err, "child_pids")
+	}
+
+	// Fast path: /proc/<ppid>/task/*/children (requires CONFIG_PROC_CHILDREN).
+	taskDir := filepath.Join(procDir, "task")
+	taskPermissionDenied := false
+	if taskEntries, err := os.ReadDir(taskDir); err == nil {
+		var children []uint32
+		sawChildrenFile := false
+		for _, entry := range taskEntries {
+			childrenPath := filepath.Join(taskDir, entry.Name(), "children")
+			data, err := readProcFileBounded(childrenPath, maxProcMediumFileBytes)
+			if err == nil {
+				sawChildrenFile = true
+				for _, tok := range strings.Fields(string(data)) {
+					if child, parseErr := strconv.ParseUint(tok, 10, 32); parseErr == nil {
+						c := uint32(child) // #nosec G115 -- ParseUint bitSize 32
+						if c != 0 && c != ppid {
+							children = append(children, c)
+						}
+					}
+				}
+			} else if errors.Is(err, os.ErrPermission) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
+				taskPermissionDenied = true
+			}
+		}
+		if sawChildrenFile && !taskPermissionDenied {
+			return children, nil
+		}
+	} else if errors.Is(err, os.ErrPermission) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
+		taskPermissionDenied = true
+	}
+
+	// Fallback: scan /proc/[pid]/stat ppid field only (never reads cmdline/environ).
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		if errors.Is(err, os.ErrPermission) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
+			return nil, syserror.PermissionDenied(ppid, "child_pids")
+		}
+		return nil, syserror.Internal("failed to read /proc for child_pids: " + err.Error())
+	}
+	var children []uint32
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		pidVal, parseErr := strconv.ParseUint(entry.Name(), 10, 32)
+		if parseErr != nil || pidVal == 0 || uint32(pidVal) == ppid || uint32(pidVal) > MaxSafePID { // #nosec G115 -- ParseUint bitSize 32
+			continue
+		}
+		statBytes, readErr := readProcFileBounded(filepath.Join("/proc", entry.Name(), "stat"), maxProcSmallFileBytes)
+		if readErr != nil {
+			continue
+		}
+		if stat, statErr := parseLinuxStat(string(statBytes)); statErr == nil && stat.PPID == ppid {
+			children = append(children, uint32(pidVal)) // #nosec G115 -- ParseUint bitSize 32
+		}
+	}
+	if len(children) == 0 && taskPermissionDenied {
+		return nil, syserror.PermissionDenied(ppid, "child_pids")
+	}
+	return children, nil
 }

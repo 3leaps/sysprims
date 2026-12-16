@@ -117,10 +117,51 @@ func isValidProcessState(s ProcessState) bool {
 	}
 }
 
+// ControllingTtyStatus describes the controlling terminal attachment state.
+type ControllingTtyStatus string
+
+const (
+	ControllingTtyAttached    ControllingTtyStatus = "attached"
+	ControllingTtyDetached    ControllingTtyStatus = "detached"
+	ControllingTtyUnsupported ControllingTtyStatus = "unsupported"
+)
+
+// ControllingTty represents controlling terminal attachment state for a process.
+//
+// Wire representation matches schemas/process/v1.1.0/process-info.schema.json
+// and Rust's ControllingTty enum:
+//   - Attached:    {"status":"attached","device":"ttys014","raw_dev":268435470}
+//   - Detached:    {"status":"detached"}
+//   - Unsupported: {"status":"unsupported"}
+type ControllingTty struct {
+	Status ControllingTtyStatus `json:"status"`
+	Device *string              `json:"device,omitempty"`
+	RawDev *uint64              `json:"raw_dev,omitempty"`
+}
+
+// HostMemoryPressureLevel represents the host memory pressure level reported by the OS kernel.
+type HostMemoryPressureLevel string
+
+const (
+	HostMemoryPressureNormal   HostMemoryPressureLevel = "normal"
+	HostMemoryPressureWarn     HostMemoryPressureLevel = "warn"
+	HostMemoryPressureCritical HostMemoryPressureLevel = "critical"
+)
+
 // ProcessOptions controls optional enrichment fields during process enumeration.
 type ProcessOptions struct {
-	IncludeEnv     bool `json:"include_env,omitempty"`
-	IncludeThreads bool `json:"include_threads,omitempty"`
+	IncludeEnv            bool `json:"include_env,omitempty"`
+	IncludeThreads        bool `json:"include_threads,omitempty"`
+	OmitCmdline           bool `json:"omit_cmdline,omitempty"`
+	IncludeControllingTTY bool `json:"include_controlling_tty,omitempty"`
+}
+
+// Validate checks that the requested process options are mutually compatible.
+func (o ProcessOptions) Validate() error {
+	if o.IncludeEnv && o.OmitCmdline {
+		return syserror.InvalidArgument("include_env cannot be combined with omit_cmdline")
+	}
+	return nil
 }
 
 // ProcessInfo holds normalized information about a single process.
@@ -138,6 +179,7 @@ type ProcessInfo struct {
 	Cmdline         []string          `json:"cmdline"`
 	Env             map[string]string `json:"env,omitempty"`
 	ThreadCount     *uint32           `json:"thread_count,omitempty"`
+	ControllingTTY  *ControllingTty   `json:"controlling_tty,omitempty"`
 }
 
 func normalizeProcessInfo(p *ProcessInfo) {
@@ -254,6 +296,9 @@ func GetProcessWithOptions(pid uint32, options *ProcessOptions) (*ProcessInfo, e
 	if options != nil {
 		opts = *options
 	}
+	if err := opts.Validate(); err != nil {
+		return nil, err
+	}
 	p, err := getProcessImpl(pid, opts)
 	if err != nil {
 		return nil, err
@@ -297,6 +342,9 @@ func SnapshotFilteredWithOptions(filter *ProcessFilter, options *ProcessOptions)
 	var opts ProcessOptions
 	if options != nil {
 		opts = *options
+	}
+	if err := opts.Validate(); err != nil {
+		return nil, err
 	}
 	all, err := snapshotAllImpl(opts)
 	if err != nil {
@@ -434,6 +482,59 @@ func MemoryFootprintBytes(pid uint32) (uint64, error) {
 		return 0, err
 	}
 	return memoryFootprintBytesImpl(pid)
+}
+
+// ControllingTTY returns the controlling terminal attachment state for a single process.
+//
+// Returns ErrNotFound if the process does not exist and ErrPermissionDenied if
+// access is denied (permission denied is never mapped to a ControllingTty state).
+func ControllingTTY(pid uint32) (ControllingTty, error) {
+	if err := ValidatePID(pid); err != nil {
+		return ControllingTty{}, err
+	}
+	return controllingTtyImpl(pid)
+}
+
+// ProcessCWD returns the current working directory of a process by PID.
+//
+// Platform notes:
+//   - macOS: PROC_PIDVNODEPATHINFO with (vst_dev, vst_ino) unlinked-directory verification.
+//   - Linux: /proc/<pid>/cwd with st_nlink == 0 unlinked-directory detection.
+//   - Windows: supported for current process only; returns ErrNotSupported for other PIDs.
+func ProcessCWD(pid uint32) (string, error) {
+	if err := ValidatePID(pid); err != nil {
+		return "", err
+	}
+	return processCwdImpl(pid)
+}
+
+// HostMemoryPressure returns the current host memory pressure level reported by the OS kernel.
+//
+// Platform notes:
+//   - macOS: reads sysctl kern.memorystatus_vm_pressure_level.
+//   - Linux / Windows: returns ErrNotSupported.
+func HostMemoryPressure() (HostMemoryPressureLevel, error) {
+	return hostMemoryPressureImpl()
+}
+
+// ChildPIDs returns direct child PIDs of ppid, sorted and deduplicated.
+//
+// Distinguishes a missing/inaccessible parent (ErrNotFound / ErrPermissionDenied)
+// from a live parent with zero children (empty slice, nil error).
+func ChildPIDs(ppid uint32) ([]uint32, error) {
+	if err := ValidatePID(ppid); err != nil {
+		return nil, err
+	}
+	children, err := childPIDsImpl(ppid)
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(children)
+	children = slices.Compact(children)
+	if children == nil {
+		children = []uint32{}
+	}
+	return children, nil
 }
 
 // AncestorsResult holds the ancestor chain starting at PID and walking up via PPID.
