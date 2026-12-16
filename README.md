@@ -88,25 +88,25 @@ it.
 
 ## Quick Start
 
-### v0.5.1 Release Coordinates
+### v0.7.0 Release Coordinates
 
-The core release and its language packages share version `0.5.1`, but each
+The core release and its language packages share version `0.7.0`, but each
 ecosystem resolves that version through its own coordinate. Publication
 workflows run from the verified core tag.
 
-| Surface                              | Pin                                                                                                                                                    |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Rust crates                          | `sysprims-core`, `sysprims-evidence`, `sysprims-signal`, `sysprims-session`, `sysprims-proc`, `sysprims-timeout`, and `sysprims-recurrence` at `0.5.1` |
-| Rust workspace                       | Repository tag `v0.5.1`                                                                                                                                |
-| Go module (pure Go, `CGO_ENABLED=0`) | `github.com/3leaps/sysprims/{syserror,signal,session,timeout,proc,evidence,procobserve}@v0.5.1`                                                        |
-| Go recurrence module                 | `github.com/3leaps/sysprims/go/recurrence@v0.5.1`                                                                                                      |
-| Python                               | `pip install sysprims==0.5.1`                                                                                                                          |
-| TypeScript                           | `npm install @3leaps/sysprims@0.5.1`                                                                                                                   |
-| PTY adapter                          | A separate [`sysprims-pty`](https://github.com/3leaps/sysprims-pty) release; use the core revision recorded by that companion release                  |
+| Surface                              | Pin                                                                                                                                                                        |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rust crates                          | `sysprims-catalog`, `sysprims-core`, `sysprims-evidence`, `sysprims-signal`, `sysprims-session`, `sysprims-proc`, `sysprims-timeout`, and `sysprims-recurrence` at `0.7.0` |
+| Rust workspace                       | Repository tag `v0.7.0`                                                                                                                                                    |
+| Go module (pure Go, `CGO_ENABLED=0`) | `github.com/3leaps/sysprims/{catalog,syserror,signal,session,timeout,proc,evidence,procobserve}@v0.7.0`                                                                    |
+| Go recurrence module                 | `github.com/3leaps/sysprims/go/recurrence@v0.7.0`                                                                                                                          |
+| Python                               | `pip install sysprims==0.7.0`                                                                                                                                              |
+| TypeScript                           | `npm install @3leaps/sysprims@0.7.0`                                                                                                                                       |
+| PTY adapter                          | A separate [`sysprims-pty`](https://github.com/3leaps/sysprims-pty) release; use the core revision recorded by that companion release                                      |
 
-The canonical `v0.5.1` and path-prefixed `go/recurrence/v0.5.1` tags identify the same
+The canonical `v0.7.0` and path-prefixed `go/recurrence/v0.7.0` tags identify the same
 core commit. `sysprims-pty` has an independent version and tag lifecycle; it is
-not included in the core tag. Only the seven Rust library crates are published
+not included in the core tag. Only the eight Rust library crates are published
 to crates.io; the CLI, TypeScript N-API crate, and Python `PyO3`
 crate are release-built but not published as Rust crates.
 
@@ -117,9 +117,9 @@ Managed contained spawn is available in Go as `SpawnContained`, in Python as
 
 ```toml
 [dependencies]
-sysprims-timeout = "0.5.1"
-sysprims-signal = "0.5.1"
-sysprims-proc = "0.5.1"
+sysprims-timeout = "0.7.0"
+sysprims-signal = "0.7.0"
+sysprims-proc = "0.7.0"
 ```
 
 ```rust
@@ -314,13 +314,24 @@ killpg(pgid, SIGTERM)?;
 Note: On Windows, `SIGINT` delivery is best-effort and depends on console
 attachment and process group membership.
 
+**Graceful shutdown (`SignalManager`):** `sysprims_signal::manager` (and the
+pure-Go `signal` package) provides a policy-driven signal manager with explicit
+subscriptions, optional double-tap force-exit, shutdown grace deadlines, and
+sticky stop that restores prior dispositions.
+
+**Standalone catalog (`sysprims-catalog`):** Signal and exit-code tables are
+also available standalone in `sysprims-catalog` (`no_std`, zero dependencies,
+`forbid(unsafe_code)`), the pure-Go `catalog` package, Python, and TypeScript.
+
 ### sysprims-proc
 
-Process inspection, enumeration, and open file descriptor visibility.
+Process inspection, enumeration, controlling-terminal and working-directory
+queries, host memory pressure, and open file descriptor visibility.
 
 ```rust
 use sysprims_proc::{
-    get_process_with_options, list_fds, snapshot, snapshot_filtered,
+    child_pids, controlling_tty, get_process_with_options, host_memory_pressure,
+    list_fds, process_cwd, snapshot, snapshot_filtered, snapshot_with_options,
     FdFilter, FdKind, ProcessFilter, ProcessOptions,
 };
 
@@ -331,19 +342,31 @@ for proc in &snap.processes {
 }
 
 // Filter processes
-let filter = ProcessFilter::builder()
-    .name_contains("nginx")
-    .cpu_above(10.0)
-    .build();
+let filter = ProcessFilter {
+    name_contains: Some("nginx".into()),
+    cpu_above: Some(10.0),
+    ..Default::default()
+};
 let filtered = snapshot_filtered(&filter)?;
 
-// Get process with optional env + thread count (proc_ext, v0.1.14)
+// Get process with optional env + thread count
 let info = get_process_with_options(
     pid,
     ProcessOptions::default().with_env().with_threads(),
 )?;
 println!("threads: {:?}", info.thread_count);
 println!("NODE_ENV: {:?}", info.env.as_ref().and_then(|e| e.get("NODE_ENV")));
+
+// Metadata-only snapshot skipping argv kernel reads, with opt-in controlling TTY (Rust-first in v0.7.0)
+let fast_snap = snapshot_with_options(
+    ProcessOptions::default().without_cmdline().with_controlling_tty(),
+)?;
+
+// Direct children, controlling TTY, live CWD, and host memory pressure (Rust-first in v0.7.0)
+let children = child_pids(pid)?;
+let tty = controlling_tty(pid)?;            // Attached | Detached | Unsupported (Windows)
+let cwd = process_cwd(pid)?;                // Err(ResourceUnavailable) if directory was unlinked
+let pressure = host_memory_pressure()?;     // Normal | Warn | Critical (macOS; NotSupported elsewhere)
 
 // Inspect open file descriptors (Linux/macOS)
 let fd_filter = FdFilter { kind: Some(FdKind::File) };
@@ -403,26 +426,30 @@ See [Platform Support Matrix](docs/standards/platform-support.md) for the canoni
 
 **Not supported**: macOS x64 (Intel Macs) - end-of-life hardware.
 
-**Go packages (`CGO_ENABLED=0`)**: All Go packages under `github.com/3leaps/sysprims` (`syserror`, `signal`, `session`, `timeout`, `proc`, `evidence`, `procobserve`, and `go/recurrence`) are pure Go and require no C toolchain or prebuilt static libraries on any platform.
+**Go packages (`CGO_ENABLED=0`)**: All Go packages under `github.com/3leaps/sysprims` (`catalog`, `syserror`, `signal`, `session`, `timeout`, `proc`, `evidence`, `procobserve`, and `go/recurrence`) are pure Go and require no C toolchain or prebuilt static libraries on any platform.
 
 ### Feature Parity
 
-| Feature             | Linux          | macOS                  | Windows       |
-| ------------------- | -------------- | ---------------------- | ------------- |
-| Process tree kill   | setpgid/killpg | setpgid/killpg         | Job Objects   |
-| Signal TERM/KILL    | Native         | Native                 | Mapped        |
-| Signal INT          | Native         | Native                 | Best-effort   |
-| Signal HUP/USR1/2   | Native         | Native                 | Not supported |
-| Process enumeration | /proc          | libproc                | Toolhelp32    |
-| Port enumeration    | /proc/net/\*   | libproc (current user) | Not yet       |
+| Feature              | Linux              | macOS                                 | Windows                            |
+| -------------------- | ------------------ | ------------------------------------- | ---------------------------------- |
+| Process tree kill    | setsid/killpg      | setsid/killpg                         | Job Objects                        |
+| Signal TERM/KILL     | Native             | Native                                | Mapped                             |
+| Signal INT           | Native             | Native                                | Best-effort                        |
+| Signal HUP/USR1/2    | Native             | Native                                | Not supported                      |
+| Process enumeration  | /proc              | libproc                               | Toolhelp32                         |
+| Port enumeration     | /proc/net/\*       | libproc (current user)                | IP Helper API (TCP/UDP)            |
+| Controlling TTY      | `/proc/[pid]/stat` | `e_tdev` + `devname_r`                | `Unsupported`                      |
+| Process CWD          | `/proc/[pid]/cwd`  | `PROC_PIDVNODEPATHINFO`               | Self-PID (`NotSupported` external) |
+| Host memory pressure | `NotSupported`     | `kern.memorystatus_vm_pressure_level` | `NotSupported`                     |
+| Direct child PIDs    | `/proc`            | `libproc`                             | Toolhelp32                         |
 
 ## Language Packages and Bindings
 
-| Language   | Implementation             | Package                                                                                         |
-| ---------- | -------------------------- | ----------------------------------------------------------------------------------------------- |
-| Go         | Pure Go (`CGO_ENABLED=0`)  | `github.com/3leaps/sysprims/{syserror,signal,session,timeout,proc,evidence,procobserve}@v0.5.1` |
-| Python     | Native PyO3 (`cp310-abi3`) | `pip install sysprims==0.5.1`                                                                   |
-| TypeScript | Native N-API (`napi-rs`)   | `npm install @3leaps/sysprims@0.5.1`                                                            |
+| Language   | Implementation             | Package                                                                                                 |
+| ---------- | -------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Go         | Pure Go (`CGO_ENABLED=0`)  | `github.com/3leaps/sysprims/{catalog,syserror,signal,session,timeout,proc,evidence,procobserve}@v0.7.0` |
+| Python     | Native PyO3 (`cp310-abi3`) | `pip install sysprims==0.7.0`                                                                           |
+| TypeScript | Native N-API (`napi-rs`)   | `npm install @3leaps/sysprims@0.7.0`                                                                    |
 
 ### As a Go Library
 
@@ -493,7 +520,7 @@ import {
   procGet,
 } from "@3leaps/sysprims";
 
-// Get process info by PID (with optional env + thread count, v0.1.14)
+// Get process info by PID (with optional env + thread count)
 const proc = procGet(process.pid, { includeEnv: true, includeThreads: true });
 console.log(`Process ${proc.pid}: ${proc.name}`);
 console.log(`NODE_ENV: ${proc.env?.NODE_ENV}`);
