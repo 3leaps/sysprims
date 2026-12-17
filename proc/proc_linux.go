@@ -606,6 +606,36 @@ func controllingTtyImpl(pid uint32) (ControllingTty, error) {
 	return controllingTtyFromTtyNrLinux(stat.TTYNR), nil
 }
 
+func resolvePinnedCwdLinux(
+	pid uint32,
+	fstatNlink func() (uint64, error),
+	readlink func() (string, error),
+	mapErr func(error) error,
+) (string, error) {
+	beforeNlink, err := fstatNlink()
+	if err != nil {
+		return "", mapErr(err)
+	}
+	if beforeNlink == 0 {
+		return "", syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
+	}
+
+	path, err := readlink()
+	if err != nil {
+		return "", mapErr(err)
+	}
+
+	afterNlink, err := fstatNlink()
+	if err != nil {
+		return "", mapErr(err)
+	}
+	if afterNlink == 0 {
+		return "", syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
+	}
+
+	return path, nil
+}
+
 func processCwdImpl(pid uint32) (string, error) {
 	procDir := fmt.Sprintf("/proc/%d", pid)
 	if _, err := os.Stat(procDir); err != nil {
@@ -626,51 +656,30 @@ func processCwdImpl(pid uint32) (string, error) {
 		return mapReadErrorLinux(pid, err, "process_cwd")
 	}
 
-	// Stat target inode before and after Readlink and confirm both stats observe
-	// the exact same (Dev, Ino) with Nlink > 0, retrying briefly on concurrent chdir.
-	const maxAttempts = 3
-	for attempt := 0; attempt < maxAttempts; attempt++ {
-		var before unix.Stat_t
-		if err := unix.Stat(cwdLink, &before); err != nil {
-			return "", mapCwdErr(err)
-		}
-		if before.Nlink == 0 {
-			return "", syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
-		}
-
-		path, err := os.Readlink(cwdLink)
-		if err != nil {
-			return "", mapCwdErr(err)
-		}
-
-		var after unix.Stat_t
-		if err := unix.Stat(cwdLink, &after); err != nil {
-			return "", mapCwdErr(err)
-		}
-		if after.Nlink == 0 {
-			return "", syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
-		}
-		if before.Dev != after.Dev || before.Ino != after.Ino {
-			continue
-		}
-
-		// Bind the Readlink string itself to the observed (Dev, Ino) via Lstat so an
-		// ABA chdir (A -> deleted B -> A) cannot let a deleted path slip through.
-		var pathStat unix.Stat_t
-		if err := unix.Lstat(path, &pathStat); err != nil {
-			if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENOTDIR) {
-				return "", syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
-			}
-			// Ignore EACCES/EPERM on an intermediate directory component; before/after
-			// procfs inode stats already confirmed Nlink > 0 on the same vnode.
-		} else if pathStat.Dev != before.Dev || pathStat.Ino != before.Ino {
-			continue
-		}
-
-		return path, nil
+	// Pin the target's CWD dentry/vfsmount via O_PATH so Fstat and
+	// readlink(/proc/self/fd/<fd>) inspect the exact same directory object
+	// without resolving the rendered path in the observer's mount namespace.
+	fd, err := unix.Open(cwdLink, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return "", mapCwdErr(err)
 	}
+	defer func() { _ = unix.Close(fd) }()
 
-	return "", syserror.ResourceUnavailable(pid, "cwd", "working directory changed during observation")
+	fdLink := fmt.Sprintf("/proc/self/fd/%d", fd)
+	return resolvePinnedCwdLinux(
+		pid,
+		func() (uint64, error) {
+			var st unix.Stat_t
+			if err := unix.Fstat(fd, &st); err != nil {
+				return 0, err
+			}
+			return uint64(st.Nlink), nil // #nosec G115 -- nlink is non-negative
+		},
+		func() (string, error) {
+			return os.Readlink(fdLink)
+		},
+		mapCwdErr,
+	)
 }
 
 func hostMemoryPressureImpl() (HostMemoryPressureLevel, error) {
