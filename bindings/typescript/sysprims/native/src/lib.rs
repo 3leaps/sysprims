@@ -1685,8 +1685,6 @@ struct WireRunWithTimeoutConfig {
     signal: Option<i32>,
     #[serde(default)]
     grouping: WireGroupingMode,
-    #[serde(default)]
-    preserve_status: bool,
 }
 
 #[derive(Debug, serde::Serialize)]
@@ -1760,7 +1758,6 @@ impl Task for RunWithTimeoutTask {
             WireGroupingMode::GroupByDefault => GroupingMode::GroupByDefault,
             WireGroupingMode::Foreground => GroupingMode::Foreground,
         };
-        cfg.preserve_status = wire.preserve_status;
         let timeout = Duration::from_millis(wire.timeout_ms);
         let arg_refs: Vec<&str> = wire.args.iter().map(String::as_str).collect();
         let outcome = match timeout_run_with_timeout(&wire.command, &arg_refs, timeout, cfg) {

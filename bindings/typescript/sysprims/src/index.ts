@@ -1249,20 +1249,12 @@ export async function runWithTimeout(
 			`grouping must be 'group_by_default' or 'foreground', got ${String(grouping)}`,
 		);
 	}
-	const preserveStatus = options.preserveStatus ?? false;
-	if (typeof preserveStatus !== "boolean") {
-		throw new SysprimsError(
-			SysprimsErrorCode.InvalidArgument,
-			"preserveStatus must be a boolean",
-		);
-	}
 
 	const wire: Record<string, unknown> = {
 		command: cmd,
 		args: checkedArgs,
 		timeout_ms: timeoutMs,
 		grouping,
-		preserve_status: preserveStatus,
 	};
 	if (options.killAfterMs !== undefined) {
 		wire.kill_after_ms = validateDuration(

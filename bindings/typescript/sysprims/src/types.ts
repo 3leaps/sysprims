@@ -589,7 +589,6 @@ export interface RunWithTimeoutOptions {
 	killAfterMs?: number;
 	signal?: number;
 	grouping?: TimeoutGroupingMode;
-	preserveStatus?: boolean;
 }
 
 /** Outcome returned by `runWithTimeout`. */
