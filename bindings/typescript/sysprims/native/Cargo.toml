@@ -25,6 +25,7 @@ sysprims-proc.workspace = true
 sysprims-signal.workspace = true
 sysprims-session.workspace = true
 sysprims-timeout.workspace = true
+sysprims-recurrence.workspace = true
 
 [build-dependencies]
 napi-build = "2.6"

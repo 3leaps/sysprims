@@ -906,6 +906,7 @@ dependencies = [
  "serde_json",
  "sysprims-core",
  "sysprims-proc",
+ "sysprims-recurrence",
  "sysprims-session",
  "sysprims-signal",
  "sysprims-timeout",

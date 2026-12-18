@@ -26,10 +26,10 @@ or incompatible narrowing or widening is not.
 
 | Surface | Count | Policy |
 | --- | ---: | --- |
-| N-API runtime functions | 48 | Every function is classified below. |
-| Public TypeScript functions | 44 | All remain public and patch-compatible. |
-| Other public runtime values | 15 | `SysprimsError`, `SysprimsErrorCode`, `CatalogError`, `ContainedProcess`, `ProcessHandle`, `MAX_SAFE_PID`, `SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGKILL`, `SIGPIPE`, `SIGALRM`, `SIGTERM`, `SIGUSR1`, and `SIGUSR2` remain public. |
-| Explicit package-root type exports | 61 | All remain public and patch-compatible. |
+| N-API runtime functions | 57 | Every function is classified below. |
+| Public TypeScript functions | 48 | All remain public and patch-compatible. |
+| Other public runtime values | 19 | `SysprimsError`, `SysprimsErrorCode`, `CatalogError`, `RecurrenceRefusal`, `RecurrenceQueryError`, `RecurrenceRule`, `RECURRENCE_REFUSAL_REASONS`, `ContainedProcess`, `ProcessHandle`, `MAX_SAFE_PID`, `SIGHUP`, `SIGINT`, `SIGQUIT`, `SIGKILL`, `SIGPIPE`, `SIGALRM`, `SIGTERM`, `SIGUSR1`, and `SIGUSR2` remain public. |
+| Explicit package-root type exports | 67 | All remain public and patch-compatible. |
 
 ## Public Capability Matrix
 
@@ -61,7 +61,8 @@ or incompatible narrowing or widening is not.
 | PID-returning grouped spawn | `sysprims_timeout::spawn_in_group` | `sysprimsSpawnInGroup` | `spawnInGroup`; `SpawnInGroupConfig`, `SpawnInGroupResult` | exposed | Unix creates a process group. Windows fails before spawn because a PID cannot retain Job ownership. |
 | Managed contained spawn | `sysprims_timeout::spawn_contained` via the native lifecycle registry | `sysprimsContainmentSpawn` | `spawnContained`; `ContainedProcess`, `SpawnContainedOptions` | exposed | Sole constructor. Always contained. Unix success is `guaranteed` plus `cooperative_group`. Windows fails before spawn. Native code owns the child; callers receive a generation-checked token, never a PID. |
 | Managed containment lifecycle | `sysprims_timeout::managed` registry over `ContainmentGuard` | `sysprimsContainmentIdentity`, `sysprimsContainmentPoll`, `sysprimsContainmentWait`, `sysprimsContainmentTerminate`, `sysprimsContainmentClose` | `ContainedProcess`; `ContainmentSnapshot`, `ContainmentIdentity`, `ContainmentCompletion`, `ContainedProcessWaitOptions` | exposed | Promise/async-worker off the event loop. Wait cancellation abandons the waiter only. Close is deterministic; a finalizer is a leak backstop. Invalid, stale, foreign, and reused tokens fail closed. |
-| Timeout execution | `sysprims_timeout::run_with_timeout` | none | none | excluded | A public asynchronous contract needs separately approved native ownership, cancellation, concurrency limits, Node teardown, and guaranteed child cleanup. A blocking N-API projection would stall the JavaScript event loop. |
+| Timeout execution | `sysprims_timeout::run_with_timeout` | `sysprimsRunWithTimeout` | `runWithTimeout`; `RunWithTimeoutOptions`, `TimeoutGroupingMode`, `TimeoutResult` | exposed | Promise/async-worker off the event loop (`AsyncTask`). Child ownership, timeout escalation, and process-group/Job cleanup run inside Rust before the promise resolves. |
+| RFC 5545 recurrence | `sysprims_recurrence::{RecurrenceRule, tzdb_version, CONTRACT, CORPUS_DIGEST}` | `sysprimsRecurrenceContract`, `sysprimsRecurrenceCorpusDigest`, `sysprimsTzdbVersion`, `sysprimsRecurrenceFromJson`, `sysprimsRecurrenceFromDocumentJson`, `sysprimsRecurrenceFromText`, `sysprimsRecurrenceExpand`, `sysprimsRecurrenceNextAfter` | `RecurrenceRule`, `RecurrenceRefusal`, `RecurrenceQueryError`, `RECURRENCE_REFUSAL_REASONS`, `recurrenceContract`, `recurrenceCorpusDigest`, `tzdbVersion`; `RecurrenceFrequency`, `RecurrenceQueryErrorKind`, `RecurrenceRefusalReason` | exposed | Pure synchronous RFC 5545 recurrence parsing, JCS canonicalization, digesting, and tzdb-bundled expansion (`contract: recurrence/v0`). Exercised against the shared recurrence conformance corpus. |
 | Error values | `sysprims_core::SysprimsError` | N-API call result envelopes | `SysprimsError`, `SysprimsErrorCode` | exposed | Public wrappers convert native result envelopes into exceptions. |
 
 The public type block also includes `JsonObject` only as an internal helper. It
@@ -115,6 +116,15 @@ runtime names shown here.
 | `sysprimsTerminateTree` | `sysprims_terminate_tree` | `terminateTree` | exposed |  |
 | `sysprimsRunSetsid` | `sysprims_run_setsid` | `runSetsid` | exposed |  |
 | `sysprimsRunNohup` | `sysprims_run_nohup` | `runNohup` | exposed |  |
+| `sysprimsRunWithTimeout` | `sysprims_run_with_timeout` | `runWithTimeout` | exposed | Runs on the native async worker pool (`AsyncTask`). |
+| `sysprimsRecurrenceContract` | `sysprims_recurrence_contract` | `recurrenceContract` | exposed |  |
+| `sysprimsRecurrenceCorpusDigest` | `sysprims_recurrence_corpus_digest` | `recurrenceCorpusDigest` | exposed |  |
+| `sysprimsTzdbVersion` | `sysprims_tzdb_version` | `tzdbVersion` | exposed |  |
+| `sysprimsRecurrenceFromJson` | `sysprims_recurrence_from_json` | `RecurrenceRule` | exposed |  |
+| `sysprimsRecurrenceFromDocumentJson` | `sysprims_recurrence_from_document_json` | `RecurrenceRule` | exposed |  |
+| `sysprimsRecurrenceFromText` | `sysprims_recurrence_from_text` | `RecurrenceRule` | exposed |  |
+| `sysprimsRecurrenceExpand` | `sysprims_recurrence_expand` | `RecurrenceRule` | exposed |  |
+| `sysprimsRecurrenceNextAfter` | `sysprims_recurrence_next_after` | `RecurrenceRule` | exposed |  |
 | `sysprimsSpawnInGroup` | `sysprims_spawn_in_group` | `spawnInGroup` | exposed |  |
 | `sysprimsContainmentSpawn` | `sysprims_timeout::containment_spawn` | `spawnContained` | exposed | Native token is a bigint, never a JavaScript number. |
 | `sysprimsContainmentIdentity` | `sysprims_timeout::containment_identity` | `ContainedProcess` | exposed |  |
@@ -160,7 +170,7 @@ rather than claiming physical encapsulation.
 
 ## Public Type Export Inventory
 
-The emitted package root must continue to export these 61 explicit type names:
+The emitted package root must continue to export these 67 explicit type names:
 
 `AncestorsOptions`, `AncestorsResult`, `BatchKillFailure`, `BatchKillResult`,
 `CatalogDoubleTapDefaults`, `CatalogErrorCode`, `CatalogExitCode`,
@@ -175,13 +185,17 @@ The emitted package root must continue to export these 61 explicit type names:
 `GuardEvent`, `GuardRule`, `KillDescendantsFailure`, `KillDescendantsOptions`,
 `KillDescendantsResult`, `OpenProcessHandleOptions`, `PortBinding`,
 `PortBindingsSnapshot`, `PortFilter`, `ProcessFilter`, `ProcessInfo`,
-`ProcessOptions`, `ProcessSnapshot`, `ProcessState`, `Protocol`, `RunNohupConfig`,
-`RunSetsidConfig`, `SessionIdentifierProvenance`, `SessionKind`,
+`ProcessOptions`, `ProcessSnapshot`, `ProcessState`, `Protocol`,
+`RecurrenceFrequency`, `RecurrenceQueryErrorKind`, `RecurrenceRefusalReason`,
+`RunNohupConfig`, `RunSetsidConfig`, `RunWithTimeoutOptions`,
+`SessionIdentifierProvenance`, `SessionKind`,
 `SessionSpawnResult`, `SessionSpawnStatus`, `SessionSpawnVerb`, `SignalBinding`,
 `SpawnContainedOptions`, `SpawnInGroupConfig`, `SpawnInGroupResult`,
-`TerminateTreeConfig`, `TerminateTreeResult`, and `WaitPidResult`.
+`TerminateTreeConfig`, `TerminateTreeResult`, `TimeoutGroupingMode`,
+`TimeoutResult`, and `WaitPidResult`.
 
-`CatalogError`, `ContainedProcess`, `ProcessHandle`, `SysprimsError`, and
+`CatalogError`, `ContainedProcess`, `ProcessHandle`, `RecurrenceQueryError`,
+`RecurrenceRefusal`, `RecurrenceRule`, `SysprimsError`, and
 `SysprimsErrorCode` also remain available in both the value and type
 namespaces. `FdInfo` and
 `FdKind` remain package-root type exports because existing public `FdSnapshot`

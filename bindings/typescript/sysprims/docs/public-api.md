@@ -4,7 +4,7 @@
 
 This document is generated from emitted package declarations and the reviewed native surface contract. See [Capability Intent Matrix](capability-intent-matrix.md) for policy and lifecycle rationale.
 
-Summary: 59 public values, 68 public types, and 48 N-API callables.
+Summary: 67 public values, 77 public types, and 57 N-API callables.
 
 ## Public Values
 
@@ -12,6 +12,10 @@ Summary: 59 public values, 68 public types, and 48 N-API callables.
 - `ContainedProcess`: `class` (Managed containment lifecycle)
 - `MAX_SAFE_PID`: `2147483647` (Signal one process)
 - `ProcessHandle`: `class` (Process-bound signal and exit handle)
+- `RECURRENCE_REFUSAL_REASONS`: `readonly RecurrenceRefusalReason[]` (RFC 5545 recurrence)
+- `RecurrenceQueryError`: `class` (RFC 5545 recurrence)
+- `RecurrenceRefusal`: `class` (RFC 5545 recurrence)
+- `RecurrenceRule`: `class` (RFC 5545 recurrence)
 - `SIGALRM`: `14` (Signal one process)
 - `SIGHUP`: `1` (Signal one process)
 - `SIGINT`: `2` (Signal one process)
@@ -47,11 +51,14 @@ Summary: 59 public values, 68 public types, and 48 N-API callables.
 - `openProcessHandleVerified`: `(pid: number, expectedStartIdentity: string): ProcessHandle` (Process-bound signal and exit handle)
 - `procGet`: `(pid: number, options?: ProcessOptions \| undefined): ProcessInfo` (Process lookup)
 - `processList`: `(filter?: ProcessFilter \| undefined, options?: ProcessOptions \| undefined): ProcessSnapshot` (Process snapshot)
+- `recurrenceContract`: `(): string` (RFC 5545 recurrence)
+- `recurrenceCorpusDigest`: `(): string` (RFC 5545 recurrence)
 - `resolveSignal`: `(query: string): CatalogSignal` (Process catalog lookups)
 - `resolveSignalName`: `(signalName: string): number` (Signal catalog and name-based dispatch)
 - `resolveSignalNumber`: `(platform: CatalogPlatform, number: number): CatalogSignal` (Process catalog lookups)
 - `runNohup`: `(config: RunNohupConfig): SessionSpawnResult` (Nohup spawn)
 - `runSetsid`: `(config: RunSetsidConfig): SessionSpawnResult` (New session spawn)
+- `runWithTimeout`: `(command: string, args: string[], options: RunWithTimeoutOptions): Promise<TimeoutResult>` (Timeout execution)
 - `selfPGID`: `(): number` (Current process group)
 - `selfSID`: `(): number` (Current session)
 - `shellPresentation`: `(): CatalogShellPresentation` (Process catalog lookups)
@@ -64,6 +71,7 @@ Summary: 59 public values, 68 public types, and 48 N-API callables.
 - `terminateGroup`: `(pgid: number): void` (Signal one process group)
 - `terminateMany`: `(pids: number[]): BatchKillResult` (JavaScript batch signal conveniences)
 - `terminateTree`: `(pid: number, config?: TerminateTreeConfig \| undefined): TerminateTreeResult` (PID-based tree termination)
+- `tzdbVersion`: `(): string` (RFC 5545 recurrence)
 - `validatePgid`: `(value: number, name?: string \| undefined): number` (Signal one process group)
 - `validatePid`: `(value: number, name?: string \| undefined): number` (Signal one process)
 - `waitPID`: `(pid: number, timeoutMs: number): WaitPidResult` (PID wait)
@@ -122,8 +130,15 @@ Summary: 59 public values, 68 public types, and 48 N-API callables.
 - `ProcessSnapshot`: export interface ProcessSnapshot { schema_id: string; timestamp: string; processes: ProcessInfo[]; } (Process snapshot)
 - `ProcessState`: export type ProcessState = "running" | "sleeping" | "stopped" | "zombie" | "unknown"; (Process lookup)
 - `Protocol`: export type Protocol = "tcp" | "udp"; (Listening ports)
+- `RecurrenceFrequency`: export type RecurrenceFrequency = "MINUTELY" | "HOURLY" | "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY"; (RFC 5545 recurrence)
+- `RecurrenceQueryError`: export declare class RecurrenceQueryError extends Error { readonly kind: RecurrenceQueryErrorKind; readonly detail: string; constructor(kind: RecurrenceQueryErrorKind, detail: string); } (RFC 5545 recurrence)
+- `RecurrenceQueryErrorKind`: export type RecurrenceQueryErrorKind = "reversed_range" | "search_limit_exceeded"; (RFC 5545 recurrence)
+- `RecurrenceRefusal`: export declare class RecurrenceRefusal extends Error { readonly reason: RecurrenceRefusalReason; readonly detail: string; constructor(reason: RecurrenceRefusalReason, detail: string); } (RFC 5545 recurrence)
+- `RecurrenceRefusalReason`: export type RecurrenceRefusalReason = "invalid_rule" | "invalid_text" | "unsupported_part" | "invalid_tzid" | "invalid_date" | "dtstart_not_synchronized"; (RFC 5545 recurrence)
+- `RecurrenceRule`: export declare class RecurrenceRule { #private; private constructor(); static fromJson(data: Uint8Array | string): RecurrenceRule; static fromDocumentJson(data: Uint8Array | string): RecurrenceRule; static fromText(lines: readonly string[]): RecurrenceRule; get dtstart(): string; get tzid(): string; get freq(): RecurrenceFrequency; toCanonicalJson(): Uint8Array; digest(): string; toText(): string[]; expand(fromUtc: string, toUtc: string, limit: number): string[]; nextAfter(afterUtc: string): string | null; equals(other: RecurrenceRule): boolean; } (RFC 5545 recurrence)
 - `RunNohupConfig`: export interface RunNohupConfig { schema_id?: string; argv: string[]; cwd?: string | null; env?: Record<string, string> | null; wait?: boolean; output_file?: string | null; } (Nohup spawn)
 - `RunSetsidConfig`: export interface RunSetsidConfig { schema_id?: string; argv: string[]; cwd?: string | null; env?: Record<string, string> | null; wait?: boolean; } (New session spawn)
+- `RunWithTimeoutOptions`: export interface RunWithTimeoutOptions { timeoutMs: number; killAfterMs?: number; signal?: number; grouping?: TimeoutGroupingMode; preserveStatus?: boolean; } (Timeout execution)
 - `SessionIdentifierProvenance`: export type SessionIdentifierProvenance = "setsid_structural_child_pid" | "caller_context_before_spawn"; (New session spawn)
 - `SessionKind`: export type SessionKind = "new_session" | "inherited_session"; (New session spawn)
 - `SessionSpawnResult`: export interface SessionSpawnResult { schema_id: string; timestamp: string; platform: string; verb: SessionSpawnVerb; status: SessionSpawnStatus; pid: number | null; sid: number | null; pgid: number | null; session_kind: SessionKind; identifier_provenance: SessionIdentifierProvenance; exit_code: number | null; signal: number | null; output_file: string | null; warnings: string[]; } (New session spawn)
@@ -137,6 +152,8 @@ Summary: 59 public values, 68 public types, and 48 N-API callables.
 - `SysprimsErrorCode`: export type SysprimsErrorCode = (typeof SysprimsErrorCode)[keyof typeof SysprimsErrorCode]; (Error values)
 - `TerminateTreeConfig`: export interface TerminateTreeConfig { schema_id?: string; grace_timeout_ms?: number | null; kill_timeout_ms?: number | null; signal?: number | null; kill_signal?: number | null; } (PID-based tree termination)
 - `TerminateTreeResult`: export interface TerminateTreeResult { schema_id: string; timestamp: string; platform: string; pid: number; pgid?: number | null; signal_sent: number; kill_signal?: number | null; escalated: boolean; exited: boolean; timed_out: boolean; tree_kill_reliability: "guaranteed" | "best_effort"; warnings: string[]; } (PID-based tree termination)
+- `TimeoutGroupingMode`: export type TimeoutGroupingMode = "group_by_default" | "foreground"; (Timeout execution)
+- `TimeoutResult`: export interface TimeoutResult { schema_id: string; status: "completed" | "timed_out"; exit_code?: number; signal_sent?: number; escalated?: boolean; tree_kill_reliability?: "guaranteed" | "unproven" | "best_effort"; } (Timeout execution)
 - `WaitPidResult`: export interface WaitPidResult { schema_id: string; timestamp: string; platform: string; pid: number; exited: boolean; timed_out: boolean; exit_code?: number | null; warnings: string[]; } (PID wait)
 
 ## N-API Runtime Callables
@@ -179,9 +196,17 @@ Summary: 59 public values, 68 public types, and 48 N-API callables.
 - `sysprimsProcessHandleExited`: exposed; public mapping: `ProcessHandle`
 - `sysprimsProcessHandleOpen`: exposed; public mapping: `openProcessHandle`, `openProcessHandleVerified`
 - `sysprimsProcessHandleSignal`: exposed; public mapping: `ProcessHandle`
+- `sysprimsRecurrenceContract`: exposed; public mapping: `recurrenceContract`
+- `sysprimsRecurrenceCorpusDigest`: exposed; public mapping: `recurrenceCorpusDigest`
+- `sysprimsRecurrenceExpand`: exposed; public mapping: `RecurrenceRule`
+- `sysprimsRecurrenceFromDocumentJson`: exposed; public mapping: `RecurrenceRule`
+- `sysprimsRecurrenceFromJson`: exposed; public mapping: `RecurrenceRule`
+- `sysprimsRecurrenceFromText`: exposed; public mapping: `RecurrenceRule`
+- `sysprimsRecurrenceNextAfter`: exposed; public mapping: `RecurrenceRule`
 - `sysprimsResolveSignalName`: exposed; public mapping: `ProcessHandle`, `resolveSignalName`
 - `sysprimsRunNohup`: exposed; public mapping: `runNohup`
 - `sysprimsRunSetsid`: exposed; public mapping: `runSetsid`
+- `sysprimsRunWithTimeout`: exposed; public mapping: `runWithTimeout`
 - `sysprimsSelfGetpgid`: exposed; public mapping: `selfPGID`
 - `sysprimsSelfGetsid`: exposed; public mapping: `selfSID`
 - `sysprimsSignalSend`: exposed; public mapping: `signalSend`
@@ -189,3 +214,4 @@ Summary: 59 public values, 68 public types, and 48 N-API callables.
 - `sysprimsSpawnInGroup`: exposed; public mapping: `spawnInGroup`
 - `sysprimsTerminate`: exposed; public mapping: `terminate`
 - `sysprimsTerminateTree`: exposed; public mapping: `terminateTree`
+- `sysprimsTzdbVersion`: exposed; public mapping: `tzdbVersion`

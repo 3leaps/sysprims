@@ -1,24 +1,11 @@
 {
-  "matrixSha256": "aabfb0f3759c4d40eb9736516d3022dc6b0e20329b6384a43bd842baf98c4287",
+  "matrixSha256": "3ae94c98708ffd026b9ce40fdc9c7802113ac7e8fef8cd2303b7bdf9788cc700",
   "publicValues": {
-    "CatalogError": "Process catalog lookups",
-    "ContainedProcess": "Managed containment lifecycle",
-    "MAX_SAFE_PID": "Signal one process",
-    "ProcessHandle": "Process-bound signal and exit handle",
-    "SIGALRM": "Signal one process",
-    "SIGHUP": "Signal one process",
-    "SIGINT": "Signal one process",
-    "SIGKILL": "Signal one process",
-    "SIGPIPE": "Signal one process",
-    "SIGQUIT": "Signal one process",
-    "SIGTERM": "Signal one process",
-    "SIGUSR1": "Signal one process",
-    "SIGUSR2": "Signal one process",
-    "SysprimsError": "Error values",
-    "SysprimsErrorCode": "Error values",
     "ancestors": "Ancestor traversal",
+    "CatalogError": "Process catalog lookups",
     "catalogSource": "Process catalog lookups",
     "compareProfileCode": "Process catalog lookups",
+    "ContainedProcess": "Managed containment lifecycle",
     "descendants": "Descendant traversal",
     "exitCodeInfo": "Process catalog lookups",
     "forceKill": "Forced direct termination",
@@ -31,32 +18,53 @@
     "killGroupByName": "Signal catalog and name-based dispatch",
     "killMany": "JavaScript batch signal conveniences",
     "listCatalogSignals": "Process catalog lookups",
-    "listFds": "File descriptor listing",
     "listeningPorts": "Listening ports",
+    "listFds": "File descriptor listing",
     "mapBsdToFulmen": "Process catalog lookups",
     "mapFulmenToBsd": "Process catalog lookups",
     "matchSignalNames": "Signal catalog and name-based dispatch",
+    "MAX_SAFE_PID": "Signal one process",
     "openProcessHandle": "Process-bound signal and exit handle",
     "openProcessHandleVerified": "Process-bound signal and exit handle",
-    "procGet": "Process lookup",
+    "ProcessHandle": "Process-bound signal and exit handle",
     "processList": "Process snapshot",
+    "procGet": "Process lookup",
+    "RECURRENCE_REFUSAL_REASONS": "RFC 5545 recurrence",
+    "recurrenceContract": "RFC 5545 recurrence",
+    "recurrenceCorpusDigest": "RFC 5545 recurrence",
+    "RecurrenceQueryError": "RFC 5545 recurrence",
+    "RecurrenceRefusal": "RFC 5545 recurrence",
+    "RecurrenceRule": "RFC 5545 recurrence",
     "resolveSignal": "Process catalog lookups",
     "resolveSignalName": "Signal catalog and name-based dispatch",
     "resolveSignalNumber": "Process catalog lookups",
     "runNohup": "Nohup spawn",
     "runSetsid": "New session spawn",
+    "runWithTimeout": "Timeout execution",
     "selfPGID": "Current process group",
     "selfSID": "Current session",
     "shellPresentation": "Process catalog lookups",
     "shellSignalExitCode": "Process catalog lookups",
+    "SIGALRM": "Signal one process",
+    "SIGHUP": "Signal one process",
+    "SIGINT": "Signal one process",
+    "SIGKILL": "Signal one process",
     "signalSend": "Signal one process",
     "signalSendGroup": "Signal one process group",
+    "SIGPIPE": "Signal one process",
+    "SIGQUIT": "Signal one process",
+    "SIGTERM": "Signal one process",
+    "SIGUSR1": "Signal one process",
+    "SIGUSR2": "Signal one process",
     "spawnContained": "Managed contained spawn",
     "spawnInGroup": "PID-returning grouped spawn",
+    "SysprimsError": "Error values",
+    "SysprimsErrorCode": "Error values",
     "terminate": "Graceful direct termination",
     "terminateGroup": "Signal one process group",
     "terminateMany": "JavaScript batch signal conveniences",
     "terminateTree": "PID-based tree termination",
+    "tzdbVersion": "RFC 5545 recurrence",
     "validatePgid": "Signal one process group",
     "validatePid": "Signal one process",
     "waitPID": "PID wait"
@@ -114,8 +122,15 @@
     "ProcessSnapshot": "Process snapshot",
     "ProcessState": "Process lookup",
     "Protocol": "Listening ports",
+    "RecurrenceFrequency": "RFC 5545 recurrence",
+    "RecurrenceQueryError": "RFC 5545 recurrence",
+    "RecurrenceQueryErrorKind": "RFC 5545 recurrence",
+    "RecurrenceRefusal": "RFC 5545 recurrence",
+    "RecurrenceRefusalReason": "RFC 5545 recurrence",
+    "RecurrenceRule": "RFC 5545 recurrence",
     "RunNohupConfig": "Nohup spawn",
     "RunSetsidConfig": "New session spawn",
+    "RunWithTimeoutOptions": "Timeout execution",
     "SessionIdentifierProvenance": "New session spawn",
     "SessionKind": "New session spawn",
     "SessionSpawnResult": "New session spawn",
@@ -129,6 +144,8 @@
     "SysprimsErrorCode": "Error values",
     "TerminateTreeConfig": "PID-based tree termination",
     "TerminateTreeResult": "PID-based tree termination",
+    "TimeoutGroupingMode": "Timeout execution",
+    "TimeoutResult": "Timeout execution",
     "WaitPidResult": "PID wait"
   },
   "napi": {
@@ -280,6 +297,31 @@
         "descendants"
       ]
     },
+    "sysprimsProcessHandleClose": {
+      "disposition": "exposed",
+      "public": [
+        "ProcessHandle"
+      ]
+    },
+    "sysprimsProcessHandleExited": {
+      "disposition": "exposed",
+      "public": [
+        "ProcessHandle"
+      ]
+    },
+    "sysprimsProcessHandleOpen": {
+      "disposition": "exposed",
+      "public": [
+        "openProcessHandle",
+        "openProcessHandleVerified"
+      ]
+    },
+    "sysprimsProcessHandleSignal": {
+      "disposition": "exposed",
+      "public": [
+        "ProcessHandle"
+      ]
+    },
     "sysprimsProcGet": {
       "disposition": "internal-only",
       "public": []
@@ -306,6 +348,12 @@
       "disposition": "internal-only",
       "public": []
     },
+    "sysprimsProcListeningPorts": {
+      "disposition": "exposed",
+      "public": [
+        "listeningPorts"
+      ]
+    },
     "sysprimsProcListEx": {
       "disposition": "exposed",
       "public": [
@@ -318,41 +366,52 @@
         "listFds"
       ]
     },
-    "sysprimsProcListeningPorts": {
-      "disposition": "exposed",
-      "public": [
-        "listeningPorts"
-      ]
-    },
     "sysprimsProcWaitPid": {
       "disposition": "exposed",
       "public": [
         "waitPID"
       ]
     },
-    "sysprimsProcessHandleClose": {
+    "sysprimsRecurrenceContract": {
       "disposition": "exposed",
       "public": [
-        "ProcessHandle"
+        "recurrenceContract"
       ]
     },
-    "sysprimsProcessHandleExited": {
+    "sysprimsRecurrenceCorpusDigest": {
       "disposition": "exposed",
       "public": [
-        "ProcessHandle"
+        "recurrenceCorpusDigest"
       ]
     },
-    "sysprimsProcessHandleOpen": {
+    "sysprimsRecurrenceExpand": {
       "disposition": "exposed",
       "public": [
-        "openProcessHandle",
-        "openProcessHandleVerified"
+        "RecurrenceRule"
       ]
     },
-    "sysprimsProcessHandleSignal": {
+    "sysprimsRecurrenceFromDocumentJson": {
       "disposition": "exposed",
       "public": [
-        "ProcessHandle"
+        "RecurrenceRule"
+      ]
+    },
+    "sysprimsRecurrenceFromJson": {
+      "disposition": "exposed",
+      "public": [
+        "RecurrenceRule"
+      ]
+    },
+    "sysprimsRecurrenceFromText": {
+      "disposition": "exposed",
+      "public": [
+        "RecurrenceRule"
+      ]
+    },
+    "sysprimsRecurrenceNextAfter": {
+      "disposition": "exposed",
+      "public": [
+        "RecurrenceRule"
       ]
     },
     "sysprimsResolveSignalName": {
@@ -372,6 +431,12 @@
       "disposition": "exposed",
       "public": [
         "runSetsid"
+      ]
+    },
+    "sysprimsRunWithTimeout": {
+      "disposition": "exposed",
+      "public": [
+        "runWithTimeout"
       ]
     },
     "sysprimsSelfGetpgid": {
@@ -416,6 +481,12 @@
       "disposition": "exposed",
       "public": [
         "terminateTree"
+      ]
+    },
+    "sysprimsTzdbVersion": {
+      "disposition": "exposed",
+      "public": [
+        "tzdbVersion"
       ]
     }
   }
