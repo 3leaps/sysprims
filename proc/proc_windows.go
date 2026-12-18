@@ -7,6 +7,7 @@ import (
 	"errors"
 	"math"
 	"net/netip"
+	"os"
 	"runtime"
 	"sort"
 	"time"
@@ -67,7 +68,7 @@ func filetimeTo100Ns(ft windows.Filetime) uint64 {
 	return (uint64(ft.HighDateTime) << 32) | uint64(ft.LowDateTime)
 }
 
-func enrichProcessWindows(info *ProcessInfo) {
+func enrichProcessWindows(info *ProcessInfo, opts ProcessOptions) {
 	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, info.PID)
 	if err != nil {
 		return
@@ -123,7 +124,7 @@ func enrichProcessWindows(info *ProcessInfo) {
 		s := windows.UTF16ToString(pathBuf[:pathLen])
 		if s != "" {
 			info.ExePath = &s
-			if len(info.Cmdline) == 0 {
+			if !opts.OmitCmdline && len(info.Cmdline) == 0 {
 				info.Cmdline = []string{s}
 			}
 		}
@@ -138,18 +139,24 @@ func entryToProcessInfoWindows(pe *windows.ProcessEntry32, opts ProcessOptions) 
 		threadCount = &tc
 	}
 	cmdline := []string{}
-	if name != "" {
+	if !opts.OmitCmdline && name != "" {
 		cmdline = []string{name}
 	}
-	info := ProcessInfo{
-		PID:         pe.ProcessID,
-		PPID:        pe.ParentProcessID,
-		Name:        name,
-		State:       StateRunning,
-		Cmdline:     cmdline,
-		ThreadCount: threadCount,
+	var controllingTTY *ControllingTty
+	if opts.IncludeControllingTTY {
+		tty := ControllingTty{Status: ControllingTtyUnsupported}
+		controllingTTY = &tty
 	}
-	enrichProcessWindows(&info)
+	info := ProcessInfo{
+		PID:            pe.ProcessID,
+		PPID:           pe.ParentProcessID,
+		Name:           name,
+		State:          StateRunning,
+		Cmdline:        cmdline,
+		ThreadCount:    threadCount,
+		ControllingTTY: controllingTTY,
+	}
+	enrichProcessWindows(&info, opts)
 	return info
 }
 
@@ -534,4 +541,70 @@ func memoryFootprintBytesImpl(pid uint32) (uint64, error) {
 		return 0, syserror.Internal("GetProcessMemoryInfo failed: " + callErr.Error())
 	}
 	return uint64(pmc.PrivateUsage), nil
+}
+
+func controllingTtyImpl(_ uint32) (ControllingTty, error) {
+	return ControllingTty{Status: ControllingTtyUnsupported}, nil
+}
+
+func windowsErrno(err error) int32 {
+	var errno windows.Errno
+	if errors.As(err, &errno) {
+		return int32(errno) // #nosec G115 -- Win32 error code fits int32
+	}
+	return 0
+}
+
+func processCwdImpl(pid uint32) (string, error) {
+	if int(pid) == os.Getpid() {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", syserror.System("GetCurrentDirectoryW failed: "+err.Error(), windowsErrno(err))
+		}
+		return wd, nil
+	}
+	return "", syserror.NotSupported("process_cwd (not implemented for other processes)", "windows")
+}
+
+func hostMemoryPressureImpl() (HostMemoryPressureLevel, error) {
+	return "", syserror.NotSupported("host_memory_pressure", "windows")
+}
+
+func childPIDsImpl(ppid uint32) ([]uint32, error) {
+	snap, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
+	if err != nil {
+		return nil, syserror.Internal("CreateToolhelp32Snapshot failed: " + err.Error())
+	}
+	defer func() { _ = windows.CloseHandle(snap) }()
+
+	var pe windows.ProcessEntry32
+	pe.Size = uint32(unsafe.Sizeof(pe))
+	if err := windows.Process32First(snap, &pe); err != nil {
+		if errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+			return nil, syserror.NotFound(ppid)
+		}
+		return nil, syserror.System("Process32First failed: "+err.Error(), windowsErrno(err))
+	}
+
+	var children []uint32
+	parentFound := false
+	for {
+		if pe.ProcessID == ppid {
+			parentFound = true
+		}
+		if pe.ParentProcessID == ppid && pe.ProcessID != 0 && pe.ProcessID != ppid {
+			children = append(children, pe.ProcessID)
+		}
+		pe.Size = uint32(unsafe.Sizeof(pe))
+		if err := windows.Process32Next(snap, &pe); err != nil {
+			if !errors.Is(err, windows.ERROR_NO_MORE_FILES) {
+				return nil, syserror.System("Process32Next failed: "+err.Error(), windowsErrno(err))
+			}
+			break
+		}
+	}
+	if !parentFound {
+		return nil, syserror.NotFound(ppid)
+	}
+	return children, nil
 }

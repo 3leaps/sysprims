@@ -72,6 +72,7 @@ type linuxStatFields struct {
 	Name       string
 	State      ProcessState
 	PPID       uint32
+	TTYNR      int32
 	UTimeTicks uint64
 	STimeTicks uint64
 	StartTicks uint64
@@ -114,6 +115,7 @@ func parseLinuxStat(content string) (linuxStatFields, error) {
 	}
 
 	ppid, _ := strconv.ParseUint(rest[1], 10, 32)
+	ttyNr, _ := strconv.ParseInt(rest[4], 10, 32)
 	utime, _ := strconv.ParseUint(rest[11], 10, 64)
 	stime, _ := strconv.ParseUint(rest[12], 10, 64)
 	starttime, _ := strconv.ParseUint(rest[19], 10, 64)
@@ -122,6 +124,7 @@ func parseLinuxStat(content string) (linuxStatFields, error) {
 		Name:       name,
 		State:      state,
 		PPID:       uint32(ppid),
+		TTYNR:      int32(ttyNr),
 		UTimeTicks: utime,
 		STimeTicks: stime,
 		StartTicks: starttime,

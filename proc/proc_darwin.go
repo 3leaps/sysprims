@@ -26,17 +26,24 @@ const (
 	procInfoCallPIDFDInfo = 3
 	procInfoCallPIDRusage = 9
 
-	procAllPIDs = 1
+	procAllPIDs  = 1
+	procPPIDOnly = 6
 
-	procPIDListFDs   = 1
-	procPIDTBSDInfo  = 3
-	procPIDTaskInfo  = 4
-	procPIDPathInfo  = 11
-	procPIDFDVnode   = 2
-	procPIDFDSocket  = 3
-	proxFDTypeVnode  = 1
-	proxFDTypeSocket = 2
-	proxFDTypePipe   = 6
+	procPIDListFDs       = 1
+	procPIDTBSDInfo      = 3
+	procPIDTaskInfo      = 4
+	procPIDVnodePathInfo = 9
+	procPIDPathInfo      = 11
+	procPIDFDVnode       = 2
+	procPIDFDSocket      = 3
+	proxFDTypeVnode      = 1
+	proxFDTypeSocket     = 2
+	proxFDTypePipe       = 6
+
+	darwinNodev                   uint32 = 0xffffffff
+	darwinVnodePathInfoSize              = 2352 // 2 * (152-byte vnode_info + 1024-byte vip_path)
+	darwinVnodePathCdirPathOffset        = 152
+	darwinVnodePathCdirPathEnd           = 152 + darwinMaxPathLen
 
 	darwinRusageInfoV2              = 2
 	darwinRusageInfoV2Size          = 160 // 16-byte ri_uuid + 18 * uint64
@@ -71,6 +78,7 @@ type darwinBSDInfo struct {
 	Comm        string
 	Name        string
 	PGID        uint32
+	ETdev       uint32
 	StartTVSec  uint64
 	StartTVUsec uint64
 }
@@ -210,6 +218,7 @@ func getBSDInfoDarwin(pid uint32) (*darwinBSDInfo, error) {
 		Comm:        cStringFromBytes(buf[48:64]),
 		Name:        cStringFromBytes(buf[64:96]),
 		PGID:        binary.LittleEndian.Uint32(buf[100:104]),
+		ETdev:       binary.LittleEndian.Uint32(buf[108:112]),
 		StartTVSec:  binary.LittleEndian.Uint64(buf[120:128]),
 		StartTVUsec: binary.LittleEndian.Uint64(buf[128:136]),
 	}
@@ -327,18 +336,28 @@ func readProcessInfoDarwin(pid uint32, opts ProcessOptions) (*ProcessInfo, error
 		state = StateUnknown
 	}
 
-	procargs := readProcargsDarwin(pid)
-	cmdline := parseDarwinProcargsCmdline(procargs)
-
+	var cmdline []string
 	var env map[string]string
-	if opts.IncludeEnv && len(procargs) > 0 {
-		env = parseDarwinProcargsEnv(procargs)
+	if opts.OmitCmdline {
+		cmdline = []string{}
+	} else {
+		procargs := readProcargsDarwin(pid)
+		cmdline = parseDarwinProcargsCmdline(procargs)
+		if opts.IncludeEnv && len(procargs) > 0 {
+			env = parseDarwinProcargsEnv(procargs)
+		}
 	}
 
 	var threadCount *uint32
 	if opts.IncludeThreads && task != nil && task.ThreadNum > 0 {
 		tc := uint32(task.ThreadNum)
 		threadCount = &tc
+	}
+
+	var controllingTTY *ControllingTty
+	if opts.IncludeControllingTTY {
+		tty := controllingTtyFromTdevDarwin(bsd.ETdev)
+		controllingTTY = &tty
 	}
 
 	name = guardDiscoveryName(cmdline, name)
@@ -357,6 +376,7 @@ func readProcessInfoDarwin(pid uint32, opts ProcessOptions) (*ProcessInfo, error
 		Cmdline:         cmdline,
 		Env:             env,
 		ThreadCount:     threadCount,
+		ControllingTTY:  controllingTTY,
 	}, nil
 }
 
@@ -772,4 +792,208 @@ func memoryFootprintBytesImpl(pid uint32) (uint64, error) {
 		return 0, syserror.Internal(fmt.Sprintf("proc_pid_rusage(RUSAGE_INFO_V2) failed for PID %d: %v", pid, err))
 	}
 	return binary.LittleEndian.Uint64(buf[darwinRusagePhysFootprintOffset : darwinRusagePhysFootprintOffset+8]), nil
+}
+
+func resolveDarwinTtyDevice(eTdev uint32) *string {
+	// Fast path for macOS UNIX98 PTY slaves (/dev/ttysNNN, major 16).
+	major := (eTdev >> 24) & 0xff
+	minor := eTdev & 0x00ffffff
+	if major == 16 && minor < 10000 {
+		candidate := fmt.Sprintf("ttys%03d", minor)
+		var st unix.Stat_t
+		if err := unix.Lstat("/dev/"+candidate, &st); err == nil {
+			if (st.Mode&unix.S_IFMT) == unix.S_IFCHR && uint32(st.Rdev) == eTdev { // #nosec G115 -- macOS dev_t is 32-bit
+				return &candidate
+			}
+		}
+	}
+
+	// Fallback: scan /dev character devices for matching rdev.
+	entries, err := os.ReadDir("/dev")
+	if err != nil {
+		return nil
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if name == "" || name == "??" {
+			continue
+		}
+		var st unix.Stat_t
+		if err := unix.Lstat("/dev/"+name, &st); err != nil {
+			continue
+		}
+		if (st.Mode&unix.S_IFMT) == unix.S_IFCHR && uint32(st.Rdev) == eTdev { // #nosec G115 -- macOS dev_t is 32-bit
+			resolved := name
+			return &resolved
+		}
+	}
+	return nil
+}
+
+func controllingTtyFromTdevDarwin(eTdev uint32) ControllingTty {
+	if eTdev == 0 || eTdev == darwinNodev {
+		return ControllingTty{Status: ControllingTtyDetached}
+	}
+	rawDev := uint64(eTdev)
+	return ControllingTty{
+		Status: ControllingTtyAttached,
+		Device: resolveDarwinTtyDevice(eTdev),
+		RawDev: &rawDev,
+	}
+}
+
+func controllingTtyImpl(pid uint32) (ControllingTty, error) {
+	bsd, err := getBSDInfoDarwin(pid)
+	if err != nil {
+		return ControllingTty{}, err
+	}
+	return controllingTtyFromTdevDarwin(bsd.ETdev), nil
+}
+
+func processCwdImpl(pid uint32) (string, error) {
+	var buf [darwinVnodePathInfoSize]byte
+	n, err := procInfoSyscall(procInfoCallPIDInfo, int32(pid), procPIDVnodePathInfo, 0, buf[:]) // #nosec G115 -- pid validated in [1, MaxSafePID]
+	if err != nil || n <= 0 {
+		if errors.Is(err, unix.ESRCH) {
+			return "", syserror.NotFound(pid)
+		}
+		if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
+			return "", syserror.PermissionDenied(pid, "process_cwd")
+		}
+		if err == nil && n <= 0 {
+			if killErr := unix.Kill(int(pid), 0); killErr != nil {
+				if errors.Is(killErr, unix.ESRCH) {
+					return "", syserror.NotFound(pid)
+				}
+				if errors.Is(killErr, unix.EPERM) {
+					return "", syserror.PermissionDenied(pid, "process_cwd")
+				}
+			}
+		}
+		return "", syserror.NotFound(pid)
+	}
+	if n < darwinVnodePathInfoSize {
+		return "", syserror.Internal(fmt.Sprintf("proc_pidinfo(PROC_PIDVNODEPATHINFO) returned truncated size %d < %d", n, darwinVnodePathInfoSize))
+	}
+
+	vstDev := binary.LittleEndian.Uint32(buf[0:4])
+	vstNlink := binary.LittleEndian.Uint16(buf[6:8])
+	vstIno := binary.LittleEndian.Uint64(buf[8:16])
+	if vstNlink == 0 {
+		return "", syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
+	}
+
+	path := cStringFromBytes(buf[darwinVnodePathCdirPathOffset:darwinVnodePathCdirPathEnd])
+	if path == "" {
+		return "", syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
+	}
+
+	// Verify the resolved path still refers to the exact (vst_dev, vst_ino) vnode
+	// returned by the kernel via Lstat so APFS cached paths for unlinked directories
+	// are rejected without traversing a replacement leaf symlink.
+	var st unix.Stat_t
+	if err := unix.Lstat(path, &st); err != nil {
+		if errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENOTDIR) {
+			return "", syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
+		}
+	} else if uint32(st.Dev) != vstDev || st.Ino != vstIno { // #nosec G115 -- macOS dev_t is 32-bit
+		return "", syserror.ResourceUnavailable(pid, "cwd", "working directory unlinked")
+	}
+
+	return path, nil
+}
+
+func hostMemoryPressureImpl() (HostMemoryPressureLevel, error) {
+	level, err := unix.SysctlUint32("kern.memorystatus_vm_pressure_level")
+	if err != nil {
+		var errno unix.Errno
+		var errnoInt int32
+		if errors.As(err, &errno) {
+			errnoInt = int32(errno) // #nosec G115 -- POSIX errno fits int32
+		}
+		return "", syserror.System("sysctlbyname(kern.memorystatus_vm_pressure_level) failed: "+err.Error(), errnoInt)
+	}
+	switch level {
+	case 1:
+		return HostMemoryPressureNormal, nil
+	case 2:
+		return HostMemoryPressureWarn, nil
+	case 4:
+		return HostMemoryPressureCritical, nil
+	default:
+		return "", syserror.Internal(fmt.Sprintf("unexpected kern.memorystatus_vm_pressure_level value: %d", level))
+	}
+}
+
+func childPIDsImpl(ppid uint32) ([]uint32, error) {
+	byteSize, err := procInfoSyscall(procInfoCallListPIDs, procPPIDOnly, ppid, 0, nil)
+	if err != nil {
+		if errors.Is(err, unix.ESRCH) {
+			return nil, syserror.NotFound(ppid)
+		}
+		if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
+			return nil, syserror.PermissionDenied(ppid, "child_pids")
+		}
+		var errno unix.Errno
+		var errnoInt int32
+		if errors.As(err, &errno) {
+			errnoInt = int32(errno) // #nosec G115 -- POSIX errno fits int32
+		}
+		return nil, syserror.System("proc_listpids(PROC_PPID_ONLY) size query failed", errnoInt)
+	}
+	if byteSize <= 0 {
+		// Distinguish live childless parent from missing/inaccessible parent.
+		if _, err := getBSDInfoDarwin(ppid); err != nil {
+			return nil, err
+		}
+		return []uint32{}, nil
+	}
+
+	const maxRetries = 4
+	count := (byteSize / 4) + 64
+	var buf []byte
+	var actual int
+	for attempt := 0; attempt < maxRetries; attempt++ {
+		buf = make([]byte, count*4)
+		actual, err = procInfoSyscall(procInfoCallListPIDs, procPPIDOnly, ppid, 0, buf)
+		if err != nil {
+			if errors.Is(err, unix.ESRCH) {
+				return nil, syserror.NotFound(ppid)
+			}
+			if errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
+				return nil, syserror.PermissionDenied(ppid, "child_pids")
+			}
+			var errno unix.Errno
+			var errnoInt int32
+			if errors.As(err, &errno) {
+				errnoInt = int32(errno) // #nosec G115 -- POSIX errno fits int32
+			}
+			return nil, syserror.System("proc_listpids(PROC_PPID_ONLY) read failed", errnoInt)
+		}
+		if actual < len(buf) {
+			break
+		}
+		if attempt == maxRetries-1 {
+			return nil, syserror.System("proc_listpids(PROC_PPID_ONLY) buffer saturated after retries", 0)
+		}
+		count *= 2
+	}
+
+	n := actual / 4
+	if n > count {
+		n = count
+	}
+	children := make([]uint32, 0, n)
+	for i := 0; i < n; i++ {
+		pid := int32(binary.LittleEndian.Uint32(buf[i*4 : (i+1)*4])) // #nosec G115 -- C pid_t is int32
+		if pid > 0 && uint32(pid) != ppid {
+			children = append(children, uint32(pid))
+		}
+	}
+	if len(children) == 0 {
+		if _, err := getBSDInfoDarwin(ppid); err != nil {
+			return nil, err
+		}
+	}
+	return children, nil
 }
