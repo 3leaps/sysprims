@@ -234,4 +234,47 @@ test("recurrence query errors and argument validation", () => {
 		() => RecurrenceRule.fromText("RRULE:FREQ=DAILY" as unknown as string[]),
 		TypeError,
 	);
+
+	// Direct construction and forged fromNative are refused at runtime
+	assert.equal(
+		(RecurrenceRule as unknown as Record<string, unknown>).fromNative,
+		undefined,
+	);
+	assert.throws(() => {
+		// biome-ignore lint/suspicious/noExplicitAny: runtime constructor guard check
+		new (RecurrenceRule as any)(
+			Symbol("forged"),
+			"2026-01-05T09:00:00",
+			"Etc/UTC",
+			"DAILY",
+			new Uint8Array(),
+			"sha256:forged",
+			[],
+		);
+	}, TypeError);
+
+	// SharedArrayBuffer-backed Uint8Array and Buffer inputs are safely copied
+	const jsonBytes = Buffer.from(
+		'{"dtstart":"2026-01-05T09:00:00","tzid":"Etc/UTC","freq":"DAILY"}',
+		"utf8",
+	);
+	const sab = new SharedArrayBuffer(jsonBytes.length);
+	const sharedView = new Uint8Array(sab);
+	sharedView.set(jsonBytes);
+	const fromSharedView = RecurrenceRule.fromJson(sharedView);
+	assert.equal(fromSharedView.digest(), rule.digest());
+	const sharedBuf = Buffer.from(sab);
+	const fromSharedBuf = RecurrenceRule.fromJson(sharedBuf);
+	assert.equal(fromSharedBuf.digest(), rule.digest());
+
+	const validDocPath = path.join(DOCS_DIR, "first-thursday-monthly.json");
+	if (fs.existsSync(validDocPath)) {
+		const docBytes = fs.readFileSync(validDocPath);
+		const docSab = new SharedArrayBuffer(docBytes.length);
+		const docSharedView = new Uint8Array(docSab);
+		docSharedView.set(docBytes);
+		const docRule1 = RecurrenceRule.fromDocumentJson(docSharedView);
+		const docRule2 = RecurrenceRule.fromDocumentJson(Buffer.from(docSab));
+		assert.ok(docRule1.equals(docRule2));
+	}
 });

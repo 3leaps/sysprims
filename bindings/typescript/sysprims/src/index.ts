@@ -1273,10 +1273,11 @@ export async function runWithTimeout(
 	}
 	if (options.signal !== undefined) {
 		const sig = validateSignal(options.signal, "signal");
-		if (sig === 0) {
+		const maxSignal = process.platform === "linux" ? 64 : 31;
+		if (sig <= 0 || sig > maxSignal) {
 			throw new SysprimsError(
 				SysprimsErrorCode.InvalidArgument,
-				"signal 0 is not a valid termination signal",
+				`signal must be between 1 and ${maxSignal}`,
 			);
 		}
 		wire.signal = sig;

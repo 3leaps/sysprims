@@ -12,6 +12,8 @@ import type {
 } from "./types";
 import { requireString, U32_MAX, wellFormed } from "./validation";
 
+const RECURRENCE_RULE_INTERNAL = Symbol("RecurrenceRuleInternal");
+
 export const RECURRENCE_REFUSAL_REASONS: readonly RecurrenceRefusalReason[] =
 	Object.freeze([
 		"invalid_rule",
@@ -40,7 +42,10 @@ function toInputBuffer(data: Uint8Array | string, label: string): Buffer {
 		return Buffer.from(wellFormed(data), "utf8");
 	}
 	if (data instanceof Uint8Array) {
-		return Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+		// Always copy into private, non-shared storage before crossing into Rust
+		// so SharedArrayBuffer-backed views cannot be mutated concurrently while
+		// native code borrows the slice as &[u8].
+		return Buffer.from(Uint8Array.from(data));
 	}
 	throw new TypeError(`${label} must be a Uint8Array or string`);
 }
@@ -59,7 +64,8 @@ function unwrapParseResult(res: SysprimsRecurrenceParseResult): RecurrenceRule {
 			"native recurrence parse succeeded without canonical bytes",
 		);
 	}
-	return RecurrenceRule.fromNative(
+	return new RecurrenceRule(
+		RECURRENCE_RULE_INTERNAL,
 		res.dtstart ?? "",
 		res.tzid ?? "",
 		(res.freq ?? "DAILY") as RecurrenceFrequency,
@@ -80,7 +86,9 @@ export class RecurrenceRule {
 	readonly #digest: string;
 	readonly #lines: readonly string[];
 
-	private constructor(
+	/** @internal */
+	constructor(
+		guard: symbol,
 		dtstart: string,
 		tzid: string,
 		freq: RecurrenceFrequency,
@@ -88,31 +96,17 @@ export class RecurrenceRule {
 		digest: string,
 		lines: readonly string[],
 	) {
+		if (guard !== RECURRENCE_RULE_INTERNAL) {
+			throw new TypeError(
+				"RecurrenceRule cannot be constructed directly; use fromJson(), fromDocumentJson(), or fromText()",
+			);
+		}
 		this.#dtstart = dtstart;
 		this.#tzid = tzid;
 		this.#freq = freq;
-		this.#canonicalJson = canonicalJson;
+		this.#canonicalJson = Uint8Array.from(canonicalJson);
 		this.#digest = digest;
-		this.#lines = lines;
-	}
-
-	/** @internal */
-	static fromNative(
-		dtstart: string,
-		tzid: string,
-		freq: RecurrenceFrequency,
-		canonicalJson: Uint8Array,
-		digest: string,
-		lines: readonly string[],
-	): RecurrenceRule {
-		return new RecurrenceRule(
-			dtstart,
-			tzid,
-			freq,
-			canonicalJson,
-			digest,
-			lines,
-		);
+		this.#lines = Object.freeze([...lines]);
 	}
 
 	/** Decode and validate a rule from a JSON rule object (`Uint8Array` or `string`). */
@@ -191,11 +185,7 @@ export class RecurrenceRule {
 		}
 		const lib = loadSysprims();
 		const res = lib.sysprimsRecurrenceExpand(
-			Buffer.from(
-				this.#canonicalJson.buffer,
-				this.#canonicalJson.byteOffset,
-				this.#canonicalJson.byteLength,
-			),
+			Buffer.from(this.#canonicalJson),
 			fromStr,
 			toStr,
 			limit,
@@ -217,11 +207,7 @@ export class RecurrenceRule {
 		const afterStr = requireString(afterUtc, "afterUtc");
 		const lib = loadSysprims();
 		const res = lib.sysprimsRecurrenceNextAfter(
-			Buffer.from(
-				this.#canonicalJson.buffer,
-				this.#canonicalJson.byteOffset,
-				this.#canonicalJson.byteLength,
-			),
+			Buffer.from(this.#canonicalJson),
 			afterStr,
 		);
 		if (!res.ok) {

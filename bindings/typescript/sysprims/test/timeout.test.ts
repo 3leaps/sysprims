@@ -92,6 +92,26 @@ test("runWithTimeout: rejects invalid arguments cleanly", async () => {
 		() =>
 			runWithTimeout(process.execPath, ["-e", "process.exit(0)"], {
 				timeoutMs: 1000,
+				signal: -1,
+			}),
+		(err: unknown) =>
+			err instanceof SysprimsError &&
+			err.code === SysprimsErrorCode.InvalidArgument,
+	);
+	await assert.rejects(
+		() =>
+			runWithTimeout(process.execPath, ["-e", "process.exit(0)"], {
+				timeoutMs: 1000,
+				signal: 999,
+			}),
+		(err: unknown) =>
+			err instanceof SysprimsError &&
+			err.code === SysprimsErrorCode.InvalidArgument,
+	);
+	await assert.rejects(
+		() =>
+			runWithTimeout(process.execPath, ["-e", "process.exit(0)"], {
+				timeoutMs: 1000,
 				grouping: "bogus" as "group_by_default",
 			}),
 		(err: unknown) =>

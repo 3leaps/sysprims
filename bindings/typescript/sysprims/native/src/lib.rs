@@ -1745,10 +1745,14 @@ impl Task for RunWithTimeoutTask {
             cfg.kill_after = Duration::from_millis(kill_after_ms);
         }
         if let Some(signal) = wire.signal {
-            if signal == 0 {
-                return Ok(err_json(SysprimsError::invalid_argument(
-                    "signal 0 is not a valid termination signal",
-                )));
+            #[cfg(target_os = "linux")]
+            let max_signal: i32 = 64;
+            #[cfg(not(target_os = "linux"))]
+            let max_signal: i32 = 31;
+            if signal <= 0 || signal > max_signal {
+                return Ok(err_json(SysprimsError::invalid_argument(format!(
+                    "signal must be between 1 and {max_signal}"
+                ))));
             }
             cfg.signal = signal;
         }
