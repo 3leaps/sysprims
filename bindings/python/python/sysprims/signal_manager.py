@@ -538,6 +538,14 @@ class SignalManager:
                     "main_thread_required",
                     "SignalManager.close() must be called from the main thread to restore signal handlers",
                 )
+            if self._starting:
+                # Reentrant main-thread close() during start(): record sticky stop
+                # for start() to roll back, and refuse to report teardown complete.
+                self._stop_requested_during_start = True
+                raise SignalManagerError(
+                    "already_active",
+                    "SignalManager.close() cannot complete reentrantly while start() is in progress",
+                )
             if not self._started:
                 # Idle (not starting, not started): atomically transition to stopped/closed
                 # under self._lock so start() cannot race past this check.

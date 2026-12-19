@@ -274,6 +274,46 @@ class SignalManagerHostLifecycleTests(unittest.TestCase):
         self.assertEqual(ctx2.exception.reason_code, "stopped")
         mgr.close()
 
+    def test_reentrant_main_thread_close_during_start_refuses_and_rolls_back(
+        self,
+    ) -> None:
+        import sysprims.signal_manager as sm_mod
+
+        prev_int = signal.getsignal(signal.SIGINT)
+        prev_term = signal.getsignal(signal.SIGTERM)
+        real_signal = sm_mod._py_signal.signal
+        reentrant_errors: list[Exception] = []
+        calls = 0
+
+        mgr = sysprims.SignalManager()
+
+        def reentrant_signal(signum: int, handler: object) -> object:
+            nonlocal calls
+            res = real_signal(signum, handler)  # type: ignore[arg-type]
+            calls += 1
+            if calls == 1:
+                try:
+                    mgr.close()
+                except Exception as exc:
+                    reentrant_errors.append(exc)
+            return res
+
+        try:
+            sm_mod._py_signal.signal = reentrant_signal  # type: ignore[assignment]
+            with self.assertRaises(sysprims.SignalManagerError) as ctx:
+                mgr.start()
+            self.assertEqual(ctx.exception.reason_code, "stopped")
+        finally:
+            sm_mod._py_signal.signal = real_signal
+            mgr.close()
+
+        self.assertEqual(len(reentrant_errors), 1)
+        self.assertIsInstance(reentrant_errors[0], sysprims.SignalManagerError)
+        assert isinstance(reentrant_errors[0], sysprims.SignalManagerError)
+        self.assertEqual(reentrant_errors[0].reason_code, "already_active")
+        self.assertEqual(signal.getsignal(signal.SIGINT), prev_int)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), prev_term)
+
     def test_main_thread_required_for_start(self) -> None:
         mgr = sysprims.SignalManager()
         errors: list[Exception] = []
