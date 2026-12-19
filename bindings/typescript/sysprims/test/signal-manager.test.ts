@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import { Worker } from "node:worker_threads";
 import {
 	SignalManager,
 	SignalManagerError,
@@ -293,4 +294,31 @@ test("SignalManager: real Unix signal delivery, reload, double-tap, and grace ex
 		releaseHook2();
 		mgr3.close();
 	}
+});
+
+test("SignalManager: rejects worker-thread start while reducer remains usable in workers", async () => {
+	const indexPath = path.resolve(__dirname, "../src/index.js");
+	const script = `
+		const { parentPort } = require("node:worker_threads");
+		const { SignalManager, SignalManagerError, SignalManagerReducer } = require(${JSON.stringify(indexPath)});
+		const reducer = new SignalManagerReducer();
+		const step = reducer.step({ type: "signal", id: "term", now_ms: 0 });
+		let errorCode = null;
+		try {
+			const mgr = new SignalManager();
+			mgr.start();
+		} catch (err) {
+			errorCode = err instanceof SignalManagerError ? err.reasonCode : String(err);
+		}
+		parentPort.postMessage({ phase: step.state.phase, errorCode });
+	`;
+	const result = await new Promise<{ phase: string; errorCode: string | null }>(
+		(resolve, reject) => {
+			const worker = new Worker(script, { eval: true });
+			worker.once("message", resolve);
+			worker.once("error", reject);
+		},
+	);
+	assert.equal(result.phase, "shutting_down");
+	assert.equal(result.errorCode, "main_thread_required");
 });

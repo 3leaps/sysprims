@@ -106,6 +106,53 @@ class SignalManagerHostLifecycleTests(unittest.TestCase):
         mgr.close()
         mgr.close()
 
+    def test_policy_snapshot_is_detached_and_worker_close_refused(self) -> None:
+        prev_term = signal.getsignal(signal.SIGTERM)
+        mgr = sysprims.SignalManager()
+        # Mutating returned policy dict must not alias internal start() subscriptions.
+        snap = mgr.policy()
+        snap["subscriptions"].clear()
+        self.assertEqual(mgr.policy()["subscriptions"], ["int", "term"])
+
+        try:
+            readiness = mgr.start()
+            self.assertIn("term", readiness.subscribed + readiness.skipped)
+
+            # Worker close() must refuse when OS handlers are installed, preserving ownership.
+            worker_errors: list[Exception] = []
+
+            def worker_close() -> None:
+                try:
+                    mgr.close()
+                except Exception as exc:
+                    worker_errors.append(exc)
+
+            t = threading.Thread(target=worker_close)
+            t.start()
+            t.join(timeout=5.0)
+            self.assertEqual(len(worker_errors), 1)
+            self.assertIsInstance(worker_errors[0], sysprims.SignalManagerError)
+            assert isinstance(worker_errors[0], sysprims.SignalManagerError)
+            self.assertEqual(worker_errors[0].reason_code, "main_thread_required")
+
+            # Process ownership is still held until main-thread close() restores handlers.
+            mgr2 = sysprims.SignalManager()
+            with self.assertRaises(sysprims.SignalManagerError) as ctx:
+                mgr2.start()
+            self.assertEqual(ctx.exception.reason_code, "already_active")
+            mgr2.close()
+        finally:
+            mgr.close()
+
+        # After main-thread close(), original disposition is restored and a new manager can start.
+        self.assertEqual(signal.getsignal(signal.SIGTERM), prev_term)
+        mgr3 = sysprims.SignalManager()
+        try:
+            mgr3.start()
+        finally:
+            mgr3.close()
+        self.assertEqual(signal.getsignal(signal.SIGTERM), prev_term)
+
     def test_main_thread_required_for_start(self) -> None:
         mgr = sysprims.SignalManager()
         errors: list[Exception] = []

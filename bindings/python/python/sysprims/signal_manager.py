@@ -25,7 +25,6 @@ from . import _sysprims
 # Process-global active manager guard (one active SignalManager per process).
 _ACTIVE_LOCK = threading.Lock()
 _ACTIVE_MANAGER: SignalManager | None = None
-_PENDING_RESTORES: list[tuple[int, Any]] = []
 
 
 class SignalManagerError(Exception):
@@ -253,17 +252,6 @@ def _is_default_handler(signum: int, handler: Any) -> bool:
     return False
 
 
-def _flush_pending_restores_on_main_thread() -> None:
-    if threading.current_thread() is not threading.main_thread():
-        return
-    while _PENDING_RESTORES:
-        signum, prev = _PENDING_RESTORES.pop()
-        try:
-            _py_signal.signal(signum, prev)
-        except (ValueError, OSError):
-            pass
-
-
 class SignalManager:
     """Host-runtime signal manager backed by the Rust policy reducer.
 
@@ -293,14 +281,18 @@ class SignalManager:
         self._exit_adapter: Callable[[int], None] | None = None
 
         self._saved_handlers: list[tuple[int, Any]] = []
-        self._event_queue: queue.Queue[dict[str, Any]] = queue.Queue()
-        self._callback_queue: queue.Queue[Callable[[], None] | None] = queue.Queue()
+        # SimpleQueue is implemented in C and reentrant-safe for OS signal handlers
+        # (unlike queue.Queue, whose threading.Lock can deadlock if interrupted).
+        self._event_queue: queue.SimpleQueue[dict[str, Any]] = queue.SimpleQueue()
+        self._callback_queue: queue.SimpleQueue[Callable[[], None] | None] = (
+            queue.SimpleQueue()
+        )
         self._dispatch_thread: threading.Thread | None = None
         self._callback_thread: threading.Thread | None = None
 
     def policy(self) -> dict[str, Any]:
-        """Return the validated canonical policy."""
-        return dict(self._policy)
+        """Return a detached snapshot of the validated canonical policy."""
+        return self._reducer.policy()
 
     def state(self) -> dict[str, Any]:
         """Return a snapshot of the current reducer state."""
@@ -375,7 +367,7 @@ class SignalManager:
                     "already_active", "signal manager is already started"
                 )
 
-        subscriptions: list[str] = list(self._policy["subscriptions"])
+        subscriptions: list[str] = list(self._reducer.policy()["subscriptions"])
         if not subscriptions:
             raise SignalManagerError("empty_subscriptions", "subscription set is empty")
 
@@ -385,7 +377,6 @@ class SignalManager:
         ]
 
         with _ACTIVE_LOCK:
-            _flush_pending_restores_on_main_thread()
             if _ACTIVE_MANAGER is not None:
                 raise SignalManagerError(
                     "already_active",
@@ -477,12 +468,20 @@ class SignalManager:
         """Wait for the dispatch loop to reach `stopped` and restore handlers.
 
         Returns True if stopped within timeout, False if timeout expired.
-        Must not be called from a signal handler or shutdown hook.
+        Must be called from the main thread if OS signal handlers are installed,
+        and must not be called from a signal handler or shutdown hook.
         """
         if threading.current_thread() is self._callback_thread:
             raise SignalManagerError(
                 "invalid_argument",
                 "SignalManager.wait() must not be called from a callback",
+            )
+        with self._lock:
+            has_handlers = bool(self._saved_handlers)
+        if has_handlers and threading.current_thread() is not threading.main_thread():
+            raise SignalManagerError(
+                "main_thread_required",
+                "SignalManager.wait() must be called from the main thread to restore signal handlers",
             )
         finished = self._done_event.wait(timeout=timeout)
         if finished:
@@ -492,8 +491,16 @@ class SignalManager:
     def close(self) -> None:
         """Stop the manager, join the dispatch thread, and restore OS handlers.
 
-        Idempotent. Safe to call before `start()` or multiple times.
+        Must be called from the main thread when OS handlers are installed so
+        previous dispositions are restored before completion. Idempotent.
         """
+        with self._lock:
+            has_handlers = bool(self._saved_handlers)
+        if has_handlers and threading.current_thread() is not threading.main_thread():
+            raise SignalManagerError(
+                "main_thread_required",
+                "SignalManager.close() must be called from the main thread to restore signal handlers",
+            )
         self.stop()
         if (
             self._dispatch_thread is not None
@@ -523,22 +530,21 @@ class SignalManager:
         self._handlers_active.clear()
         with self._lock:
             saved = list(self._saved_handlers)
+            if saved and threading.current_thread() is not threading.main_thread():
+                raise SignalManagerError(
+                    "main_thread_required",
+                    "SignalManager teardown must run on the main thread to restore signal handlers",
+                )
             self._saved_handlers.clear()
             self._closed = True
 
-        if saved:
-            if threading.current_thread() is threading.main_thread():
-                for signum, prev in reversed(saved):
-                    try:
-                        _py_signal.signal(signum, prev)
-                    except (ValueError, OSError):
-                        pass
-            else:
-                with _ACTIVE_LOCK:
-                    _PENDING_RESTORES.extend(saved)
+        for signum, prev in reversed(saved):
+            try:
+                _py_signal.signal(signum, prev)
+            except (ValueError, OSError):
+                pass
 
         with _ACTIVE_LOCK:
-            _flush_pending_restores_on_main_thread()
             if _ACTIVE_MANAGER is self:
                 _ACTIVE_MANAGER = None
 
@@ -611,8 +617,13 @@ class SignalManager:
             self._handlers_active.clear()
             self._callback_queue.put(None)
             self._done_event.set()
-            # Release process ownership if main thread already restored or defer restore.
-            self._finalize_teardown()
+            # If no OS signal handlers were installed (e.g. all skipped as SIG_IGN),
+            # release ownership immediately; otherwise keep ownership until main thread
+            # restores dispositions in close() / wait().
+            with self._lock:
+                no_handlers = not self._saved_handlers
+            if no_handlers:
+                self._finalize_teardown()
 
     def _enqueue_deliver(self, sig_id: str) -> None:
         with self._lock:

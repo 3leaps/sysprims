@@ -12,6 +12,7 @@
  * Importing this module or constructing `SignalManager` registers no listeners.
  */
 
+import { isMainThread } from "node:worker_threads";
 import { SignalManagerError } from "./errors";
 import {
 	callCatalog,
@@ -346,6 +347,12 @@ export class SignalManager {
 	 * listeners on failure. Preserves unrelated `process` listeners.
 	 */
 	public start(): SignalManagerReadiness {
+		if (!isMainThread) {
+			throw new SignalManagerError(
+				"main_thread_required",
+				"SignalManager.start() must be called on the main thread",
+			);
+		}
 		if (this.stoppedBeforeStart || this.closed) {
 			throw new SignalManagerError("stopped", "signal manager is stopped");
 		}
