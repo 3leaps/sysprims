@@ -6,6 +6,14 @@ The pure policy reducer (`SignalManagerReducer`) is bound once to the Rust
 Python `signal.signal` registration (enforcing CPython's main-thread rule),
 serialized event dispatch, grace timers, and isolated callback execution.
 
+CPython teardown note: `signal.signal()` can only be called from the main
+thread. When the reducer emits `listener_stopped` on the dispatch thread,
+installed OS handlers become immediately inert, while OS disposition
+restoration and process-ownership release complete on the main thread in
+`wait()`, `close()`, or context-manager `__exit__()`. Calling `wait()` or
+`close()` from a non-main thread while handlers are starting or installed
+raises `SignalManagerError("main_thread_required", ...)`.
+
 Importing this module or constructing `SignalManager` registers no OS handlers.
 """
 
@@ -267,6 +275,8 @@ class SignalManager:
         self._reducer = SignalManagerReducer(policy)
         self._policy = self._reducer.policy()
         self._lock = threading.Lock()
+        self._starting = False
+        self._stop_requested_during_start = False
         self._started = False
         self._stopped_before_start = False
         self._closed = False
@@ -362,35 +372,42 @@ class SignalManager:
         with self._lock:
             if self._stopped_before_start or self._closed:
                 raise SignalManagerError("stopped", "signal manager is stopped")
-            if self._started:
+            if self._started or self._starting:
                 raise SignalManagerError(
                     "already_active", "signal manager is already started"
                 )
-
-        subscriptions: list[str] = list(self._reducer.policy()["subscriptions"])
-        if not subscriptions:
-            raise SignalManagerError("empty_subscriptions", "subscription set is empty")
-
-        # Resolve all OS signal numbers before taking process ownership.
-        resolved: list[tuple[str, int]] = [
-            (sig_id, _resolve_os_signum(sig_id)) for sig_id in subscriptions
-        ]
-
-        with _ACTIVE_LOCK:
-            if _ACTIVE_MANAGER is not None:
-                raise SignalManagerError(
-                    "already_active",
-                    "another SignalManager is already active in this process",
-                )
-            _ACTIVE_MANAGER = self
+            self._starting = True
+            self._stop_requested_during_start = False
 
         saved: list[tuple[int, Any]] = []
         skipped: list[str] = []
         subscribed_active: list[str] = []
-        self._start_ns = time.monotonic_ns()
-        self._handlers_active.set()
+        acquired_global = False
 
         try:
+            subscriptions: list[str] = list(self._reducer.policy()["subscriptions"])
+            if not subscriptions:
+                raise SignalManagerError(
+                    "empty_subscriptions", "subscription set is empty"
+                )
+
+            # Resolve all OS signal numbers before taking process ownership.
+            resolved: list[tuple[str, int]] = [
+                (sig_id, _resolve_os_signum(sig_id)) for sig_id in subscriptions
+            ]
+
+            with _ACTIVE_LOCK:
+                if _ACTIVE_MANAGER is not None:
+                    raise SignalManagerError(
+                        "already_active",
+                        "another SignalManager is already active in this process",
+                    )
+                _ACTIVE_MANAGER = self
+                acquired_global = True
+
+            self._start_ns = time.monotonic_ns()
+            self._handlers_active.set()
+
             for sig_id, signum in resolved:
                 prev = _py_signal.getsignal(signum)
                 if prev == _py_signal.SIG_IGN:
@@ -419,6 +436,18 @@ class SignalManager:
                 _py_signal.signal(signum, _make_handler(sig_id))
                 saved.append((signum, prev))
                 subscribed_active.append(sig_id)
+
+            with self._lock:
+                if self._stop_requested_during_start:
+                    self._stopped_before_start = True
+                    self._closed = True
+                    self._done_event.set()
+                    raise SignalManagerError(
+                        "stopped", "signal manager was stopped during start"
+                    )
+                self._saved_handlers = saved
+                self._started = True
+                self._starting = False
         except Exception:
             self._handlers_active.clear()
             for signum, prev in reversed(saved):
@@ -426,14 +455,13 @@ class SignalManager:
                     _py_signal.signal(signum, prev)
                 except (ValueError, OSError):
                     pass
-            with _ACTIVE_LOCK:
-                if _ACTIVE_MANAGER is self:
-                    _ACTIVE_MANAGER = None
+            with self._lock:
+                self._starting = False
+            if acquired_global:
+                with _ACTIVE_LOCK:
+                    if _ACTIVE_MANAGER is self:
+                        _ACTIVE_MANAGER = None
             raise
-
-        with self._lock:
-            self._saved_handlers = saved
-            self._started = True
 
         self._callback_thread = threading.Thread(
             target=self._callback_loop,
@@ -456,6 +484,9 @@ class SignalManager:
     def stop(self) -> None:
         """Request manager stop. Sticky before start, idempotent, non-blocking."""
         with self._lock:
+            if self._starting:
+                self._stop_requested_during_start = True
+                return
             if not self._started:
                 self._stopped_before_start = True
                 self._done_event.set()
@@ -468,8 +499,9 @@ class SignalManager:
         """Wait for the dispatch loop to reach `stopped` and restore handlers.
 
         Returns True if stopped within timeout, False if timeout expired.
-        Must be called from the main thread if OS signal handlers are installed,
-        and must not be called from a signal handler or shutdown hook.
+        Must be called from the main thread while starting or while OS signal
+        handlers are installed, and must not be called from a signal handler or
+        shutdown hook.
         """
         if threading.current_thread() is self._callback_thread:
             raise SignalManagerError(
@@ -477,8 +509,8 @@ class SignalManager:
                 "SignalManager.wait() must not be called from a callback",
             )
         with self._lock:
-            has_handlers = bool(self._saved_handlers)
-        if has_handlers and threading.current_thread() is not threading.main_thread():
+            needs_main = self._starting or bool(self._saved_handlers)
+        if needs_main and threading.current_thread() is not threading.main_thread():
             raise SignalManagerError(
                 "main_thread_required",
                 "SignalManager.wait() must be called from the main thread to restore signal handlers",
@@ -491,12 +523,13 @@ class SignalManager:
     def close(self) -> None:
         """Stop the manager, join the dispatch thread, and restore OS handlers.
 
-        Must be called from the main thread when OS handlers are installed so
-        previous dispositions are restored before completion. Idempotent.
+        Must be called from the main thread while starting or when OS handlers
+        are installed so previous dispositions are restored before completion.
+        Idempotent.
         """
         with self._lock:
-            has_handlers = bool(self._saved_handlers)
-        if has_handlers and threading.current_thread() is not threading.main_thread():
+            needs_main = self._starting or bool(self._saved_handlers)
+        if needs_main and threading.current_thread() is not threading.main_thread():
             raise SignalManagerError(
                 "main_thread_required",
                 "SignalManager.close() must be called from the main thread to restore signal handlers",

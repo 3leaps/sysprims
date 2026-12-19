@@ -153,6 +153,74 @@ class SignalManagerHostLifecycleTests(unittest.TestCase):
             mgr3.close()
         self.assertEqual(signal.getsignal(signal.SIGTERM), prev_term)
 
+    def test_worker_close_and_stop_during_startup_interleaving(self) -> None:
+        import sysprims.signal_manager as sm_mod
+
+        prev_int = signal.getsignal(signal.SIGINT)
+        prev_term = signal.getsignal(signal.SIGTERM)
+        real_signal = sm_mod._py_signal.signal
+
+        first_registered = threading.Event()
+        release_start = threading.Event()
+        worker_close_errors: list[Exception] = []
+        worker_wait_errors: list[Exception] = []
+        calls = 0
+
+        def paused_signal(signum: int, handler: object) -> object:
+            nonlocal calls
+            res = real_signal(signum, handler)  # type: ignore[arg-type]
+            calls += 1
+            if calls == 1:
+                first_registered.set()
+                release_start.wait(timeout=5.0)
+            return res
+
+        mgr = sysprims.SignalManager()
+
+        def worker() -> None:
+            self.assertTrue(first_registered.wait(timeout=5.0))
+            try:
+                mgr.close()
+            except Exception as exc:
+                worker_close_errors.append(exc)
+            try:
+                mgr.wait(timeout=0.05)
+            except Exception as exc:
+                worker_wait_errors.append(exc)
+            # Calling stop() during startup must be honored (sticky rollback).
+            mgr.stop()
+            release_start.set()
+
+        t = threading.Thread(target=worker)
+        t.start()
+        try:
+            sm_mod._py_signal.signal = paused_signal  # type: ignore[assignment]
+            with self.assertRaises(sysprims.SignalManagerError) as ctx:
+                mgr.start()
+            self.assertEqual(ctx.exception.reason_code, "stopped")
+        finally:
+            sm_mod._py_signal.signal = real_signal
+            release_start.set()
+            t.join(timeout=5.0)
+            mgr.close()
+
+        self.assertEqual(len(worker_close_errors), 1)
+        self.assertIsInstance(worker_close_errors[0], sysprims.SignalManagerError)
+        assert isinstance(worker_close_errors[0], sysprims.SignalManagerError)
+        self.assertEqual(worker_close_errors[0].reason_code, "main_thread_required")
+
+        self.assertEqual(len(worker_wait_errors), 1)
+        self.assertIsInstance(worker_wait_errors[0], sysprims.SignalManagerError)
+        assert isinstance(worker_wait_errors[0], sysprims.SignalManagerError)
+        self.assertEqual(worker_wait_errors[0].reason_code, "main_thread_required")
+
+        # Rolled back cleanly: dispositions restored and sticky stop prevents restart.
+        self.assertEqual(signal.getsignal(signal.SIGINT), prev_int)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), prev_term)
+        with self.assertRaises(sysprims.SignalManagerError) as ctx2:
+            mgr.start()
+        self.assertEqual(ctx2.exception.reason_code, "stopped")
+
     def test_main_thread_required_for_start(self) -> None:
         mgr = sysprims.SignalManager()
         errors: list[Exception] = []
