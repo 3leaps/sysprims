@@ -7,12 +7,26 @@ import {
 	SysprimsErrorCode,
 } from "../src";
 
+function exitCommand(code: number): { command: string; args: string[] } {
+	if (process.platform === "win32") {
+		return { command: "cmd.exe", args: ["/C", `exit ${code}`] };
+	}
+	return { command: "sh", args: ["-c", `exit ${code}`] };
+}
+
+function sleepCommand(): { command: string; args: string[] } {
+	if (process.platform === "win32") {
+		return {
+			command: process.execPath,
+			args: ["-e", "setTimeout(() => {}, 30000)"],
+		};
+	}
+	return { command: "sleep", args: ["30"] };
+}
+
 test("runWithTimeout: completes normally with exit code 0", async () => {
-	const result = await runWithTimeout(
-		process.execPath,
-		["-e", "process.exit(0)"],
-		{ timeoutMs: 10_000 },
-	);
+	const { command, args } = exitCommand(0);
+	const result = await runWithTimeout(command, args, { timeoutMs: 10_000 });
 	assert.equal(result.status, "completed");
 	assert.equal(result.exit_code, 0);
 	assert.equal(result.signal_sent, undefined);
@@ -20,11 +34,8 @@ test("runWithTimeout: completes normally with exit code 0", async () => {
 });
 
 test("runWithTimeout: propagates non-zero exit code", async () => {
-	const result = await runWithTimeout(
-		process.execPath,
-		["-e", "process.exit(42)"],
-		{ timeoutMs: 10_000 },
-	);
+	const { command, args } = exitCommand(42);
+	const result = await runWithTimeout(command, args, { timeoutMs: 10_000 });
 	assert.equal(result.status, "completed");
 	assert.equal(result.exit_code, 42);
 });
@@ -36,15 +47,12 @@ test("runWithTimeout: terminates timed-out child without blocking event loop", a
 	}, 20);
 
 	try {
-		const result = await runWithTimeout(
-			process.execPath,
-			["-e", "setTimeout(() => {}, 30000)"],
-			{
-				timeoutMs: 150,
-				killAfterMs: 150,
-				signal: SIGTERM,
-			},
-		);
+		const { command, args } = sleepCommand();
+		const result = await runWithTimeout(command, args, {
+			timeoutMs: 150,
+			killAfterMs: 150,
+			signal: SIGTERM,
+		});
 		assert.equal(result.status, "timed_out");
 		assert.equal(typeof result.signal_sent, "number");
 		assert.equal(typeof result.escalated, "boolean");
