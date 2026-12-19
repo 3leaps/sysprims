@@ -160,7 +160,7 @@ fn timeout_passes_args_to_command() {
         .stdout(predicate::str::contains("hello world"));
 }
 
-/// Test --preserve-status returns signal-based exit code.
+/// Test --preserve-status returns 128 + SIGTERM (143) when child exits during grace.
 #[test]
 #[cfg(unix)]
 fn timeout_preserve_status() {
@@ -171,9 +171,30 @@ fn timeout_preserve_status() {
         .arg("--preserve-status")
         .arg("100ms")
         .arg("--kill-after")
-        .arg("100ms")
+        .arg("500ms")
         .arg("sleep")
         .arg("60");
+
+    // Child exits gracefully on SIGTERM (15 -> 143) without SIGKILL escalation.
+    cmd.assert().code(143);
+}
+
+/// Test --preserve-status returns 128 + SIGKILL (137) when SIGTERM is ignored and escalated.
+#[test]
+#[cfg(unix)]
+fn timeout_preserve_status_escalated() {
+    let mut cmd = cargo_bin_cmd!("sysprims");
+    cmd.arg("--log-level")
+        .arg("error")
+        .arg("timeout")
+        .arg("--preserve-status")
+        .arg("300ms")
+        .arg("--kill-after")
+        .arg("150ms")
+        .arg("--")
+        .arg("sh")
+        .arg("-c")
+        .arg("trap '' TERM; sleep 60");
 
     // When escalation happens, we return 128 + SIGKILL (9 -> 137).
     cmd.assert().code(137);

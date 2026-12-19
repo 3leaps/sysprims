@@ -262,12 +262,26 @@ for (const [name, argv, expected] of [
 }
 
 unixTest("bounded wait returns while another operation finalizes", async () => {
-	const handle = await spawnContained(["sleep", "30"], {
-		graceTimeoutMs: 800,
-		killTimeoutMs: 200,
-	});
-	const terminating = handle.terminate();
+	// Wait until SIGTERM is ignored so terminate() stays in the grace window while wait() runs.
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sysprims-grace-"));
+	const ready = path.join(dir, "ready");
+	const handle = await spawnContained(
+		["sh", "-c", 'trap "" TERM; : > "$1"; sleep 30', "sh", ready],
+		{
+			graceTimeoutMs: 800,
+			killTimeoutMs: 200,
+		},
+	);
+	let terminating: Promise<
+		Awaited<ReturnType<typeof handle.terminate>>
+	> | null = null;
 	try {
+		const deadline = performance.now() + 2000;
+		while (!fs.existsSync(ready) && performance.now() < deadline) {
+			await delay(10);
+		}
+		assert.ok(fs.existsSync(ready), "child did not install SIGTERM trap");
+		terminating = handle.terminate();
 		await delay(100);
 		const started = performance.now();
 		const result = await handle.wait({ timeoutMs: 10 });
@@ -277,8 +291,9 @@ unixTest("bounded wait returns while another operation finalizes", async () => {
 		assert.ok(elapsed < 300, `10ms wait took ${elapsed}ms`);
 		assert.equal((await terminating).leader_status, "terminated");
 	} finally {
-		await terminating;
+		if (terminating) await terminating;
 		await handle.close();
+		fs.rmSync(dir, { recursive: true, force: true });
 	}
 });
 
