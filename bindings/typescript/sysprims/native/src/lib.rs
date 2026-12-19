@@ -5,20 +5,30 @@ use napi_derive::napi;
 
 mod catalog;
 mod containment;
+mod recurrence;
 pub use containment::{
     sysprims_containment_close, sysprims_containment_identity, sysprims_containment_poll,
     sysprims_containment_spawn, sysprims_containment_terminate, sysprims_containment_wait,
 };
+use napi::bindgen_prelude::{AsyncTask, Result as NapiResult, Task};
+pub use recurrence::{
+    sysprims_recurrence_contract, sysprims_recurrence_corpus_digest, sysprims_recurrence_expand,
+    sysprims_recurrence_from_document_json, sysprims_recurrence_from_json,
+    sysprims_recurrence_from_text, sysprims_recurrence_next_after, sysprims_tzdb_version,
+};
 use sysprims_core::schema::{
     RUN_NOHUP_CONFIG_V1, RUN_SETSID_CONFIG_V1, SESSION_SPAWN_RESULT_V1, SPAWN_IN_GROUP_CONFIG_V1,
-    TERMINATE_TREE_CONFIG_V1,
+    TERMINATE_TREE_CONFIG_V1, TIMEOUT_RESULT_V1_1,
 };
 use sysprims_core::SysprimsError;
 use sysprims_proc::{
     ancestors, descendants_with_config_and_options, guard_step, CpuMode, DescendantsConfig,
     FdFilter, GuardAction, GuardConfig, GuardRule, PortFilter, ProcessFilter, ProcessOptions,
 };
-use sysprims_timeout::{spawn_in_group, terminate_tree, SpawnInGroupConfig, TerminateTreeConfig};
+use sysprims_timeout::{
+    run_with_timeout as timeout_run_with_timeout, spawn_in_group, terminate_tree, GroupingMode,
+    SpawnInGroupConfig, TerminateTreeConfig, TimeoutConfig, TimeoutOutcome,
+};
 
 const MAX_SAFE_PID: u32 = i32::MAX as u32;
 
@@ -1652,6 +1662,146 @@ pub fn sysprims_spawn_in_group(config_json: String) -> SysprimsCallJsonResult {
         },
         Err(e) => err_json(e),
     }
+}
+
+#[derive(Debug, Default, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum WireGroupingMode {
+    #[default]
+    GroupByDefault,
+    Foreground,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireRunWithTimeoutConfig {
+    command: String,
+    #[serde(default)]
+    args: Vec<String>,
+    timeout_ms: u64,
+    #[serde(default)]
+    kill_after_ms: Option<u64>,
+    #[serde(default)]
+    signal: Option<i32>,
+    #[serde(default)]
+    grouping: WireGroupingMode,
+}
+
+#[derive(Debug, serde::Serialize)]
+struct TimeoutResultWire {
+    schema_id: &'static str,
+    status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    exit_code: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    signal_sent: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    escalated: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tree_kill_reliability: Option<String>,
+}
+
+pub struct RunWithTimeoutTask {
+    config_json: String,
+}
+
+impl Task for RunWithTimeoutTask {
+    type Output = SysprimsCallJsonResult;
+    type JsValue = SysprimsCallJsonResult;
+
+    fn compute(&mut self) -> NapiResult<Self::Output> {
+        if self.config_json.is_empty() {
+            return Ok(err_json(SysprimsError::invalid_argument(
+                "config_json cannot be empty",
+            )));
+        }
+        let wire: WireRunWithTimeoutConfig = match serde_json::from_str(&self.config_json) {
+            Ok(v) => v,
+            Err(err) => {
+                return Ok(err_json(SysprimsError::invalid_argument(format!(
+                    "invalid timeout config JSON: {err}"
+                ))))
+            }
+        };
+        if wire.command.is_empty() {
+            return Ok(err_json(SysprimsError::invalid_argument(
+                "command must not be empty",
+            )));
+        }
+        if wire.timeout_ms > 86_400_000 {
+            return Ok(err_json(SysprimsError::invalid_argument(
+                "timeout_ms must be between 0 and 86400000",
+            )));
+        }
+        let mut cfg = TimeoutConfig::default();
+        if let Some(kill_after_ms) = wire.kill_after_ms {
+            if kill_after_ms > 86_400_000 {
+                return Ok(err_json(SysprimsError::invalid_argument(
+                    "kill_after_ms must be between 0 and 86400000",
+                )));
+            }
+            cfg.kill_after = Duration::from_millis(kill_after_ms);
+        }
+        if let Some(signal) = wire.signal {
+            #[cfg(target_os = "linux")]
+            let max_signal: i32 = 64;
+            #[cfg(not(target_os = "linux"))]
+            let max_signal: i32 = 31;
+            if signal <= 0 || signal > max_signal {
+                return Ok(err_json(SysprimsError::invalid_argument(format!(
+                    "signal must be between 1 and {max_signal}"
+                ))));
+            }
+            cfg.signal = signal;
+        }
+        cfg.grouping = match wire.grouping {
+            WireGroupingMode::GroupByDefault => GroupingMode::GroupByDefault,
+            WireGroupingMode::Foreground => GroupingMode::Foreground,
+        };
+        let timeout = Duration::from_millis(wire.timeout_ms);
+        let arg_refs: Vec<&str> = wire.args.iter().map(String::as_str).collect();
+        let outcome = match timeout_run_with_timeout(&wire.command, &arg_refs, timeout, cfg) {
+            Ok(o) => o,
+            Err(err) => return Ok(err_json(err)),
+        };
+        let result = match outcome {
+            TimeoutOutcome::Completed { exit_status } => TimeoutResultWire {
+                schema_id: TIMEOUT_RESULT_V1_1,
+                status: "completed",
+                exit_code: exit_status.code(),
+                signal_sent: None,
+                escalated: None,
+                tree_kill_reliability: None,
+            },
+            TimeoutOutcome::TimedOut {
+                signal_sent,
+                escalated,
+                tree_kill_reliability,
+            } => TimeoutResultWire {
+                schema_id: TIMEOUT_RESULT_V1_1,
+                status: "timed_out",
+                exit_code: None,
+                signal_sent: Some(signal_sent),
+                escalated: Some(escalated),
+                tree_kill_reliability: Some(tree_kill_reliability.as_str().to_string()),
+            },
+        };
+        Ok(match serde_json::to_string(&result) {
+            Ok(json) => ok_json(json),
+            Err(err) => err_json(SysprimsError::internal(format!(
+                "failed to serialize timeout result: {err}"
+            ))),
+        })
+    }
+
+    fn resolve(&mut self, _env: napi::Env, output: Self::Output) -> NapiResult<Self::JsValue> {
+        Ok(output)
+    }
+}
+
+#[napi]
+pub fn sysprims_run_with_timeout(config_json: String) -> AsyncTask<RunWithTimeoutTask> {
+    AsyncTask::new(RunWithTimeoutTask { config_json })
 }
 
 #[cfg(test)]

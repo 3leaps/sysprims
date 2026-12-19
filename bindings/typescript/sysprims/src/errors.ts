@@ -1,4 +1,8 @@
-import type { CatalogErrorCode } from "./types";
+import type {
+	CatalogErrorCode,
+	RecurrenceQueryErrorKind,
+	RecurrenceRefusalReason,
+} from "./types";
 
 export const SysprimsErrorCode = {
 	Ok: 0,
@@ -45,6 +49,38 @@ export class CatalogError extends Error {
 		super(`${code}: ${detail}`);
 		this.name = "CatalogError";
 		this.code = code;
+		this.detail = detail;
+	}
+}
+
+/**
+ * Refusal raised when an RFC 5545 recurrence rule or JSON document is invalid
+ * under `contract: recurrence/v0`.
+ */
+export class RecurrenceRefusal extends Error {
+	public readonly reason: RecurrenceRefusalReason;
+	public readonly detail: string;
+
+	constructor(reason: RecurrenceRefusalReason, detail: string) {
+		super(`${reason}: ${detail}`);
+		this.name = "RecurrenceRefusal";
+		this.reason = reason;
+		this.detail = detail;
+	}
+}
+
+/**
+ * Error raised when a recurrence expansion query fails (`reversed_range` or
+ * `search_limit_exceeded`).
+ */
+export class RecurrenceQueryError extends Error {
+	public readonly kind: RecurrenceQueryErrorKind;
+	public readonly detail: string;
+
+	constructor(kind: RecurrenceQueryErrorKind, detail: string) {
+		super(detail);
+		this.name = "RecurrenceQueryError";
+		this.kind = kind;
 		this.detail = detail;
 	}
 }

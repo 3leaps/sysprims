@@ -579,3 +579,47 @@ export interface CatalogShellPresentation {
 	semantics: string;
 	description: string;
 }
+
+/** Grouping mode for `runWithTimeout`. */
+export type TimeoutGroupingMode = "group_by_default" | "foreground";
+
+/** Options for `runWithTimeout`. */
+export interface RunWithTimeoutOptions {
+	timeoutMs: number;
+	killAfterMs?: number;
+	signal?: number;
+	grouping?: TimeoutGroupingMode;
+}
+
+/** Outcome returned by `runWithTimeout`. */
+export interface TimeoutResult {
+	schema_id: string;
+	status: "completed" | "timed_out";
+	exit_code?: number;
+	signal_sent?: number;
+	escalated?: boolean;
+	tree_kill_reliability?: "guaranteed" | "unproven" | "best_effort";
+}
+
+/** Canonical refusal reasons for `contract: recurrence/v0`. */
+export type RecurrenceRefusalReason =
+	| "invalid_rule"
+	| "invalid_text"
+	| "unsupported_part"
+	| "invalid_tzid"
+	| "invalid_date"
+	| "dtstart_not_synchronized";
+
+/** Query error kinds for `RecurrenceRule.expand` / `RecurrenceRule.nextAfter`. */
+export type RecurrenceQueryErrorKind =
+	| "reversed_range"
+	| "search_limit_exceeded";
+
+/** Normalized RFC 5545 recurrence frequency. */
+export type RecurrenceFrequency =
+	| "MINUTELY"
+	| "HOURLY"
+	| "DAILY"
+	| "WEEKLY"
+	| "MONTHLY"
+	| "YEARLY";

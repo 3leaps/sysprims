@@ -30,6 +30,7 @@ sysprims-timeout = { version = "0.7.0", path = "crates/sysprims-timeout" }
 sysprims-signal = { version = "0.7.0", path = "crates/sysprims-signal" }
 sysprims-proc = { version = "0.7.0", path = "crates/sysprims-proc" }
 sysprims-evidence = { version = "0.7.0", path = "crates/sysprims-evidence" }
+sysprims-recurrence = { version = "0.7.0", path = "crates/sysprims-recurrence" }
 sysprims-session = { version = "0.7.0", path = "crates/sysprims-session" }
 
 # Canonical Serialization

@@ -1,15 +1,29 @@
 import { ContainedProcess, spawnContained } from "./containment";
-import { CatalogError, SysprimsError, SysprimsErrorCode } from "./errors";
+import {
+	CatalogError,
+	RecurrenceQueryError,
+	RecurrenceRefusal,
+	SysprimsError,
+	SysprimsErrorCode,
+} from "./errors";
 import {
 	callBoolOut,
 	callCatalog,
 	callI32Out,
 	callJsonReturn,
+	callJsonReturnAsync,
 	callStringOut,
 	callU32Out,
 	callVoid,
 	loadSysprims,
 } from "./ffi";
+import {
+	RECURRENCE_REFUSAL_REASONS,
+	RecurrenceRule,
+	recurrenceContract,
+	recurrenceCorpusDigest,
+	tzdbVersion,
+} from "./recurrence";
 import type {
 	AncestorsOptions,
 	AncestorsResult,
@@ -43,12 +57,14 @@ import type {
 	ProcessSnapshot,
 	RunNohupConfig,
 	RunSetsidConfig,
+	RunWithTimeoutOptions,
 	SessionSpawnResult,
 	SignalBinding,
 	SpawnInGroupConfig,
 	SpawnInGroupResult,
 	TerminateTreeConfig,
 	TerminateTreeResult,
+	TimeoutResult,
 	WaitPidResult,
 } from "./types";
 import {
@@ -70,9 +86,16 @@ export {
 	CatalogError,
 	ContainedProcess,
 	MAX_SAFE_PID,
+	RECURRENCE_REFUSAL_REASONS,
+	RecurrenceQueryError,
+	RecurrenceRefusal,
+	RecurrenceRule,
+	recurrenceContract,
+	recurrenceCorpusDigest,
 	spawnContained,
 	SysprimsError,
 	SysprimsErrorCode,
+	tzdbVersion,
 	validatePgid,
 	validatePid,
 };
@@ -126,8 +149,12 @@ export type {
 	ProcessSnapshot,
 	ProcessState,
 	Protocol,
+	RecurrenceFrequency,
+	RecurrenceQueryErrorKind,
+	RecurrenceRefusalReason,
 	RunNohupConfig,
 	RunSetsidConfig,
+	RunWithTimeoutOptions,
 	SessionIdentifierProvenance,
 	SessionKind,
 	SessionSpawnResult,
@@ -139,6 +166,8 @@ export type {
 	SpawnInGroupResult,
 	TerminateTreeConfig,
 	TerminateTreeResult,
+	TimeoutGroupingMode,
+	TimeoutResult,
 	WaitPidResult,
 } from "./types";
 
@@ -1166,4 +1195,88 @@ export function spawnInGroup(config: SpawnInGroupConfig): SpawnInGroupResult {
 	return callJsonReturn(() =>
 		lib.sysprimsSpawnInGroup(JSON.stringify(cfg)),
 	) as SpawnInGroupResult;
+}
+
+// -----------------------------------------------------------------------------
+// Timeout Execution (async worker pool)
+// -----------------------------------------------------------------------------
+
+const MAX_TIMEOUT_DURATION_MS = 86_400_000;
+
+/**
+ * Execute `command` with `args` under `options.timeoutMs`, escalating if needed.
+ *
+ * Runs on the native async worker pool so the JavaScript event loop is not
+ * blocked while the child executes.
+ */
+export async function runWithTimeout(
+	command: string,
+	args: string[],
+	options: RunWithTimeoutOptions,
+): Promise<TimeoutResult> {
+	const cmd = requireString(command, "command");
+	if (cmd.length === 0) {
+		throw new SysprimsError(
+			SysprimsErrorCode.InvalidArgument,
+			"command must be a non-empty string",
+		);
+	}
+	if (!Array.isArray(args)) {
+		throw new SysprimsError(
+			SysprimsErrorCode.InvalidArgument,
+			"args must be an array of strings",
+		);
+	}
+	const checkedArgs: string[] = [];
+	for (let i = 0; i < args.length; i++) {
+		checkedArgs.push(requireString(args[i], `args[${i}]`));
+	}
+	if (!options || typeof options !== "object") {
+		throw new SysprimsError(
+			SysprimsErrorCode.InvalidArgument,
+			"options must be an object",
+		);
+	}
+	const timeoutMs = validateDuration(
+		options.timeoutMs,
+		"timeoutMs",
+		MAX_TIMEOUT_DURATION_MS,
+	);
+	const grouping = options.grouping ?? "group_by_default";
+	if (grouping !== "group_by_default" && grouping !== "foreground") {
+		throw new SysprimsError(
+			SysprimsErrorCode.InvalidArgument,
+			`grouping must be 'group_by_default' or 'foreground', got ${String(grouping)}`,
+		);
+	}
+
+	const wire: Record<string, unknown> = {
+		command: cmd,
+		args: checkedArgs,
+		timeout_ms: timeoutMs,
+		grouping,
+	};
+	if (options.killAfterMs !== undefined) {
+		wire.kill_after_ms = validateDuration(
+			options.killAfterMs,
+			"killAfterMs",
+			MAX_TIMEOUT_DURATION_MS,
+		);
+	}
+	if (options.signal !== undefined) {
+		const sig = validateSignal(options.signal, "signal");
+		const maxSignal = process.platform === "linux" ? 64 : 31;
+		if (sig <= 0 || sig > maxSignal) {
+			throw new SysprimsError(
+				SysprimsErrorCode.InvalidArgument,
+				`signal must be between 1 and ${maxSignal}`,
+			);
+		}
+		wire.signal = sig;
+	}
+
+	const lib = loadSysprims();
+	return (await callJsonReturnAsync(() =>
+		lib.sysprimsRunWithTimeout(JSON.stringify(wire)),
+	)) as TimeoutResult;
 }

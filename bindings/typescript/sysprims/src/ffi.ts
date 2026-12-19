@@ -66,6 +66,29 @@ export type SysprimsCallTokenResult = {
 	token?: bigint;
 	message?: string;
 };
+export type SysprimsRecurrenceParseResult = {
+	ok: boolean;
+	errorReason?: string;
+	errorDetail?: string;
+	dtstart?: string;
+	tzid?: string;
+	freq?: string;
+	canonicalJson?: Buffer;
+	digest?: string;
+	lines?: string[];
+};
+export type SysprimsRecurrenceExpandResult = {
+	ok: boolean;
+	errorKind?: string;
+	errorMessage?: string;
+	occurrences?: string[];
+};
+export type SysprimsRecurrenceNextResult = {
+	ok: boolean;
+	errorKind?: string;
+	errorMessage?: string;
+	occurrence?: string | null;
+};
 
 export type SysprimsLib = {
 	sysprimsAbiVersion: () => number;
@@ -157,6 +180,11 @@ export type SysprimsLib = {
 	// Spawn in group
 	sysprimsSpawnInGroup: (configJson: string) => SysprimsCallJsonResult;
 
+	// Timeout execution (async worker pool)
+	sysprimsRunWithTimeout: (
+		configJson: string,
+	) => Promise<SysprimsCallJsonResult>;
+
 	sysprimsContainmentSpawn: (
 		configJson: string,
 	) => Promise<SysprimsCallTokenResult>;
@@ -200,6 +228,28 @@ export type SysprimsLib = {
 		value: number,
 		platform: string,
 	) => SysprimsCatalogResult;
+
+	// RFC 5545 recurrence (contract: recurrence/v0)
+	sysprimsRecurrenceContract: () => string;
+	sysprimsRecurrenceCorpusDigest: () => string;
+	sysprimsTzdbVersion: () => string;
+	sysprimsRecurrenceFromJson: (data: Buffer) => SysprimsRecurrenceParseResult;
+	sysprimsRecurrenceFromDocumentJson: (
+		data: Buffer,
+	) => SysprimsRecurrenceParseResult;
+	sysprimsRecurrenceFromText: (
+		lines: string[],
+	) => SysprimsRecurrenceParseResult;
+	sysprimsRecurrenceExpand: (
+		canonicalJson: Buffer,
+		fromUtc: string,
+		toUtc: string,
+		limit: number,
+	) => SysprimsRecurrenceExpandResult;
+	sysprimsRecurrenceNextAfter: (
+		canonicalJson: Buffer,
+		afterUtc: string,
+	) => SysprimsRecurrenceNextResult;
 };
 
 function raiseSysprimsError(code: number, message?: string): never {
