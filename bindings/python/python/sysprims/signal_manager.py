@@ -457,6 +457,10 @@ class SignalManager:
                     pass
             with self._lock:
                 self._starting = False
+                if self._stop_requested_during_start:
+                    self._stopped_before_start = True
+                    self._closed = True
+                    self._done_event.set()
             if acquired_global:
                 with _ACTIVE_LOCK:
                     if _ACTIVE_MANAGER is self:
@@ -527,19 +531,29 @@ class SignalManager:
         are installed so previous dispositions are restored before completion.
         Idempotent.
         """
+        is_main = threading.current_thread() is threading.main_thread()
         with self._lock:
-            needs_main = self._starting or bool(self._saved_handlers)
-        if needs_main and threading.current_thread() is not threading.main_thread():
-            raise SignalManagerError(
-                "main_thread_required",
-                "SignalManager.close() must be called from the main thread to restore signal handlers",
-            )
-        self.stop()
+            if (self._starting or self._saved_handlers) and not is_main:
+                raise SignalManagerError(
+                    "main_thread_required",
+                    "SignalManager.close() must be called from the main thread to restore signal handlers",
+                )
+            if not self._started:
+                # Idle (not starting, not started): atomically transition to stopped/closed
+                # under self._lock so start() cannot race past this check.
+                self._stopped_before_start = True
+                self._closed = True
+                self._done_event.set()
+                return
+            dispatch_thread = self._dispatch_thread
+            should_enqueue_stop = not self._closed
+        if should_enqueue_stop:
+            self._event_queue.put_nowait({"type": "stop", "now_ms": self._now_ms()})
         if (
-            self._dispatch_thread is not None
-            and threading.current_thread() is not self._dispatch_thread
+            dispatch_thread is not None
+            and threading.current_thread() is not dispatch_thread
         ):
-            self._dispatch_thread.join(timeout=5.0)
+            dispatch_thread.join(timeout=5.0)
         self._finalize_teardown()
 
     def __enter__(self) -> SignalManager:

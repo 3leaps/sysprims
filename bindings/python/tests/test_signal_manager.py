@@ -221,6 +221,59 @@ class SignalManagerHostLifecycleTests(unittest.TestCase):
             mgr.start()
         self.assertEqual(ctx2.exception.reason_code, "stopped")
 
+    def test_stop_during_failed_startup_stays_sticky(self) -> None:
+        if sys.platform == "win32":
+            return
+        import sysprims.signal_manager as sm_mod
+
+        prev_usr1 = signal.getsignal(signal.SIGUSR1)
+        prev_usr2 = signal.getsignal(signal.SIGUSR2)
+        real_signal = sm_mod._py_signal.signal
+        first_registered = threading.Event()
+        release_start = threading.Event()
+        calls = 0
+
+        def paused_signal(signum: int, handler: object) -> object:
+            nonlocal calls
+            res = real_signal(signum, handler)  # type: ignore[arg-type]
+            calls += 1
+            if calls == 1:
+                first_registered.set()
+                release_start.wait(timeout=5.0)
+            return res
+
+        foreign = lambda _s, _f: None  # noqa: E731
+        mgr = sysprims.SignalManager(
+            sysprims.SignalManagerPolicy(subscriptions=("usr1", "usr2"))
+        )
+
+        def worker() -> None:
+            self.assertTrue(first_registered.wait(timeout=5.0))
+            mgr.stop()
+            release_start.set()
+
+        t = threading.Thread(target=worker)
+        t.start()
+        try:
+            signal.signal(signal.SIGUSR1, signal.SIG_DFL)
+            signal.signal(signal.SIGUSR2, foreign)
+            sm_mod._py_signal.signal = paused_signal  # type: ignore[assignment]
+            with self.assertRaises(sysprims.SignalManagerError) as ctx:
+                mgr.start()
+            self.assertEqual(ctx.exception.reason_code, "foreign_handler")
+        finally:
+            sm_mod._py_signal.signal = real_signal
+            release_start.set()
+            t.join(timeout=5.0)
+            signal.signal(signal.SIGUSR1, prev_usr1)
+            signal.signal(signal.SIGUSR2, prev_usr2)
+
+        # Even after foreign handler is cleared, the stop during startup remains sticky.
+        with self.assertRaises(sysprims.SignalManagerError) as ctx2:
+            mgr.start()
+        self.assertEqual(ctx2.exception.reason_code, "stopped")
+        mgr.close()
+
     def test_main_thread_required_for_start(self) -> None:
         mgr = sysprims.SignalManager()
         errors: list[Exception] = []
