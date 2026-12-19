@@ -539,11 +539,17 @@ pub fn terminate_contained_impl<C: ContainmentChild>(
         }
     };
 
-    if graceful_sent {
-        std::thread::sleep(Duration::from_millis(config.grace_timeout_ms));
-    }
+    let group_confirmed_empty = if graceful_sent {
+        wait_for_grace_period_or_empty(
+            guard.pgid,
+            guard.session_id,
+            Duration::from_millis(config.grace_timeout_ms),
+        )
+    } else {
+        false
+    };
 
-    let escalated = if graceful_sent {
+    let escalated = if graceful_sent && !group_confirmed_empty {
         validate_containment_before_signal(guard)?;
         match sysprims_signal::killpg(guard.pgid, config.kill_signal) {
             Ok(()) => true,
@@ -590,6 +596,29 @@ pub fn terminate_contained_impl<C: ContainmentChild>(
         completion,
         warnings,
     })
+}
+
+fn wait_for_grace_period_or_empty(pgid: u32, session_id: u32, grace_timeout: Duration) -> bool {
+    wait_for_grace_period_or_empty_with(grace_timeout, || {
+        observe_containment_completion(pgid, session_id)
+    })
+}
+
+fn wait_for_grace_period_or_empty_with<F>(grace_timeout: Duration, mut observe: F) -> bool
+where
+    F: FnMut() -> ContainmentCompletionEvidence,
+{
+    let deadline = Instant::now() + grace_timeout;
+    loop {
+        if matches!(observe(), ContainmentCompletionEvidence::Empty { .. }) {
+            return true;
+        }
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return false;
+        }
+        std::thread::sleep(POLL_INTERVAL.min(remaining));
+    }
 }
 
 fn stabilize_completion<F>(
@@ -2039,5 +2068,97 @@ mod tests {
         } else {
             panic!("Expected timeout");
         }
+    }
+
+    #[test]
+    fn grace_period_exits_early_when_group_confirmed_empty() {
+        let start = Instant::now();
+        let empty = wait_for_grace_period_or_empty_with(Duration::from_secs(10), || {
+            ContainmentCompletionEvidence::Empty {
+                observation: ContainmentObservation::LinuxProcfsProcessGroup,
+            }
+        });
+        assert!(empty);
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "expected immediate return on Empty, took {:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn grace_period_retries_until_empty() {
+        let mut calls = 0usize;
+        let start = Instant::now();
+        let empty = wait_for_grace_period_or_empty_with(Duration::from_secs(10), || {
+            calls += 1;
+            match calls {
+                1 => ContainmentCompletionEvidence::Survivors {
+                    observation: ContainmentObservation::LinuxProcfsProcessGroup,
+                    observed_count: 1,
+                    survivor_pids: vec![1234],
+                },
+                2 => ContainmentCompletionEvidence::Unknown {
+                    observation: ContainmentObservation::LinuxProcfsProcessGroup,
+                },
+                _ => ContainmentCompletionEvidence::Empty {
+                    observation: ContainmentObservation::LinuxProcfsProcessGroup,
+                },
+            }
+        });
+        assert!(empty);
+        assert_eq!(calls, 3);
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "expected early return once Empty observed, took {:?}",
+            start.elapsed()
+        );
+    }
+
+    #[test]
+    fn grace_period_fails_closed_when_survivors_or_unknown_persist() {
+        let start = Instant::now();
+        let empty_survivors =
+            wait_for_grace_period_or_empty_with(Duration::from_millis(25), || {
+                ContainmentCompletionEvidence::Survivors {
+                    observation: ContainmentObservation::LinuxProcfsProcessGroup,
+                    observed_count: 1,
+                    survivor_pids: vec![1234],
+                }
+            });
+        assert!(!empty_survivors);
+        assert!(start.elapsed() >= Duration::from_millis(20));
+
+        let start = Instant::now();
+        let empty_unknown = wait_for_grace_period_or_empty_with(Duration::from_millis(25), || {
+            ContainmentCompletionEvidence::Unknown {
+                observation: ContainmentObservation::UnsupportedPlatform,
+            }
+        });
+        assert!(!empty_unknown);
+        assert!(start.elapsed() >= Duration::from_millis(20));
+    }
+
+    #[test]
+    fn completed_child_does_not_sleep_default_kill_after() {
+        let _process_control = process_control_test_lock();
+        let config = TimeoutConfig::default();
+        assert_eq!(config.kill_after, Duration::from_secs(10));
+
+        let start = Instant::now();
+        let result =
+            run_with_timeout_impl("sh", &["-c", "exit 0"], Duration::from_secs(10), &config)
+                .unwrap();
+        let elapsed = start.elapsed();
+
+        match result {
+            TimeoutOutcome::Completed { exit_status } => assert_eq!(exit_status.code(), Some(0)),
+            other => panic!("expected Completed, got {other:?}"),
+        }
+        assert!(
+            elapsed < Duration::from_secs(2),
+            "normal completion with default 10s kill_after took {:?}",
+            elapsed
+        );
     }
 }
