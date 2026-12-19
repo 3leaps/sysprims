@@ -3,6 +3,7 @@ import {
 	CatalogError,
 	RecurrenceQueryError,
 	RecurrenceRefusal,
+	SignalManagerError,
 	SysprimsError,
 	SysprimsErrorCode,
 } from "./errors";
@@ -24,6 +25,16 @@ import {
 	recurrenceCorpusDigest,
 	tzdbVersion,
 } from "./recurrence";
+import {
+	type DiagnosticSink,
+	type ExitAdapter,
+	type ReloadHook,
+	type ShutdownHook,
+	type SignalHandler,
+	SignalManager,
+	SignalManagerReducer,
+	signalManagerDoubleTapDefaults,
+} from "./signal-manager";
 import type {
 	AncestorsOptions,
 	AncestorsResult,
@@ -92,6 +103,10 @@ export {
 	RecurrenceRule,
 	recurrenceContract,
 	recurrenceCorpusDigest,
+	SignalManager,
+	SignalManagerError,
+	SignalManagerReducer,
+	signalManagerDoubleTapDefaults,
 	spawnContained,
 	SysprimsError,
 	SysprimsErrorCode,
@@ -100,6 +115,13 @@ export {
 	validatePid,
 };
 export type { ContainedProcessWaitOptions } from "./containment";
+export type {
+	DiagnosticSink,
+	ExitAdapter,
+	ReloadHook,
+	ShutdownHook,
+	SignalHandler,
+};
 export type {
 	AncestorsOptions,
 	AncestorsResult,
@@ -161,6 +183,18 @@ export type {
 	SessionSpawnStatus,
 	SessionSpawnVerb,
 	SignalBinding,
+	SignalManagerDiagnostic,
+	SignalManagerDoubleTap,
+	SignalManagerEffect,
+	SignalManagerEvent,
+	SignalManagerForceExitReason,
+	SignalManagerGraceMs,
+	SignalManagerPhase,
+	SignalManagerPolicy,
+	SignalManagerReadiness,
+	SignalManagerResolvedPolicy,
+	SignalManagerState,
+	SignalManagerStepResult,
 	SpawnContainedOptions,
 	SpawnInGroupConfig,
 	SpawnInGroupResult,

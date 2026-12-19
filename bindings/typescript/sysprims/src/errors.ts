@@ -84,3 +84,16 @@ export class RecurrenceQueryError extends Error {
 		this.detail = detail;
 	}
 }
+
+/**
+ * Typed error raised by `SignalManagerReducer` or `SignalManager`.
+ */
+export class SignalManagerError extends Error {
+	public readonly reasonCode: string;
+
+	constructor(reasonCode: string, message: string) {
+		super(message);
+		this.name = "SignalManagerError";
+		this.reasonCode = reasonCode;
+	}
+}

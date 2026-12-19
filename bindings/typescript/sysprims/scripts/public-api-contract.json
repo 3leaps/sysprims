@@ -1,5 +1,5 @@
 {
-  "matrixSha256": "782440ef0d841bddde4f6866ac7ad8a4c341a3bb98e20928c1d7eeec238da1f5",
+  "matrixSha256": "6e23cffd14e18fb215b25d9727323be26256fb0b280fd9b91dea5059cac89c98",
   "publicValues": {
     "ancestors": "Ancestor traversal",
     "CatalogError": "Process catalog lookups",
@@ -49,6 +49,10 @@
     "SIGHUP": "Signal one process",
     "SIGINT": "Signal one process",
     "SIGKILL": "Signal one process",
+    "SignalManager": "Signal manager",
+    "signalManagerDoubleTapDefaults": "Signal manager",
+    "SignalManagerError": "Signal manager",
+    "SignalManagerReducer": "Signal manager",
     "signalSend": "Signal one process",
     "signalSendGroup": "Signal one process group",
     "SIGPIPE": "Signal one process",
@@ -100,6 +104,8 @@
     "DescendantsLevel": "Descendant traversal",
     "DescendantsOptions": "Descendant traversal",
     "DescendantsResult": "Descendant traversal",
+    "DiagnosticSink": "Signal manager",
+    "ExitAdapter": "Signal manager",
     "FdFilter": "File descriptor listing",
     "FdInfo": "File descriptor listing",
     "FdKind": "File descriptor listing",
@@ -128,6 +134,7 @@
     "RecurrenceRefusal": "RFC 5545 recurrence",
     "RecurrenceRefusalReason": "RFC 5545 recurrence",
     "RecurrenceRule": "RFC 5545 recurrence",
+    "ReloadHook": "Signal manager",
     "RunNohupConfig": "Nohup spawn",
     "RunSetsidConfig": "New session spawn",
     "RunWithTimeoutOptions": "Timeout execution",
@@ -136,7 +143,24 @@
     "SessionSpawnResult": "New session spawn",
     "SessionSpawnStatus": "New session spawn",
     "SessionSpawnVerb": "New session spawn",
+    "ShutdownHook": "Signal manager",
     "SignalBinding": "Process-bound signal and exit handle",
+    "SignalHandler": "Signal manager",
+    "SignalManager": "Signal manager",
+    "SignalManagerDiagnostic": "Signal manager",
+    "SignalManagerDoubleTap": "Signal manager",
+    "SignalManagerEffect": "Signal manager",
+    "SignalManagerError": "Signal manager",
+    "SignalManagerEvent": "Signal manager",
+    "SignalManagerForceExitReason": "Signal manager",
+    "SignalManagerGraceMs": "Signal manager",
+    "SignalManagerPhase": "Signal manager",
+    "SignalManagerPolicy": "Signal manager",
+    "SignalManagerReadiness": "Signal manager",
+    "SignalManagerReducer": "Signal manager",
+    "SignalManagerResolvedPolicy": "Signal manager",
+    "SignalManagerState": "Signal manager",
+    "SignalManagerStepResult": "Signal manager",
     "SpawnContainedOptions": "Managed contained spawn",
     "SpawnInGroupConfig": "PID-returning grouped spawn",
     "SpawnInGroupResult": "PID-returning grouped spawn",
@@ -149,6 +173,13 @@
     "WaitPidResult": "PID wait"
   },
   "napi": {
+    "RawSignalManagerReducer": {
+      "disposition": "exposed",
+      "public": [
+        "SignalManager",
+        "SignalManagerReducer"
+      ]
+    },
     "sysprimsAbiVersion": {
       "disposition": "internal-only",
       "public": []
@@ -449,6 +480,18 @@
       "disposition": "exposed",
       "public": [
         "selfSID"
+      ]
+    },
+    "sysprimsSignalManagerDoubleTapDefaults": {
+      "disposition": "exposed",
+      "public": [
+        "signalManagerDoubleTapDefaults"
+      ]
+    },
+    "sysprimsSignalManagerValidatePolicy": {
+      "disposition": "exposed",
+      "public": [
+        "SignalManagerReducer"
       ]
     },
     "sysprimsSignalSend": {

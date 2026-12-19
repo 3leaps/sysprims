@@ -6,6 +6,7 @@ use napi_derive::napi;
 mod catalog;
 mod containment;
 mod recurrence;
+mod signal_manager;
 pub use containment::{
     sysprims_containment_close, sysprims_containment_identity, sysprims_containment_poll,
     sysprims_containment_spawn, sysprims_containment_terminate, sysprims_containment_wait,
@@ -15,6 +16,10 @@ pub use recurrence::{
     sysprims_recurrence_contract, sysprims_recurrence_corpus_digest, sysprims_recurrence_expand,
     sysprims_recurrence_from_document_json, sysprims_recurrence_from_json,
     sysprims_recurrence_from_text, sysprims_recurrence_next_after, sysprims_tzdb_version,
+};
+pub use signal_manager::{
+    sysprims_signal_manager_double_tap_defaults, sysprims_signal_manager_validate_policy,
+    RawSignalManagerReducer, SysprimsSignalManagerResult,
 };
 use sysprims_core::schema::{
     RUN_NOHUP_CONFIG_V1, RUN_SETSID_CONFIG_V1, SESSION_SPAWN_RESULT_V1, SPAWN_IN_GROUP_CONFIG_V1,

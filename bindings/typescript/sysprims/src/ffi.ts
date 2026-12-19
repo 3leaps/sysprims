@@ -89,6 +89,20 @@ export type SysprimsRecurrenceNextResult = {
 	errorMessage?: string;
 	occurrence?: string | null;
 };
+export type SysprimsSignalManagerResult = {
+	ok: boolean;
+	dataJson?: string;
+	errorCode?: string;
+	errorMessage?: string;
+};
+export type RawSignalManagerReducerInstance = {
+	policyJson: () => string;
+	stateJson: () => string;
+	step: (eventJson: string) => SysprimsSignalManagerResult;
+};
+export type RawSignalManagerReducerClass = {
+	create: (policyJson: string) => RawSignalManagerReducerInstance;
+};
 
 export type SysprimsLib = {
 	sysprimsAbiVersion: () => number;
@@ -250,6 +264,13 @@ export type SysprimsLib = {
 		canonicalJson: Buffer,
 		afterUtc: string,
 	) => SysprimsRecurrenceNextResult;
+
+	// Signal manager policy reducer
+	sysprimsSignalManagerDoubleTapDefaults: () => SysprimsSignalManagerResult;
+	sysprimsSignalManagerValidatePolicy: (
+		policyJson: string,
+	) => SysprimsSignalManagerResult;
+	RawSignalManagerReducer: RawSignalManagerReducerClass;
 };
 
 function raiseSysprimsError(code: number, message?: string): never {
