@@ -599,18 +599,27 @@ pub fn terminate_contained_impl<C: ContainmentChild>(
 }
 
 fn wait_for_grace_period_or_empty(pgid: u32, session_id: u32, grace_timeout: Duration) -> bool {
-    wait_for_grace_period_or_empty_with(grace_timeout, || {
-        observe_containment_completion(pgid, session_id)
+    wait_for_grace_period_or_empty_with(grace_timeout, |deadline| {
+        observe_containment_completion_until(pgid, session_id, Some(deadline))
     })
 }
 
 fn wait_for_grace_period_or_empty_with<F>(grace_timeout: Duration, mut observe: F) -> bool
 where
-    F: FnMut() -> ContainmentCompletionEvidence,
+    F: FnMut(Instant) -> ContainmentCompletionEvidence,
 {
+    if grace_timeout.is_zero() {
+        return false;
+    }
     let deadline = Instant::now() + grace_timeout;
     loop {
-        if matches!(observe(), ContainmentCompletionEvidence::Empty { .. }) {
+        if Instant::now() >= deadline {
+            return false;
+        }
+        if matches!(
+            observe(deadline),
+            ContainmentCompletionEvidence::Empty { .. }
+        ) {
             return true;
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -621,15 +630,30 @@ where
     }
 }
 
+#[cfg(test)]
 fn stabilize_completion<F>(
     observation: ContainmentObservation,
+    snapshot: F,
+) -> ContainmentCompletionEvidence
+where
+    F: FnMut() -> Result<Vec<u32>, ()>,
+{
+    stabilize_completion_until(observation, snapshot, None)
+}
+
+fn stabilize_completion_until<F>(
+    observation: ContainmentObservation,
     mut snapshot: F,
+    deadline: Option<Instant>,
 ) -> ContainmentCompletionEvidence
 where
     F: FnMut() -> Result<Vec<u32>, ()>,
 {
     let mut previous = None;
     for _ in 0..=MAX_COMPLETION_OBSERVATION_RETRIES {
+        if deadline.is_some_and(|limit| Instant::now() >= limit) {
+            return unknown_completion(observation);
+        }
         let current = match snapshot() {
             Ok(mut pids) => {
                 pids.sort_unstable();
@@ -641,13 +665,30 @@ where
             return completion_from_pids(observation, current);
         }
         previous = Some(current);
-        std::thread::sleep(POLL_INTERVAL);
+        if let Some(limit) = deadline {
+            let remaining = limit.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return unknown_completion(observation);
+            }
+            std::thread::sleep(POLL_INTERVAL.min(remaining));
+        } else {
+            std::thread::sleep(POLL_INTERVAL);
+        }
     }
     unknown_completion(observation)
 }
 
 #[cfg(target_os = "linux")]
 fn observe_containment_completion(pgid: u32, session_id: u32) -> ContainmentCompletionEvidence {
+    observe_containment_completion_until(pgid, session_id, None)
+}
+
+#[cfg(target_os = "linux")]
+fn observe_containment_completion_until(
+    pgid: u32,
+    session_id: u32,
+    deadline: Option<Instant>,
+) -> ContainmentCompletionEvidence {
     use std::os::fd::AsRawFd;
 
     let proc_directory = match std::fs::File::open("/proc") {
@@ -669,14 +710,15 @@ fn observe_containment_completion(pgid: u32, session_id: u32) -> ContainmentComp
     let proc_path = format!("/proc/self/fd/{descriptor}");
     let proc_path = std::path::Path::new(&proc_path);
 
-    observe_linux_completion_with(
+    observe_linux_completion_until_with(
         linux_procfs_visibility_is_complete(&mountinfo, mount_id)
             && linux_procfs_matches_caller_namespace(proc_path),
         || linux_group_snapshot(proc_path, pgid, session_id),
+        deadline,
     )
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", test))]
 fn observe_linux_completion_with<F>(
     visibility_is_complete: bool,
     snapshot: F,
@@ -684,10 +726,26 @@ fn observe_linux_completion_with<F>(
 where
     F: FnMut() -> Result<Vec<u32>, ()>,
 {
+    observe_linux_completion_until_with(visibility_is_complete, snapshot, None)
+}
+
+#[cfg(target_os = "linux")]
+fn observe_linux_completion_until_with<F>(
+    visibility_is_complete: bool,
+    snapshot: F,
+    deadline: Option<Instant>,
+) -> ContainmentCompletionEvidence
+where
+    F: FnMut() -> Result<Vec<u32>, ()>,
+{
     if !visibility_is_complete {
         return unknown_completion(ContainmentObservation::LinuxProcfsProcessGroup);
     }
-    stabilize_completion(ContainmentObservation::LinuxProcfsProcessGroup, snapshot)
+    stabilize_completion_until(
+        ContainmentObservation::LinuxProcfsProcessGroup,
+        snapshot,
+        deadline,
+    )
 }
 
 #[cfg(target_os = "linux")]
@@ -849,10 +907,21 @@ fn parse_linux_stat_membership(stat: &[u8]) -> Result<(char, u32, u32), ()> {
 }
 
 #[cfg(target_os = "macos")]
-fn observe_containment_completion(pgid: u32, _session_id: u32) -> ContainmentCompletionEvidence {
-    stabilize_completion(ContainmentObservation::MacosLibprocProcessGroup, || {
-        macos_group_snapshot(pgid)
-    })
+fn observe_containment_completion(pgid: u32, session_id: u32) -> ContainmentCompletionEvidence {
+    observe_containment_completion_until(pgid, session_id, None)
+}
+
+#[cfg(target_os = "macos")]
+fn observe_containment_completion_until(
+    pgid: u32,
+    _session_id: u32,
+    deadline: Option<Instant>,
+) -> ContainmentCompletionEvidence {
+    stabilize_completion_until(
+        ContainmentObservation::MacosLibprocProcessGroup,
+        || macos_group_snapshot(pgid),
+        deadline,
+    )
 }
 
 #[cfg(target_os = "macos")]
@@ -927,7 +996,16 @@ where
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn observe_containment_completion(_pgid: u32, _session_id: u32) -> ContainmentCompletionEvidence {
+fn observe_containment_completion(pgid: u32, session_id: u32) -> ContainmentCompletionEvidence {
+    observe_containment_completion_until(pgid, session_id, None)
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn observe_containment_completion_until(
+    _pgid: u32,
+    _session_id: u32,
+    _deadline: Option<Instant>,
+) -> ContainmentCompletionEvidence {
     unknown_completion(ContainmentObservation::UnsupportedPlatform)
 }
 
@@ -1207,13 +1285,9 @@ fn run_contained_with_timeout(
         }
         if start.elapsed() >= timeout {
             let outcome = guard.terminate(termination)?;
-            // The legacy timeout contract reports escalation when the
-            // post-grace force-kill phase was reached, even if the final
-            // group signal found no remaining signalable member.
-            let escalated = outcome.escalated || outcome.signal_sent.is_some();
             return Ok(TimeoutOutcome::TimedOut {
                 signal_sent: config.signal,
-                escalated,
+                escalated: outcome.escalated,
                 tree_kill_reliability: outcome.tree_kill_reliability,
             });
         }
@@ -2073,7 +2147,7 @@ mod tests {
     #[test]
     fn grace_period_exits_early_when_group_confirmed_empty() {
         let start = Instant::now();
-        let empty = wait_for_grace_period_or_empty_with(Duration::from_secs(10), || {
+        let empty = wait_for_grace_period_or_empty_with(Duration::from_secs(10), |_| {
             ContainmentCompletionEvidence::Empty {
                 observation: ContainmentObservation::LinuxProcfsProcessGroup,
             }
@@ -2090,7 +2164,7 @@ mod tests {
     fn grace_period_retries_until_empty() {
         let mut calls = 0usize;
         let start = Instant::now();
-        let empty = wait_for_grace_period_or_empty_with(Duration::from_secs(10), || {
+        let empty = wait_for_grace_period_or_empty_with(Duration::from_secs(10), |_| {
             calls += 1;
             match calls {
                 1 => ContainmentCompletionEvidence::Survivors {
@@ -2119,7 +2193,7 @@ mod tests {
     fn grace_period_fails_closed_when_survivors_or_unknown_persist() {
         let start = Instant::now();
         let empty_survivors =
-            wait_for_grace_period_or_empty_with(Duration::from_millis(25), || {
+            wait_for_grace_period_or_empty_with(Duration::from_millis(25), |_| {
                 ContainmentCompletionEvidence::Survivors {
                     observation: ContainmentObservation::LinuxProcfsProcessGroup,
                     observed_count: 1,
@@ -2130,13 +2204,111 @@ mod tests {
         assert!(start.elapsed() >= Duration::from_millis(20));
 
         let start = Instant::now();
-        let empty_unknown = wait_for_grace_period_or_empty_with(Duration::from_millis(25), || {
+        let empty_unknown = wait_for_grace_period_or_empty_with(Duration::from_millis(25), |_| {
             ContainmentCompletionEvidence::Unknown {
                 observation: ContainmentObservation::UnsupportedPlatform,
             }
         });
         assert!(!empty_unknown);
         assert!(start.elapsed() >= Duration::from_millis(20));
+    }
+
+    #[test]
+    fn grace_period_zero_skips_observation_and_escalates() {
+        let mut calls = 0usize;
+        let empty = wait_for_grace_period_or_empty_with(Duration::ZERO, |_| {
+            calls += 1;
+            ContainmentCompletionEvidence::Empty {
+                observation: ContainmentObservation::LinuxProcfsProcessGroup,
+            }
+        });
+        assert!(!empty);
+        assert_eq!(calls, 0);
+    }
+
+    #[test]
+    fn stabilize_completion_until_respects_deadline() {
+        let mut calls = 0u32;
+        let deadline = Instant::now() + Duration::from_millis(15);
+        let evidence = stabilize_completion_until(
+            ContainmentObservation::LinuxProcfsProcessGroup,
+            || {
+                calls += 1;
+                Ok(vec![calls])
+            },
+            Some(deadline),
+        );
+        assert!(matches!(
+            evidence,
+            ContainmentCompletionEvidence::Unknown { .. }
+        ));
+        assert!(
+            calls <= 3,
+            "expected bounded retries before deadline, got {calls} calls"
+        );
+    }
+
+    #[test]
+    fn graceful_timeout_reports_escalated_false() {
+        let _process_control = process_control_test_lock();
+        let config = TimeoutConfig {
+            kill_after: Duration::from_millis(1500),
+            ..Default::default()
+        };
+
+        let start = Instant::now();
+        let result =
+            run_with_timeout_impl("sleep", &["30"], Duration::from_millis(100), &config).unwrap();
+        let elapsed = start.elapsed();
+
+        match result {
+            TimeoutOutcome::TimedOut {
+                signal_sent,
+                escalated,
+                ..
+            } => {
+                assert_eq!(signal_sent, libc::SIGTERM);
+                assert!(
+                    !escalated,
+                    "child that exited during grace should not report escalated=true"
+                );
+            }
+            other => panic!("expected TimedOut, got {other:?}"),
+        }
+        assert!(
+            elapsed < Duration::from_millis(1000),
+            "expected early exit during 1500ms grace, took {:?}",
+            elapsed
+        );
+    }
+
+    #[test]
+    fn trapped_sigterm_timeout_reports_escalated_true() {
+        let _process_control = process_control_test_lock();
+        let config = TimeoutConfig {
+            kill_after: Duration::from_millis(150),
+            ..Default::default()
+        };
+
+        let result = run_with_timeout_impl(
+            "sh",
+            &["-c", "trap '' TERM; sleep 30"],
+            Duration::from_millis(300),
+            &config,
+        )
+        .unwrap();
+
+        match result {
+            TimeoutOutcome::TimedOut {
+                signal_sent,
+                escalated,
+                ..
+            } => {
+                assert_eq!(signal_sent, libc::SIGTERM);
+                assert!(escalated, "child ignoring SIGTERM must escalate to SIGKILL");
+            }
+            other => panic!("expected TimedOut, got {other:?}"),
+        }
     }
 
     #[test]
