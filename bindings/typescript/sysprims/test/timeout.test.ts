@@ -26,7 +26,10 @@ function sleepCommand(): { command: string; args: string[] } {
 
 test("runWithTimeout: completes normally with exit code 0", async () => {
 	const { command, args } = exitCommand(0);
-	const result = await runWithTimeout(command, args, { timeoutMs: 10_000 });
+	const result = await runWithTimeout(command, args, {
+		timeoutMs: 10_000,
+		killAfterMs: 150,
+	});
 	assert.equal(result.status, "completed");
 	assert.equal(result.exit_code, 0);
 	assert.equal(result.signal_sent, undefined);
@@ -35,7 +38,10 @@ test("runWithTimeout: completes normally with exit code 0", async () => {
 
 test("runWithTimeout: propagates non-zero exit code", async () => {
 	const { command, args } = exitCommand(42);
-	const result = await runWithTimeout(command, args, { timeoutMs: 10_000 });
+	const result = await runWithTimeout(command, args, {
+		timeoutMs: 10_000,
+		killAfterMs: 150,
+	});
 	assert.equal(result.status, "completed");
 	assert.equal(result.exit_code, 42);
 });
