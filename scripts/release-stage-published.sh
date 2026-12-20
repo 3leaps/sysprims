@@ -207,8 +207,8 @@ def validate_member_path(
 
 if meta["pyPublish"]:
     wheels = [f for f in meta["pypiFiles"] if f.endswith(".whl")]
-    if len(wheels) != 5:
-        sys.exit(f"error: expected 5 wheels for {version}, found {len(wheels)}")
+    if len(wheels) != 8:
+        sys.exit(f"error: expected 8 wheels for {version}, found {len(wheels)}")
     wheel_roots = {
         "sysprims",
         "sysprims.libs",

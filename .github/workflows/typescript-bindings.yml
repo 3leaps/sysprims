@@ -148,6 +148,10 @@ jobs:
         if: startsWith(matrix.runtime, 'bun-')
         working-directory: bindings/typescript/sysprims
         run: bun scripts/run-tests.js
+      - name: Run bun build --compile smoke test (Bun)
+        if: startsWith(matrix.runtime, 'bun-')
+        working-directory: bindings/typescript/sysprims
+        run: bun scripts/bun-compile-smoke.mjs
   package-only:
     needs: changes
     if: needs.changes.outputs.relevant == 'true'

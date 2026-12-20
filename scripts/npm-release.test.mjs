@@ -553,7 +553,7 @@ test("stagePublished builds verified zero-rebuild stage from signed npm tarballs
 	);
 });
 
-test("verifyPublishedPypi enforces exact 5 PYTHON_WHEEL_TAGS + 1 sdist and anchor digests", () => {
+test("verifyPublishedPypi enforces exact 8 PYTHON_WHEEL_TAGS + 1 sdist and anchor digests", () => {
 	const root = mkdtempSync(join(tmpdir(), "sysprims-pypi-published-"));
 	roots.push(root);
 	const published = join(root, "published-pypi");
@@ -566,7 +566,10 @@ test("verifyPublishedPypi enforces exact 5 PYTHON_WHEEL_TAGS + 1 sdist and ancho
 		"sysprims-1.2.3-cp310-abi3-macosx_11_0_x86_64.whl",
 		"sysprims-1.2.3-cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl",
 		"sysprims-1.2.3-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
+		"sysprims-1.2.3-cp310-abi3-musllinux_1_2_aarch64.whl",
+		"sysprims-1.2.3-cp310-abi3-musllinux_1_2_x86_64.whl",
 		"sysprims-1.2.3-cp310-abi3-win_amd64.whl",
+		"sysprims-1.2.3-cp310-abi3-win_arm64.whl",
 		"sysprims-1.2.3.tar.gz",
 	];
 	const files = distNames.map((name) => {

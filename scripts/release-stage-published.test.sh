@@ -184,7 +184,10 @@ wheel_tags = [
     "cp310-abi3-macosx_11_0_x86_64",
     "cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64",
     "cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64",
+    "cp310-abi3-musllinux_1_2_aarch64",
+    "cp310-abi3-musllinux_1_2_x86_64",
     "cp310-abi3-win_amd64",
+    "cp310-abi3-win_arm64",
 ]
 for wtag in wheel_tags:
     wpath = out / f"sysprims-{version}-{wtag}.whl"
@@ -254,12 +257,12 @@ resign_remote2
 (cd "$repo2" && SYSPRIMS_RELEASE_TAG="v$v2" SYSPRIMS_DECERNOR_BIN="$decernor" \
 	SYSPRIMS_PUBLISHED_RELEASE_METADATA_FILE="$fixture_dir/release2.json" SYSPRIMS_REMOTE_ASSET_DIR="$remote2" \
 	./scripts/release-stage-published.sh >/dev/null)
-[[ "$(find "$repo2/dist/published" -maxdepth 1 -type f | wc -l | tr -d ' ')" == "36" ]]
+[[ "$(find "$repo2/dist/published" -maxdepth 1 -type f | wc -l | tr -d ' ')" == "39" ]]
 
 (cd "$repo2" && SYSPRIMS_RELEASE_TAG="v$v2" SYSPRIMS_DECERNOR_BIN="$decernor" \
 	SYSPRIMS_PUBLISHED_RELEASE_METADATA_FILE="$fixture_dir/release2.json" SYSPRIMS_REMOTE_ASSET_DIR="$remote2" \
 	./scripts/release-stage-published.sh --pypi-only >/dev/null)
-[[ "$(find "$repo2/dist/published-pypi" -maxdepth 1 -type f | wc -l | tr -d ' ')" == "6" ]]
+[[ "$(find "$repo2/dist/published-pypi" -maxdepth 1 -type f | wc -l | tr -d ' ')" == "9" ]]
 
 (cd "$repo2" && SYSPRIMS_RELEASE_TAG="v$v2" SYSPRIMS_DECERNOR_BIN="$decernor" \
 	SYSPRIMS_PUBLISHED_RELEASE_METADATA_FILE="$fixture_dir/release2.json" SYSPRIMS_REMOTE_ASSET_DIR="$remote2" \

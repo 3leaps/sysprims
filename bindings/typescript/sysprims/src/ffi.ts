@@ -17,7 +17,7 @@ export function loadSysprims(): SysprimsLib {
 	return cached;
 }
 
-function findPackageRoot(startDir: string): string {
+function findPackageRoot(startDir: string): string | null {
 	let current = startDir;
 	for (let i = 0; i < 8; i++) {
 		const candidate = path.join(current, "package.json");
@@ -26,7 +26,7 @@ function findPackageRoot(startDir: string): string {
 		if (parent === current) break;
 		current = parent;
 	}
-	throw new Error("Could not locate package root (package.json not found)");
+	return null;
 }
 
 export type SysprimsCallJsonResult = {

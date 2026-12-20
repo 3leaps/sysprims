@@ -10,6 +10,23 @@ primitives backed by the Rust `sysprims` crates via a `cp310-abi3` extension mod
 pip install sysprims==0.7.0
 ```
 
+## Platform Support
+
+Prebuilt `cp310-abi3` wheels are published for Python >= 3.10 on:
+
+| Platform            | Wheel Tag                                      | Status               |
+| ------------------- | ---------------------------------------------- | -------------------- |
+| Linux x64 (glibc)   | `manylinux_2_17_x86_64.manylinux2014_x86_64`   | Supported            |
+| Linux arm64 (glibc) | `manylinux_2_17_aarch64.manylinux2014_aarch64` | Supported            |
+| Linux x64 (musl)    | `musllinux_1_2_x86_64`                         | Supported            |
+| Linux arm64 (musl)  | `musllinux_1_2_aarch64`                        | Supported            |
+| macOS arm64         | `macosx_11_0_arm64`                            | Supported            |
+| Windows x64         | `win_amd64`                                    | Supported            |
+| Windows arm64       | `win_arm64`                                    | Supported            |
+| macOS x64 (Intel)   | `macosx_11_0_x86_64`                           | Legacy (unsupported) |
+
+A source distribution (`sdist`) is also published on PyPI.
+
 ## Capabilities
 
 - **Process catalog (`contract: process-catalog/v0`)**: `catalog_source`,
@@ -20,8 +37,9 @@ pip install sysprims==0.7.0
 - **Process inspection & trees**: `proc_get`, `process_list`, `listening_ports`,
   `list_fds`, `descendants`, `kill_descendants`, `guard_step`, `ancestors`, `wait_pid`.
 - **Session & self introspection**: `self_pgid`, `self_sid`, `run_setsid`, `run_nohup`.
-- **Signals**: `signal_send`, `signal_send_group`, `terminate`, `force_kill`,
-  `kill_many`, `terminate_many`, `force_kill_many`.
+- **Signals & lifecycle**: `signal_send`, `signal_send_group`, `terminate`, `force_kill`,
+  `kill_many`, `terminate_many`, `force_kill_many`, `SignalManager`,
+  `SignalManagerReducer`, `SignalManagerPolicy`, `SignalManagerError`.
 - **Timeout & containment**: `run_with_timeout`, `terminate_tree`, `spawn_in_group`,
   `spawn_contained`, `ContainedProcess`.
 - **Recurrence (`contract: recurrence/v0`)**: `RecurrenceRule`, `RecurrenceRefusal`,

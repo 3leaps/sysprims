@@ -301,7 +301,7 @@ jobs:
         with:
           name: sbom
           path: sbom-${{ needs.validate-version.outputs.version }}.cdx.json
-  # Build Python abi3 wheels (macOS arm64 + x86_64 cross, Windows x64, Linux manylinux2014) and sdist
+  # Build Python abi3 wheels (macOS, Windows x64/arm64, Linux glibc/musl) and sdist
   build-wheels:
     name: Build Python Wheel (${{ matrix.artifact_suffix }})
     if: needs.validate-version.outputs.python_disposition == 'publish'
@@ -323,6 +323,10 @@ jobs:
             target: x86_64-pc-windows-msvc
             rust_targets: x86_64-pc-windows-msvc
             artifact_suffix: windows-amd64
+          - runner: windows-latest-arm64-s
+            target: aarch64-pc-windows-msvc
+            rust_targets: aarch64-pc-windows-msvc
+            artifact_suffix: windows-arm64
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
         with:
@@ -395,6 +399,56 @@ jobs:
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
         with:
           name: wheel-linux-arm64
+          path: dist/wheel/*.whl
+          if-no-files-found: error
+  build-wheel-linux-musl-amd64:
+    name: Build Python Wheel (linux-musl-amd64)
+    if: needs.validate-version.outputs.python_disposition == 'publish'
+    needs: validate-version
+    runs-on: ubuntu-24.04  # pin:runner=linux-x64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: ${{ github.ref }}
+      - name: Build and test wheel in pinned musllinux_1_2 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$PWD/dist/wheel"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home \
+            -v "$PWD:/src" -v "$PWD/dist/wheel:/out" -w /src \
+            quay.io/pypa/musllinux_1_2_x86_64@sha256:a62adf52e11a6fe6ae5e89dab77a417eab03c015f2cc78367b88ae5757f26ec9 \
+            bash -c 'mkdir -p "$HOME" && git config --global --add safe.directory /src &&
+              ./scripts/build-wheel.sh x86_64-unknown-linux-musl /out'
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        with:
+          name: wheel-linux-musl-amd64
+          path: dist/wheel/*.whl
+          if-no-files-found: error
+  build-wheel-linux-musl-arm64:
+    name: Build Python Wheel (linux-musl-arm64)
+    if: needs.validate-version.outputs.python_disposition == 'publish'
+    needs: validate-version
+    runs-on: ubuntu-latest-arm64-s
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+        with:
+          ref: ${{ github.ref }}
+      - name: Build and test wheel in pinned musllinux_1_2 image
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$PWD/dist/wheel"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home \
+            -v "$PWD:/src" -v "$PWD/dist/wheel:/out" -w /src \
+            quay.io/pypa/musllinux_1_2_aarch64@sha256:8f1ab723cbb01b40f4be5573a9d27fb342a8f320b8321125d4f55c6c16e33673 \
+            bash -c 'mkdir -p "$HOME" && git config --global --add safe.directory /src &&
+              ./scripts/build-wheel.sh aarch64-unknown-linux-musl /out'
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7
+        with:
+          name: wheel-linux-musl-arm64
           path: dist/wheel/*.whl
           if-no-files-found: error
   build-python-sdist:
@@ -704,6 +758,8 @@ jobs:
         needs.build-wheels.result == 'success' &&
         needs.build-wheel-linux-amd64.result == 'success' &&
         needs.build-wheel-linux-arm64.result == 'success' &&
+        needs.build-wheel-linux-musl-amd64.result == 'success' &&
+        needs.build-wheel-linux-musl-arm64.result == 'success' &&
         needs.build-python-sdist.result == 'success'
       )) &&
       (
@@ -721,6 +777,8 @@ jobs:
       - build-wheels
       - build-wheel-linux-amd64
       - build-wheel-linux-arm64
+      - build-wheel-linux-musl-amd64
+      - build-wheel-linux-musl-arm64
       - build-python-sdist
       - package-npm-tarballs
     steps:

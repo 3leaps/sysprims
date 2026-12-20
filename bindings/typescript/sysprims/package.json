@@ -46,6 +46,7 @@
     "platform-packages:check": "node scripts/verify-platform-packages.js",
     "test": "npm run clean && npm run build && npm run build:native && npm run build:test && node scripts/run-tests.js",
     "test:ci": "npm run clean && npm run build && npm run build:native && npm run build:test && node scripts/run-tests.js",
+    "smoke:bun-compile": "bun scripts/bun-compile-smoke.mjs",
     "typecheck": "tsc -p tsconfig.build.json --noEmit",
     "platform-packages:set": "node scripts/set-platform-packages.js"
   },

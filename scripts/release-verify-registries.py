@@ -63,7 +63,10 @@ PYTHON_WHEEL_TAGS = (
     "cp310-abi3-macosx_11_0_x86_64",
     "cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64",
     "cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64",
+    "cp310-abi3-musllinux_1_2_aarch64",
+    "cp310-abi3-musllinux_1_2_x86_64",
     "cp310-abi3-win_amd64",
+    "cp310-abi3-win_arm64",
 )
 
 EXPECTED_REPO = "3leaps/sysprims"
