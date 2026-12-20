@@ -413,7 +413,7 @@ class SignalManagerHostLifecycleTests(unittest.TestCase):
         self.assertEqual(signal.getsignal(signal.SIGUSR1), prev_usr1)
         self.assertEqual(signal.getsignal(signal.SIGHUP), prev_hup)
 
-    def test_unix_sig_ign_skipped_and_foreign_handler_rolls_back(self) -> None:
+    def test_unix_sig_ign_omitted_and_foreign_handler_rolls_back(self) -> None:
         if sys.platform == "win32":
             return
         prev_usr1 = signal.getsignal(signal.SIGUSR1)
