@@ -150,7 +150,9 @@ See [Platform Support Matrix](../standards/platform-support.md) for the canonica
 
 Runtime support covers Node.js >= 18 and Bun >= 1.3, including standalone
 binaries built with `bun build --compile` (verified in CI without
-`node_modules`). Bun uses the same Node-API binding surface as Node.js;
+`node_modules`; on macOS arm64, compiled binaries may require ad-hoc signing
+via `codesign --force --sign - <binary>` before launch, as required on Bun
+1.3.3). Bun uses the same Node-API binding surface as Node.js;
 prebuilt package availability still follows the platform matrix above.
 Unsupported hosts and missing prebuilds raise a typed `SysprimsError`
 (`NotSupported` / `ResourceUnavailable`) on first native call rather than at

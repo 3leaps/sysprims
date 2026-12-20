@@ -38,9 +38,9 @@ function mustRun(cmd, args, options = {}) {
 	if (result.error) {
 		throw new Error(`failed to spawn ${cmd}: ${result.error.message}`);
 	}
-	if (result.status !== 0) {
+	if (result.status !== 0 || result.signal !== null) {
 		throw new Error(
-			`${cmd} ${args.join(" ")} failed (exit ${result.status}):\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
+			`${cmd} ${args.join(" ")} failed (exit ${result.status}, signal ${result.signal ?? "none"}):\nstdout:\n${result.stdout}\nstderr:\n${result.stderr}`,
 		);
 	}
 	return result;
@@ -156,6 +156,23 @@ main().catch((err) => {
 
 	// Remove the entire staging tree so the binary cannot fall back to staged node_modules.
 	fs.rmSync(stageRoot, { recursive: true, force: true });
+
+	// On macOS arm64, `bun build --compile` executables can fail `codesign --verify`
+	// (and exit with SIGKILL on Bun 1.3.3) until ad-hoc re-signed. Run unmodified
+	// when `codesign --verify` already passes, and apply the documented ad-hoc
+	// signing step when verification fails.
+	if (process.platform === "darwin") {
+		const verify = spawnSync("codesign", ["--verify", outExe], {
+			encoding: "utf8",
+		});
+		if (verify.status !== 0 || verify.signal !== null) {
+			console.log(
+				"[info] darwin compiled binary failed codesign --verify; applying documented ad-hoc signature (codesign --force --sign -)",
+			);
+			mustRun("codesign", ["--force", "--sign", "-", outExe]);
+			mustRun("codesign", ["--verify", outExe]);
+		}
+	}
 
 	const runRes = mustRun(outExe, [], { cwd: runRoot });
 	const parsed = JSON.parse(runRes.stdout.trim());

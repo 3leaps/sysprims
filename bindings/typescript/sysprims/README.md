@@ -21,7 +21,10 @@ Runtime support:
 
 - Node.js >= 18
 - Bun >= 1.3, verified against the Node-API binding surface including standalone
-  binaries built with `bun build --compile` (run without `node_modules`)
+  binaries built with `bun build --compile` (run without `node_modules`). On
+  macOS arm64, `bun build --compile` binaries may require ad-hoc signing
+  (`codesign --force --sign - <binary>`) before launch (required on Bun 1.3.3;
+  exercised in CI).
 
 The native addon is loaded lazily on first native call. Importing
 `@3leaps/sysprims` succeeds even on unsupported hosts or when optional native

@@ -445,7 +445,7 @@ no_wf_stmt = make_slsa_statement(f"pkg:npm/%403leaps/sysprims@{version}", "sha51
 no_wf_sig_b64, no_wf_sig_der = sign_dsse_pae(no_wf_stmt)
 write_att("att.no-wf.json", cert_b64, make_tlog_entry(cert_der, no_wf_sig_der, no_wf_stmt), no_wf_stmt, no_wf_sig_b64)
 
-# Synthetic PyPI JSON + PEP 740 integrity fixtures for all 5 wheels + sdist
+# Synthetic PyPI JSON + PEP 740 integrity fixtures for all 8 wheels + sdist
 pypi_cert_b64, pypi_cert_der = make_test_cert_b64(
     version,
     workflow_path=".github/workflows/registry-publish.yml",

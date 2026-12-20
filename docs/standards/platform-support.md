@@ -89,7 +89,9 @@ Platform packages published to npm (when enabled):
 
 Runtime support for the TypeScript binding covers Node.js >= 18 and Bun >= 1.3
 (including standalone binaries produced with `bun build --compile`, validated in CI
-without `node_modules`). Bun support is verified against the same Node-API binding
+without `node_modules`; on macOS arm64, compiled binaries may require ad-hoc signing
+via `codesign --force --sign - <binary>` before launch, as required on Bun 1.3.3).
+Bun support is verified against the same Node-API binding
 surface; platform coverage remains governed by the prebuild target list above.
 Unsupported hosts and missing native prebuilds raise a typed `SysprimsError`
 (`NotSupported` or `ResourceUnavailable`) on first native call rather than at module import.

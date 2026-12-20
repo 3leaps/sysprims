@@ -1252,7 +1252,7 @@ def verify_pypi(
         " + PEP 740 provenance" if require_provenance else " (bootstrap: no provenance)"
     )
     print(
-        f"[ok] PyPI: sysprims=={version} (5 wheels + sdist) match signed SHA256SUMS (org: {EXPECTED_PYPI_ORG}){prov_note}"
+        f"[ok] PyPI: sysprims=={version} ({len(PYTHON_WHEEL_TAGS)} wheels + sdist) match signed SHA256SUMS (org: {EXPECTED_PYPI_ORG}){prov_note}"
     )
 
 

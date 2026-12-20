@@ -121,7 +121,7 @@ grep -qx "tag=v$version" "$repo/dist/published.anchor"
 grep -qx "object=$tag_object" "$repo/dist/published.anchor"
 grep -qx "commit=$commit" "$repo/dist/published.anchor"
 
-# Modern 6-surface release plan: verifies 5 wheels + sdist + 8 npm tarballs,
+# Modern 6-surface release plan: verifies 8 wheels + sdist + 8 npm tarballs,
 # supports --pypi-only and --npm-only, and rejects tampered embedded metadata.
 v2=1.3.0
 repo2="$fixture_dir/repo2"
