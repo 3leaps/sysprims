@@ -433,8 +433,10 @@ class SignalManager:
 
                     return _os_handler
 
-                _py_signal.signal(signum, _make_handler(sig_id))
+                # Record prior disposition before installing so rollback covers
+                # any exception or interruption between swap and bookkeeping.
                 saved.append((signum, prev))
+                _py_signal.signal(signum, _make_handler(sig_id))
                 subscribed_active.append(sig_id)
 
             with self._lock:
@@ -448,7 +450,7 @@ class SignalManager:
                 self._saved_handlers = saved
                 self._started = True
                 self._starting = False
-        except Exception:
+        except BaseException:
             self._handlers_active.clear()
             for signum, prev in reversed(saved):
                 try:

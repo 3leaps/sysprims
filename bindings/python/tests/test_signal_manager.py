@@ -314,6 +314,42 @@ class SignalManagerHostLifecycleTests(unittest.TestCase):
         self.assertEqual(signal.getsignal(signal.SIGINT), prev_int)
         self.assertEqual(signal.getsignal(signal.SIGTERM), prev_term)
 
+        # Uncaught propagation of reentrant close() after first swap must also
+        # restore the swapped disposition and allow a fresh manager to start.
+        mgr2 = sysprims.SignalManager()
+        calls2 = 0
+
+        def propagating_signal(signum: int, handler: object) -> object:
+            nonlocal calls2
+            res = real_signal(signum, handler)  # type: ignore[arg-type]
+            calls2 += 1
+            if calls2 == 1:
+                mgr2.close()  # raises already_active, allowed to propagate
+            return res
+
+        try:
+            sm_mod._py_signal.signal = propagating_signal  # type: ignore[assignment]
+            with self.assertRaises(sysprims.SignalManagerError) as ctx2:
+                mgr2.start()
+            self.assertEqual(ctx2.exception.reason_code, "already_active")
+        finally:
+            sm_mod._py_signal.signal = real_signal
+            mgr2.close()
+
+        self.assertEqual(signal.getsignal(signal.SIGINT), prev_int)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), prev_term)
+        with self.assertRaises(sysprims.SignalManagerError) as ctx3:
+            mgr2.start()
+        self.assertEqual(ctx3.exception.reason_code, "stopped")
+
+        mgr3 = sysprims.SignalManager()
+        try:
+            mgr3.start()
+        finally:
+            mgr3.close()
+        self.assertEqual(signal.getsignal(signal.SIGINT), prev_int)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), prev_term)
+
     def test_main_thread_required_for_start(self) -> None:
         mgr = sysprims.SignalManager()
         errors: list[Exception] = []
