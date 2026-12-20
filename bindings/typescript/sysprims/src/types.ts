@@ -623,3 +623,90 @@ export type RecurrenceFrequency =
 	| "WEEKLY"
 	| "MONTHLY"
 	| "YEARLY";
+
+/** Double-tap configuration for `SignalManager`. */
+export interface SignalManagerDoubleTap {
+	window_ms: number;
+	exit_code: number;
+}
+
+/** Per-shutdown-signal grace periods in milliseconds for `SignalManager`. */
+export interface SignalManagerGraceMs {
+	int?: number | null;
+	term?: number | null;
+}
+
+/** Policy input accepted by `SignalManagerReducer` and `SignalManager`. */
+export interface SignalManagerPolicy {
+	subscriptions?: string[];
+	double_tap?: SignalManagerDoubleTap | null;
+	grace_ms?: SignalManagerGraceMs;
+}
+
+/** Canonical validated policy returned by `SignalManagerReducer.policy()`. */
+export interface SignalManagerResolvedPolicy {
+	subscriptions: string[];
+	double_tap: SignalManagerDoubleTap | null;
+	grace_ms: {
+		int: number | null;
+		term: number | null;
+	};
+}
+
+/** Signal manager reducer lifecycle phase. */
+export type SignalManagerPhase = "running" | "shutting_down" | "stopped";
+
+/** Snapshot of signal manager reducer state. */
+export interface SignalManagerState {
+	phase: SignalManagerPhase;
+	signal?: string;
+	deadline_ms?: number;
+	last_int_ms?: number;
+	clock_ms: number;
+}
+
+/** Input event for `SignalManagerReducer.step()`. */
+export type SignalManagerEvent =
+	| { type: "signal"; id: string; now_ms: number }
+	| { type: "tick"; now_ms: number }
+	| { type: "shutdown_complete"; now_ms: number }
+	| { type: "stop"; now_ms: number };
+
+/** Force-exit reason emitted by `SignalManagerReducer`. */
+export type SignalManagerForceExitReason =
+	| "double_tap"
+	| "grace_expired"
+	| "zero_grace";
+
+/** Output effect emitted by `SignalManagerReducer.step()`. */
+export type SignalManagerEffect =
+	| { effect: "deliver"; signal: string }
+	| { effect: "shutdown_requested"; signal: string }
+	| { effect: "reload_requested" }
+	| {
+			effect: "force_exit_requested";
+			code: number;
+			reason: SignalManagerForceExitReason;
+	  }
+	| { effect: "listener_stopped" };
+
+/** Result returned by `SignalManagerReducer.step()`. */
+export interface SignalManagerStepResult {
+	state: SignalManagerState;
+	effects: SignalManagerEffect[];
+}
+
+/** Readiness report returned by `SignalManager.start()`. */
+export interface SignalManagerReadiness {
+	subscribed: string[];
+	skipped: string[];
+}
+
+/** Typed lifecycle diagnostic emitted by `SignalManager`. */
+export interface SignalManagerDiagnostic {
+	kind: string;
+	signal?: string;
+	code?: number;
+	reason?: string;
+	error_code?: string;
+}

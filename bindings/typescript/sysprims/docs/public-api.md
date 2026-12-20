@@ -4,7 +4,7 @@
 
 This document is generated from emitted package declarations and the reviewed native surface contract. See [Capability Intent Matrix](capability-intent-matrix.md) for policy and lifecycle rationale.
 
-Summary: 67 public values, 77 public types, and 57 N-API callables.
+Summary: 71 public values, 97 public types, and 60 N-API callables.
 
 ## Public Values
 
@@ -25,6 +25,9 @@ Summary: 67 public values, 77 public types, and 57 N-API callables.
 - `SIGTERM`: `15` (Signal one process)
 - `SIGUSR1`: `number` (Signal one process)
 - `SIGUSR2`: `number` (Signal one process)
+- `SignalManager`: `class` (Signal manager)
+- `SignalManagerError`: `class` (Signal manager)
+- `SignalManagerReducer`: `class` (Signal manager)
 - `SysprimsError`: `class` (Error values)
 - `SysprimsErrorCode`: `{ readonly Ok: 0; readonly InvalidArgument: 1; readonly SpawnFailed: 2; readonly Timeout: 3; readonly PermissionDenied: 4; readonly NotFound: 5; readonly NotSupported: 6; readonly GroupCreationFailed: 7; readonly System: 8; readonly ResourceUnavailable: 9; readonly Internal: 99; }` (Error values)
 - `ancestors`: `(pid: number, options?: AncestorsOptions \| undefined): AncestorsResult` (Ancestor traversal)
@@ -63,6 +66,7 @@ Summary: 67 public values, 77 public types, and 57 N-API callables.
 - `selfSID`: `(): number` (Current session)
 - `shellPresentation`: `(): CatalogShellPresentation` (Process catalog lookups)
 - `shellSignalExitCode`: `(signalId: string, platform: CatalogPlatform): number` (Process catalog lookups)
+- `signalManagerDoubleTapDefaults`: `(): SignalManagerDoubleTap` (Signal manager)
 - `signalSend`: `(pid: number, signal: number): void` (Signal one process)
 - `signalSendGroup`: `(pgid: number, signal: number): void` (Signal one process group)
 - `spawnContained`: `(argv: string[], options?: SpawnContainedOptions \| undefined): Promise<ContainedProcess>` (Managed contained spawn)
@@ -108,6 +112,8 @@ Summary: 67 public values, 77 public types, and 57 N-API callables.
 - `DescendantsLevel`: export interface DescendantsLevel { level: number; processes: ProcessInfo[]; } (Descendant traversal)
 - `DescendantsOptions`: export interface DescendantsOptions extends ProcessOptions { maxLevels?: number; filter?: ProcessFilter; cpuMode?: CpuMode; sampleDurationMs?: number; } (Descendant traversal)
 - `DescendantsResult`: export interface DescendantsResult { schema_id: string; root_pid: number; max_levels: number; levels: DescendantsLevel[]; total_found: number; matched_by_filter: number; timestamp: string; platform: string; } (Descendant traversal)
+- `DiagnosticSink`: export type DiagnosticSink = (diagnostic: SignalManagerDiagnostic) => void; (Signal manager)
+- `ExitAdapter`: export type ExitAdapter = (code: number) => void; (Signal manager)
 - `FdFilter`: export interface FdFilter { kind?: FdKind; } (File descriptor listing)
 - `FdInfo`: export interface FdInfo { fd: number; kind: FdKind; path?: string | null; } (File descriptor listing)
 - `FdKind`: export type FdKind = "file" | "socket" | "pipe" | "unknown"; (File descriptor listing)
@@ -136,6 +142,7 @@ Summary: 67 public values, 77 public types, and 57 N-API callables.
 - `RecurrenceRefusal`: export declare class RecurrenceRefusal extends Error { readonly reason: RecurrenceRefusalReason; readonly detail: string; constructor(reason: RecurrenceRefusalReason, detail: string); } (RFC 5545 recurrence)
 - `RecurrenceRefusalReason`: export type RecurrenceRefusalReason = "invalid_rule" | "invalid_text" | "unsupported_part" | "invalid_tzid" | "invalid_date" | "dtstart_not_synchronized"; (RFC 5545 recurrence)
 - `RecurrenceRule`: export declare class RecurrenceRule { #private; static fromJson(data: Uint8Array | string): RecurrenceRule; static fromDocumentJson(data: Uint8Array | string): RecurrenceRule; static fromText(lines: readonly string[]): RecurrenceRule; get dtstart(): string; get tzid(): string; get freq(): RecurrenceFrequency; toCanonicalJson(): Uint8Array; digest(): string; toText(): string[]; expand(fromUtc: string, toUtc: string, limit: number): string[]; nextAfter(afterUtc: string): string | null; equals(other: RecurrenceRule): boolean; } (RFC 5545 recurrence)
+- `ReloadHook`: export type ReloadHook = () => void | Promise<void>; (Signal manager)
 - `RunNohupConfig`: export interface RunNohupConfig { schema_id?: string; argv: string[]; cwd?: string | null; env?: Record<string, string> | null; wait?: boolean; output_file?: string | null; } (Nohup spawn)
 - `RunSetsidConfig`: export interface RunSetsidConfig { schema_id?: string; argv: string[]; cwd?: string | null; env?: Record<string, string> | null; wait?: boolean; } (New session spawn)
 - `RunWithTimeoutOptions`: export interface RunWithTimeoutOptions { timeoutMs: number; killAfterMs?: number; signal?: number; grouping?: TimeoutGroupingMode; } (Timeout execution)
@@ -144,7 +151,24 @@ Summary: 67 public values, 77 public types, and 57 N-API callables.
 - `SessionSpawnResult`: export interface SessionSpawnResult { schema_id: string; timestamp: string; platform: string; verb: SessionSpawnVerb; status: SessionSpawnStatus; pid: number | null; sid: number | null; pgid: number | null; session_kind: SessionKind; identifier_provenance: SessionIdentifierProvenance; exit_code: number | null; signal: number | null; output_file: string | null; warnings: string[]; } (New session spawn)
 - `SessionSpawnStatus`: export type SessionSpawnStatus = "spawned" | "completed"; (New session spawn)
 - `SessionSpawnVerb`: export type SessionSpawnVerb = "setsid" | "nohup"; (New session spawn)
+- `ShutdownHook`: export type ShutdownHook = (signalId: string) => void | Promise<void>; (Signal manager)
 - `SignalBinding`: export type SignalBinding = "bound" | "checked_numeric"; (Process-bound signal and exit handle)
+- `SignalHandler`: export type SignalHandler = (signalId: string) => void | Promise<void>; (Signal manager)
+- `SignalManager`: export declare class SignalManager { private readonly reducer; private readonly resolvedPolicy; private started; private stoppedBeforeStart; private closed; private startHrNs; private readonly signalHandlers; private readonly shutdownHooks; private readonly reloadHooks; private readonly diagnosticSinks; private exitAdapter; private readonly attachedListeners; private readonly eventQueue; private draining; private graceTimer; private callbackChain; private readonly donePromise; private resolveDone; constructor(policy?: SignalManagerPolicy); policy(): SignalManagerResolvedPolicy; state(): SignalManagerState; on(signalId: string, handler: SignalHandler): void; onShutdown(hook: ShutdownHook): void; onReload(hook: ReloadHook): void; onDiagnostic(sink: DiagnosticSink): void; setExitAdapter(adapter: ExitAdapter | null): void; private nowMs; start(): SignalManagerReadiness; stop(): void; wait(): Promise<void>; close(): void; private enqueueEvent; private drainQueue; private scheduleGraceTimer; private clearGraceTimer; private detachListeners; private releaseResources; private emitDiagnostic; private enqueueDeliver; private enqueueReload; private enqueueShutdown; } (Signal manager)
+- `SignalManagerDiagnostic`: export interface SignalManagerDiagnostic { kind: string; signal?: string; code?: number; reason?: string; error_code?: string; } (Signal manager)
+- `SignalManagerDoubleTap`: export interface SignalManagerDoubleTap { window_ms: number; exit_code: number; } (Signal manager)
+- `SignalManagerEffect`: export type SignalManagerEffect = { effect: "deliver"; signal: string; } | { effect: "shutdown_requested"; signal: string; } | { effect: "reload_requested"; } | { effect: "force_exit_requested"; code: number; reason: SignalManagerForceExitReason; } | { effect: "listener_stopped"; }; (Signal manager)
+- `SignalManagerError`: export declare class SignalManagerError extends Error { readonly reasonCode: string; constructor(reasonCode: string, message: string); } (Signal manager)
+- `SignalManagerEvent`: export type SignalManagerEvent = { type: "signal"; id: string; now_ms: number; } | { type: "tick"; now_ms: number; } | { type: "shutdown_complete"; now_ms: number; } | { type: "stop"; now_ms: number; }; (Signal manager)
+- `SignalManagerForceExitReason`: export type SignalManagerForceExitReason = "double_tap" | "grace_expired" | "zero_grace"; (Signal manager)
+- `SignalManagerGraceMs`: export interface SignalManagerGraceMs { int?: number | null; term?: number | null; } (Signal manager)
+- `SignalManagerPhase`: export type SignalManagerPhase = "running" | "shutting_down" | "stopped"; (Signal manager)
+- `SignalManagerPolicy`: export interface SignalManagerPolicy { subscriptions?: string[]; double_tap?: SignalManagerDoubleTap | null; grace_ms?: SignalManagerGraceMs; } (Signal manager)
+- `SignalManagerReadiness`: export interface SignalManagerReadiness { subscribed: string[]; skipped: string[]; } (Signal manager)
+- `SignalManagerReducer`: export declare class SignalManagerReducer { private readonly raw; constructor(policy?: SignalManagerPolicy); policy(): SignalManagerResolvedPolicy; state(): SignalManagerState; step(event: SignalManagerEvent): SignalManagerStepResult; } (Signal manager)
+- `SignalManagerResolvedPolicy`: export interface SignalManagerResolvedPolicy { subscriptions: string[]; double_tap: SignalManagerDoubleTap | null; grace_ms: { int: number | null; term: number | null; }; } (Signal manager)
+- `SignalManagerState`: export interface SignalManagerState { phase: SignalManagerPhase; signal?: string; deadline_ms?: number; last_int_ms?: number; clock_ms: number; } (Signal manager)
+- `SignalManagerStepResult`: export interface SignalManagerStepResult { state: SignalManagerState; effects: SignalManagerEffect[]; } (Signal manager)
 - `SpawnContainedOptions`: export interface SpawnContainedOptions { cwd?: string | null; env?: Record<string, string> | null; executionTimeoutMs?: number; graceTimeoutMs?: number; killTimeoutMs?: number; signal?: number; killSignal?: number; } (Managed contained spawn)
 - `SpawnInGroupConfig`: export interface SpawnInGroupConfig { schema_id?: string; argv: string[]; cwd?: string | null; env?: Record<string, string> | null; } (PID-returning grouped spawn)
 - `SpawnInGroupResult`: export interface SpawnInGroupResult { schema_id: string; timestamp: string; platform: string; pid: number; pgid?: number | null; tree_kill_reliability: "guaranteed" | "best_effort"; warnings: string[]; } (PID-returning grouped spawn)
@@ -158,6 +182,7 @@ Summary: 67 public values, 77 public types, and 57 N-API callables.
 
 ## N-API Runtime Callables
 
+- `RawSignalManagerReducer`: exposed; public mapping: `SignalManager`, `SignalManagerReducer`
 - `sysprimsAbiVersion`: internal-only; public mapping: none
 - `sysprimsCatalogCompareProfileCode`: exposed; public mapping: `compareProfileCode`
 - `sysprimsCatalogExitCode`: exposed; public mapping: `exitCodeInfo`
@@ -209,6 +234,8 @@ Summary: 67 public values, 77 public types, and 57 N-API callables.
 - `sysprimsRunWithTimeout`: exposed; public mapping: `runWithTimeout`
 - `sysprimsSelfGetpgid`: exposed; public mapping: `selfPGID`
 - `sysprimsSelfGetsid`: exposed; public mapping: `selfSID`
+- `sysprimsSignalManagerDoubleTapDefaults`: exposed; public mapping: `signalManagerDoubleTapDefaults`
+- `sysprimsSignalManagerValidatePolicy`: exposed; public mapping: `SignalManagerReducer`
 - `sysprimsSignalSend`: exposed; public mapping: `signalSend`
 - `sysprimsSignalSendGroup`: exposed; public mapping: `forceKillGroup`, `signalSendGroup`, `terminateGroup`
 - `sysprimsSpawnInGroup`: exposed; public mapping: `spawnInGroup`

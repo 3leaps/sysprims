@@ -14,11 +14,14 @@ from . import _sysprims as _native
 __all__ = [
     "CatalogError",
     "ContainedProcess",
+    "DoubleTap",
+    "GraceMs",
     "MAX_SAFE_PID",
     "ProcessHandle",
     "RECURRENCE_CONTRACT",
     "RECURRENCE_CORPUS_DIGEST",
     "RECURRENCE_REFUSAL_REASONS",
+    "Readiness",
     "RecurrenceQueryError",
     "RecurrenceRefusal",
     "RecurrenceRule",
@@ -32,6 +35,10 @@ __all__ = [
     "SIGUSR1",
     "SIGUSR2",
     "SignalBinding",
+    "SignalManager",
+    "SignalManagerError",
+    "SignalManagerPolicy",
+    "SignalManagerReducer",
     "SysprimsError",
     "SysprimsErrorCode",
     "abi_version",
@@ -1465,3 +1472,14 @@ class RecurrenceRule:
 def tzdb_version() -> str:
     """Return the IANA tzdb version compiled into `sysprims-recurrence`."""
     return str(_native.tzdb_version())
+
+
+from .signal_manager import (  # noqa: E402
+    DoubleTap,
+    GraceMs,
+    Readiness,
+    SignalManager,
+    SignalManagerError,
+    SignalManagerPolicy,
+    SignalManagerReducer,
+)
