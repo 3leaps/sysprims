@@ -39,6 +39,13 @@ const EVIDENCE_CORPUS_DIR = path.join(
 	"tests",
 	"identity-evidence-v0",
 );
+const PARITY_CASES_PATH = path.join(
+	REPO_ROOT,
+	"crates",
+	"sysprims-evidence",
+	"tests",
+	"parity-cases.json",
+);
 const REQUEST_CORPUS_DIR = path.join(
 	REPO_ROOT,
 	"crates",
@@ -684,6 +691,250 @@ test("portable report admission and live OS observation", () => {
 				detect_observed_context_drift: false,
 			});
 			assert.equal(verdict, "match");
+		}
+	}
+});
+
+function materializeWireCase(wireCase: Record<string, unknown>): Uint8Array {
+	const kind = wireCase.kind;
+	if (kind === "raw") {
+		return Uint8Array.from(Buffer.from(String(wireCase.raw), "utf8"));
+	}
+	if (kind === "hex") {
+		return Uint8Array.from(Buffer.from(String(wireCase.hex), "hex"));
+	}
+	if (kind === "padded-object") {
+		const total = Number(wireCase.bytes);
+		const buf = Buffer.alloc(total, 0x20);
+		buf[0] = 0x7b;
+		buf[total - 1] = 0x7d;
+		return Uint8Array.from(buf);
+	}
+	if (kind === "nested-array") {
+		const depth = Number(wireCase.depth);
+		return Uint8Array.from(
+			Buffer.from(`${"[".repeat(depth)}0${"]".repeat(depth)}`, "ascii"),
+		);
+	}
+	if (kind === "number-array") {
+		const count = Number(wireCase.count);
+		return Uint8Array.from(
+			Buffer.from(`[${Array(count).fill("1e20").join(",")}]`, "ascii"),
+		);
+	}
+	throw new Error(`unknown wire case kind: ${String(kind)}`);
+}
+
+test("identity-evidence/v0 wire admission vectors (corpus + parity)", () => {
+	const wireDoc = JSON.parse(
+		fs.readFileSync(
+			path.join(EVIDENCE_CORPUS_DIR, "vectors", "wire-admission.json"),
+			"utf8",
+		),
+	) as { cases: Array<Record<string, unknown>> };
+	const parity = JSON.parse(fs.readFileSync(PARITY_CASES_PATH, "utf8")) as {
+		extra_wire_cases: Array<Record<string, unknown>>;
+	};
+	const cases = [...wireDoc.cases, ...parity.extra_wire_cases];
+	assert.ok(cases.length >= 29);
+	for (const c of cases) {
+		const id = String(c.id);
+		const raw = materializeWireCase(c);
+		const expected = String(c.expected);
+		if (expected === "accept") {
+			const admitted = admitReportBytes(raw);
+			assert.ok(admitted.digest.startsWith("sha256:"), `${id}: digest prefix`);
+			if (typeof c.canonical === "string") {
+				assert.equal(
+					Buffer.from(admitted.canonicalBytes).toString("utf8"),
+					c.canonical,
+					`${id}: canonical bytes`,
+				);
+			}
+		} else {
+			assert.throws(
+				() => admitReportBytes(raw),
+				(err: unknown) => err instanceof EvidenceError && err.code === expected,
+				`${id}: expected ${expected}`,
+			);
+		}
+	}
+});
+
+test("identity-evidence/v0 examples, shape, semantic, and provenance DAG vectors", () => {
+	const examplesDir = path.join(EVIDENCE_CORPUS_DIR, "examples");
+	const exampleNames = fs
+		.readdirSync(examplesDir)
+		.filter((name) => name.endsWith(".json"))
+		.sort();
+	assert.ok(exampleNames.length >= 14);
+	const reportInputs: Record<string, unknown> = {};
+	const admittedExamples: Array<{
+		name: string;
+		raw: Buffer;
+		digest: string;
+	}> = [];
+	for (const name of exampleNames) {
+		const raw = fs.readFileSync(path.join(examplesDir, name));
+		const admitted = admitReportBytes(raw);
+		const reportId = String(
+			(admitted.value as Record<string, unknown>).report_id,
+		);
+		reportInputs[reportId] = admitted.value;
+		admittedExamples.push({ name, raw, digest: admitted.digest });
+	}
+	for (const ex of admittedExamples) {
+		const validated = admitAndValidateReport(ex.raw, reportInputs);
+		assert.equal(validated.digest, ex.digest, `${ex.name}: digest parity`);
+	}
+
+	const parity = JSON.parse(fs.readFileSync(PARITY_CASES_PATH, "utf8")) as {
+		report_shape_cases: Array<{
+			id: string;
+			report: unknown;
+			expected: string;
+		}>;
+		report_semantic_cases: Array<{
+			id: string;
+			report: unknown;
+			inputs?: Record<string, unknown>;
+			expected: string;
+			skip_shape_assert?: boolean;
+		}>;
+		provenance_dag_cases: Array<{
+			id: string;
+			report: unknown;
+			inputs?: Record<string, unknown>;
+			expected: string;
+		}>;
+	};
+
+	assert.ok(parity.report_shape_cases.length >= 25);
+	for (const c of parity.report_shape_cases) {
+		const raw = Buffer.from(JSON.stringify(c.report), "utf8");
+		assert.throws(
+			() => admitAndValidateReport(raw),
+			(err: unknown) => err instanceof EvidenceError && err.code === c.expected,
+			`report_shape ${c.id}: expected ${c.expected}`,
+		);
+	}
+
+	assert.ok(parity.report_semantic_cases.length >= 54);
+	for (const c of parity.report_semantic_cases) {
+		const raw = Buffer.from(JSON.stringify(c.report), "utf8");
+		const inputs = c.inputs ?? {};
+		if (c.skip_shape_assert) {
+			assert.throws(
+				() => admitAndValidateReport(raw, inputs),
+				(err: unknown) => err instanceof EvidenceError,
+				`report_semantic ${c.id}: expected refusal`,
+			);
+		} else if (c.expected === "accept") {
+			const admitted = admitAndValidateReport(raw, inputs);
+			assert.ok(
+				admitted.digest.startsWith("sha256:"),
+				`report_semantic ${c.id}: digest`,
+			);
+		} else {
+			assert.throws(
+				() => admitAndValidateReport(raw, inputs),
+				(err: unknown) =>
+					err instanceof EvidenceError && err.code === c.expected,
+				`report_semantic ${c.id}: expected ${c.expected}`,
+			);
+		}
+	}
+
+	assert.ok(parity.provenance_dag_cases.length >= 3);
+	for (const c of parity.provenance_dag_cases) {
+		const raw = Buffer.from(JSON.stringify(c.report), "utf8");
+		const inputs = c.inputs ?? {};
+		if (c.expected === "accept") {
+			const admitted = admitAndValidateReport(raw, inputs);
+			assert.ok(
+				admitted.digest.startsWith("sha256:"),
+				`provenance_dag ${c.id}: digest`,
+			);
+		} else if (c.id === "cycle-reject") {
+			// A synthetic SHA-256 cycle cannot have self-consistent digests; full
+			// admitAndValidateReport checks digest binding before DAG traversal.
+			assert.throws(
+				() => admitAndValidateReport(raw, inputs),
+				(err: unknown) =>
+					err instanceof EvidenceError &&
+					err.code === "input-report-digest-mismatch",
+				`provenance_dag ${c.id}: expected input-report-digest-mismatch`,
+			);
+		} else {
+			assert.throws(
+				() => admitAndValidateReport(raw, inputs),
+				(err: unknown) =>
+					err instanceof EvidenceError && err.code === c.expected,
+				`provenance_dag ${c.id}: expected ${c.expected}`,
+			);
+		}
+	}
+});
+
+test("identity-evidence/v0 host-identifier comparison vectors", () => {
+	const doc = JSON.parse(
+		fs.readFileSync(
+			path.join(
+				EVIDENCE_CORPUS_DIR,
+				"profiles",
+				"host-identifier",
+				"comparison-cases.json",
+			),
+			"utf8",
+		),
+	) as {
+		cases: Array<{
+			id: string;
+			baseline: Record<string, unknown>;
+			candidate: Record<string, unknown>;
+			policy: Record<string, unknown>;
+			expected_outcome: string;
+			expected_code: string;
+		}>;
+	};
+	assert.ok(doc.cases.length >= 11);
+	for (const c of doc.cases) {
+		const verdict = compareHostIdentifiers(c.baseline, c.candidate, c.policy);
+		assert.equal(verdict.outcome, c.expected_outcome, `${c.id}: outcome`);
+		assert.equal(verdict.code, c.expected_code, `${c.id}: code`);
+	}
+});
+
+test("identity-evidence/v0 native-process-observation comparison vectors", () => {
+	const parity = JSON.parse(fs.readFileSync(PARITY_CASES_PATH, "utf8")) as {
+		observation_compare_cases: Array<{
+			id: string;
+			baseline: Record<string, unknown>;
+			candidate: Record<string, unknown>;
+			policy: Record<string, unknown> | null;
+			expected: string;
+		}>;
+	};
+	assert.ok(parity.observation_compare_cases.length >= 58);
+	for (const c of parity.observation_compare_cases) {
+		if (c.policy === null) {
+			assert.throws(
+				() =>
+					compareNativeObservations(
+						c.baseline,
+						c.candidate,
+						c.policy as unknown as Record<string, unknown>,
+					),
+				TypeError,
+				`${c.id}: null policy must fail closed with TypeError`,
+			);
+		} else {
+			const verdict = compareNativeObservations(
+				c.baseline,
+				c.candidate,
+				c.policy,
+			);
+			assert.equal(verdict, c.expected, `${c.id}: verdict`);
 		}
 	}
 });
