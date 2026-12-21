@@ -107,7 +107,7 @@ class InMemoryReplayStore:
         self._raw = _native.RawInMemoryReplayStore()
 
 
-def _to_bytes(data: BytesInput, label: str) -> bytes:
+def _to_bytes(data: BytesInput, label: str, err_code: str = "request-wire-invalid") -> bytes:
     if isinstance(data, bytes):
         return data
     if isinstance(data, (bytearray, memoryview)):
@@ -116,7 +116,7 @@ def _to_bytes(data: BytesInput, label: str) -> bytes:
         try:
             return data.encode("utf-8", errors="strict")
         except UnicodeEncodeError as exc:
-            raise EvidenceError("request-wire-invalid", f"{label} is not valid UTF-8: {exc}") from None
+            raise EvidenceError(err_code, f"{label} is not valid UTF-8: {exc}") from None
     raise TypeError(f"{label} must be bytes, bytearray, memoryview, or str, not {type(data).__name__}")
 
 
@@ -130,13 +130,18 @@ def _to_optional_bytes(data: bytes | bytearray | memoryview | None, label: str) 
     raise TypeError(f"{label} must be bytes-like or None, not {type(data).__name__}")
 
 
-def _to_json_str(value: Any, label: str) -> str:
-    if isinstance(value, str):
-        return value
+def _to_mapping_json_str(value: Mapping[str, Any], label: str, err_code: str = "request-wire-invalid") -> str:
+    if not isinstance(value, Mapping):
+        raise TypeError(f"{label} must be a mapping, not {type(value).__name__}")
     try:
-        return json.dumps(value, ensure_ascii=False, allow_nan=False)
+        rendered = json.dumps(dict(value), ensure_ascii=False, allow_nan=False)
     except (TypeError, ValueError) as exc:
-        raise EvidenceError("request-wire-invalid", f"{label} is not valid JSON: {exc}") from None
+        raise EvidenceError(err_code, f"{label} is not valid JSON: {exc}") from None
+    try:
+        rendered.encode("utf-8", errors="strict")
+    except UnicodeEncodeError as exc:
+        raise EvidenceError(err_code, f"{label} contains invalid UTF-8 / lone surrogate: {exc}") from None
+    return rendered
 
 
 def _raise_raw(exc: Exception) -> None:
@@ -229,7 +234,7 @@ def _serialize_admission_context(context: Mapping[str, Any]) -> tuple[
         wire_ctx["max_future_skew_seconds"] = context["max_future_skew_seconds"]
 
     return (
-        _to_json_str(wire_ctx, "context"),
+        _to_mapping_json_str(wire_ctx, "context"),
         supplied_pubkey,
         supplied_sig,
         verifier,
@@ -245,7 +250,7 @@ def _serialize_admission_context(context: Mapping[str, Any]) -> tuple[
 
 def admit_report_bytes(raw: BytesInput) -> AdmittedWire:
     """Enforce `report-admission:v0` over raw UTF-8 JSON bytes."""
-    data = _to_bytes(raw, "raw")
+    data = _to_bytes(raw, "raw", "lone_surrogate")
     try:
         return _unwrap_wire(_native.evidence_admit_report_bytes(data))
     except _native.RawEvidenceError as exc:
@@ -259,8 +264,12 @@ def admit_and_validate_report(
     input_reports: Mapping[str, Any] | None = None,
 ) -> AdmittedWire:
     """Enforce full `identity-evidence/v0` wire, schema, semantic, and DAG admission."""
-    data = _to_bytes(raw, "raw")
-    inputs_json = _to_json_str(dict(input_reports), "input_reports") if input_reports is not None else None
+    data = _to_bytes(raw, "raw", "lone_surrogate")
+    inputs_json = (
+        _to_mapping_json_str(input_reports, "input_reports", "invalid_json")
+        if input_reports is not None
+        else None
+    )
     try:
         return _unwrap_wire(_native.evidence_admit_and_validate_report(data, inputs_json))
     except _native.RawEvidenceError as exc:
@@ -275,9 +284,13 @@ def compare_host_identifiers(
     policy: Mapping[str, Any] | None = None,
 ) -> dict[str, str]:
     """Deterministically compare two `host-identifier:v0` sides."""
-    left_json = _to_json_str(dict(left), "left")
-    right_json = _to_json_str(dict(right), "right")
-    policy_json = _to_json_str(dict(policy), "policy") if policy is not None else None
+    left_json = _to_mapping_json_str(left, "left", "invalid-payload")
+    right_json = _to_mapping_json_str(right, "right", "invalid-payload")
+    policy_json = (
+        _to_mapping_json_str(policy, "policy", "invalid-evaluation-policy")
+        if policy is not None
+        else None
+    )
     try:
         out: dict[str, str] = json.loads(
             _native.evidence_compare_host_identifiers(left_json, right_json, policy_json)
@@ -296,10 +309,14 @@ def compare_native_observations(
     accepted_profile: Mapping[str, str] | None = None,
 ) -> str:
     """Deterministically compare two `native-process-observation:v0` payloads."""
-    base_json = _to_json_str(dict(baseline), "baseline")
-    cand_json = _to_json_str(dict(candidate), "candidate")
-    pol_json = _to_json_str(dict(policy), "policy")
-    prof_json = _to_json_str(dict(accepted_profile), "accepted_profile") if accepted_profile is not None else None
+    base_json = _to_mapping_json_str(baseline, "baseline", "invalid-observation")
+    cand_json = _to_mapping_json_str(candidate, "candidate", "invalid-observation")
+    pol_json = _to_mapping_json_str(policy, "policy", "invalid-evaluation-policy")
+    prof_json = (
+        _to_mapping_json_str(accepted_profile, "accepted_profile", "invalid-evaluation-policy")
+        if accepted_profile is not None
+        else None
+    )
     try:
         return str(_native.evidence_compare_native_observations(base_json, cand_json, pol_json, prof_json))
     except _native.RawEvidenceError as exc:
@@ -314,7 +331,7 @@ def compare_native_observations(
 
 def admit_request_bytes(raw: BytesInput) -> AdmittedWire:
     """Enforce `identity-evidence-request/v0` wire limits (320 KiB/depth 18 outer, 256 KiB/depth 16 inner)."""
-    data = _to_bytes(raw, "raw")
+    data = _to_bytes(raw, "raw", "request-wire-invalid")
     try:
         return _unwrap_wire(_native.evidence_admit_request_bytes(data))
     except _native.RawEvidenceError as exc:
@@ -322,9 +339,9 @@ def admit_request_bytes(raw: BytesInput) -> AdmittedWire:
         raise AssertionError("unreachable")
 
 
-def validate_request_shape(request: Mapping[str, Any] | str) -> None:
+def validate_request_shape(request: Mapping[str, Any]) -> None:
     """Validate the closed `identity-evidence-request/v0` outer request schema."""
-    req_json = _to_json_str(request, "request")
+    req_json = _to_mapping_json_str(request, "request")
     try:
         _native.evidence_validate_request_shape(req_json)
     except _native.RawEvidenceError as exc:
@@ -351,9 +368,9 @@ def compute_public_key_digest(rep_profile_id: str, canonical_pubkey_bytes: bytes
         raise AssertionError("unreachable")
 
 
-def compute_request_digest(request: Mapping[str, Any] | str) -> str:
+def compute_request_digest(request: Mapping[str, Any]) -> str:
     """Compute `sha256:` over RFC 8785 canonical JSON of the unsigned request core (`proof` removed)."""
-    req_json = _to_json_str(request, "request")
+    req_json = _to_mapping_json_str(request, "request")
     try:
         return str(_native.evidence_compute_request_digest(req_json))
     except _native.RawEvidenceError as exc:
@@ -361,9 +378,9 @@ def compute_request_digest(request: Mapping[str, Any] | str) -> str:
         raise AssertionError("unreachable")
 
 
-def build_possession_proof_transcript(request: Mapping[str, Any] | str) -> AdmittedWire:
+def build_possession_proof_transcript(request: Mapping[str, Any]) -> AdmittedWire:
     """Construct the canonical possession-proof signing transcript and its `sha256:` digest."""
-    req_json = _to_json_str(request, "request")
+    req_json = _to_mapping_json_str(request, "request")
     try:
         return _unwrap_wire(_native.evidence_build_possession_proof_transcript(req_json))
     except _native.RawEvidenceError as exc:
@@ -373,9 +390,7 @@ def build_possession_proof_transcript(request: Mapping[str, Any] | str) -> Admit
 
 def build_identity_evidence_request(request_input: Mapping[str, Any]) -> AdmittedWire:
     """Build and wire-admit a canonical `identity-evidence-request/v0` envelope."""
-    if not isinstance(request_input, Mapping):
-        raise TypeError(f"request_input must be a mapping, not {type(request_input).__name__}")
-    input_json = _to_json_str(dict(request_input), "request_input")
+    input_json = _to_mapping_json_str(request_input, "request_input")
     try:
         return _unwrap_wire(_native.evidence_build_identity_evidence_request(input_json))
     except _native.RawEvidenceError as exc:
@@ -385,7 +400,7 @@ def build_identity_evidence_request(request_input: Mapping[str, Any]) -> Admitte
 
 def admit_identity_evidence_request(raw: BytesInput, context: Mapping[str, Any]) -> AdmittedRequest:
     """Evaluate and fail-closed admit raw UTF-8 JSON `identity-evidence-request/v0` bytes."""
-    data = _to_bytes(raw, "raw")
+    data = _to_bytes(raw, "raw", "request-wire-invalid")
     ctx_json, pubkey, sig, verifier, builtin_store, custom_claim = _serialize_admission_context(context)
     try:
         return _unwrap_admitted_request(
@@ -405,11 +420,11 @@ def admit_identity_evidence_request(raw: BytesInput, context: Mapping[str, Any])
 
 
 def admit_identity_evidence_request_value(
-    request: Mapping[str, Any] | str,
+    request: Mapping[str, Any],
     context: Mapping[str, Any],
 ) -> AdmittedRequest:
     """Evaluate and fail-closed admit a pre-parsed `identity-evidence-request/v0` mapping."""
-    req_json = _to_json_str(request, "request")
+    req_json = _to_mapping_json_str(request, "request")
     ctx_json, pubkey, sig, verifier, builtin_store, custom_claim = _serialize_admission_context(context)
     try:
         return _unwrap_admitted_request(
@@ -435,7 +450,11 @@ def admit_identity_evidence_request_value(
 
 def collect_host_identifier(options: Mapping[str, Any] | None = None) -> CollectedHostEvidence:
     """Collect live observation-only `host-identifier:v0` evidence and report envelope."""
-    opts_json = _to_json_str(dict(options), "options") if options is not None else None
+    opts_json = (
+        _to_mapping_json_str(options, "options", "invalid-options")
+        if options is not None
+        else None
+    )
     try:
         canon_report, canon_payload, body_json = _native.evidence_collect_host_identifier(opts_json)
     except _native.RawEvidenceError as exc:
@@ -461,7 +480,11 @@ def collect_process_identifier(
     """Collect live `process-identifier:v0` evidence and observation-only report for `pid`."""
     if isinstance(pid, bool) or not isinstance(pid, int):
         raise TypeError(f"pid must be int, not {type(pid).__name__}")
-    opts_json = _to_json_str(dict(options), "options") if options is not None else None
+    opts_json = (
+        _to_mapping_json_str(options, "options", "invalid-options")
+        if options is not None
+        else None
+    )
     try:
         canon_report, canon_payload, body_json = _native.evidence_collect_process_identifier(
             pid, opts_json
@@ -491,8 +514,12 @@ def observe_process(
     """Collect a read-only `native-process-observation:v0` payload for `pid`."""
     if isinstance(pid, bool) or not isinstance(pid, int):
         raise TypeError(f"pid must be int, not {type(pid).__name__}")
-    scope_json = _to_json_str(dict(host_scope), "host_scope")
-    opts_json = _to_json_str(dict(options), "options") if options is not None else None
+    scope_json = _to_mapping_json_str(host_scope, "host_scope", "invalid-host-scope")
+    opts_json = (
+        _to_mapping_json_str(options, "options", "invalid-options")
+        if options is not None
+        else None
+    )
     try:
         out: dict[str, Any] = json.loads(_native.evidence_observe_process(pid, scope_json, opts_json))
         return out
@@ -506,8 +533,12 @@ def build_observation_report(
     metadata: Mapping[str, Any] | None = None,
 ) -> AdmittedWire:
     """Wrap a collected `native-process-observation:v0` payload in an observation-only report."""
-    obs_json = _to_json_str(dict(observation), "observation")
-    meta_json = _to_json_str(dict(metadata), "metadata") if metadata is not None else None
+    obs_json = _to_mapping_json_str(observation, "observation", "invalid-observation")
+    meta_json = (
+        _to_mapping_json_str(metadata, "metadata", "invalid-metadata")
+        if metadata is not None
+        else None
+    )
     try:
         return _unwrap_wire(_native.evidence_build_observation_report(obs_json, meta_json))
     except _native.RawEvidenceError as exc:

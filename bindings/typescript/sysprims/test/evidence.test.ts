@@ -409,6 +409,72 @@ test("wire boundaries and large HTML-character request parity", () => {
 			err instanceof EvidenceError && err.code === "request-wire-invalid",
 	);
 
+	// Lone surrogates in strings must be refused, never rewritten to U+FFFD.
+	const rawExStr = fs.readFileSync(
+		path.join(
+			REQUEST_CORPUS_DIR,
+			"examples",
+			"observed-host-deferred-key.json",
+		),
+		"utf8",
+	);
+	const loneSurrogateReq = rawExStr.replace(
+		"req-observed-deferred-001",
+		"req-observed-deferred-001\uD800",
+	);
+	assert.throws(
+		() => admitRequestBytes(loneSurrogateReq),
+		(err: unknown) =>
+			err instanceof EvidenceError && err.code === "request-wire-invalid",
+	);
+	assert.throws(
+		() => admitReportBytes('{"report_id":"bad\uD800"}'),
+		(err: unknown) =>
+			err instanceof EvidenceError && err.code === "lone_surrogate",
+	);
+
+	// Value APIs reject raw JSON strings (preventing duplicate-key or 320 KiB cap bypass).
+	const dupStr = `${rawExStr.trimEnd().slice(0, -1)},"request_id":"dup"}`;
+	assert.throws(
+		() => admitRequestBytes(dupStr),
+		(err: unknown) =>
+			err instanceof EvidenceError && err.code === "request-wire-invalid",
+	);
+	assert.throws(
+		() => validateRequestShape(dupStr as unknown as Record<string, unknown>),
+		TypeError,
+	);
+	assert.throws(
+		() => computeRequestDigest(dupStr as unknown as Record<string, unknown>),
+		TypeError,
+	);
+	assert.throws(
+		() =>
+			buildPossessionProofTranscript(
+				dupStr as unknown as Record<string, unknown>,
+			),
+		TypeError,
+	);
+	assert.throws(
+		() =>
+			admitIdentityEvidenceRequestValue(
+				dupStr as unknown as Record<string, unknown>,
+				{
+					expected_audience: {
+						namespace: "example.test/issuers",
+						value: "issuer-alpha",
+					},
+					expected_issuer: {
+						namespace: "example.test/issuers",
+						value: "issuer-alpha",
+					},
+					now_utc: "2026-11-30T12:00:15Z",
+					replay_store: new InMemoryReplayStore(),
+				},
+			),
+		TypeError,
+	);
+
 	const ex = JSON.parse(
 		fs.readFileSync(
 			path.join(

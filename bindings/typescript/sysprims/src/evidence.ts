@@ -6,7 +6,7 @@ import {
 	type RawInMemoryReplayStoreInstance,
 	type SysprimsEvidenceResult,
 } from "./ffi";
-import { requireString, validatePid, wellFormed } from "./validation";
+import { requireString, validatePid } from "./validation";
 
 export type EvidenceBytesInput = Uint8Array | string;
 
@@ -250,9 +250,34 @@ export class InMemoryReplayStore {
 	}
 }
 
-function toInputBuffer(data: EvidenceBytesInput, label: string): Buffer {
+function hasLoneSurrogate(value: string): boolean {
+	for (let i = 0; i < value.length; i++) {
+		const cu = value.charCodeAt(i);
+		if (cu >= 0xd800 && cu <= 0xdbff) {
+			if (i + 1 >= value.length) return true;
+			const next = value.charCodeAt(i + 1);
+			if (next < 0xdc00 || next > 0xdfff) return true;
+			i++;
+		} else if (cu >= 0xdc00 && cu <= 0xdfff) {
+			return true;
+		}
+	}
+	return false;
+}
+
+function toInputBuffer(
+	data: EvidenceBytesInput,
+	label: string,
+	errCode: string,
+): Buffer {
 	if (typeof data === "string") {
-		return Buffer.from(wellFormed(data), "utf8");
+		if (hasLoneSurrogate(data)) {
+			throw new EvidenceError(
+				errCode,
+				`${label} contains an unpaired UTF-16 surrogate`,
+			);
+		}
+		return Buffer.from(data, "utf8");
 	}
 	if (data instanceof Uint8Array) {
 		// Copy into private non-shared storage before crossing into Rust.
@@ -272,25 +297,29 @@ function toOptionalBuffer(
 	throw new TypeError(`${label} must be a Uint8Array or null`);
 }
 
-function toJsonString(value: unknown, label: string): string {
-	if (typeof value === "string") {
-		return wellFormed(value);
+function toObjectJsonString(
+	value: unknown,
+	label: string,
+	errCode = "request-wire-invalid",
+): string {
+	if (value === null || typeof value !== "object" || Array.isArray(value)) {
+		throw new TypeError(`${label} must be a non-null plain object`);
 	}
 	try {
 		const out = JSON.stringify(value);
 		if (typeof out !== "string") {
+			throw new EvidenceError(errCode, `${label} is not JSON-serializable`);
+		}
+		if (hasLoneSurrogate(out)) {
 			throw new EvidenceError(
-				"request-wire-invalid",
-				`${label} is not JSON-serializable`,
+				errCode,
+				`${label} contains an unpaired UTF-16 surrogate`,
 			);
 		}
 		return out;
 	} catch (err) {
 		if (err instanceof EvidenceError) throw err;
-		throw new EvidenceError(
-			"request-wire-invalid",
-			`${label} is not valid JSON`,
-		);
+		throw new EvidenceError(errCode, `${label} is not valid JSON`);
 	}
 }
 
@@ -481,7 +510,7 @@ function prepareAdmissionContext(context: EvidenceRequestAdmissionContext): {
 	}
 
 	return {
-		contextJson: toJsonString(wireCtx, "context"),
+		contextJson: toObjectJsonString(wireCtx, "context"),
 		suppliedPublicKey,
 		suppliedSignature,
 		verifier: nativeVerifier,
@@ -510,7 +539,7 @@ export function evidenceConstants(): EvidenceConstants {
 export function admitReportBytes(
 	raw: EvidenceBytesInput,
 ): EvidenceAdmittedWire {
-	const buf = toInputBuffer(raw, "raw");
+	const buf = toInputBuffer(raw, "raw", "lone_surrogate");
 	const lib = loadSysprims();
 	return unwrapWire(lib.sysprimsEvidenceAdmitReportBytes(buf));
 }
@@ -519,10 +548,10 @@ export function admitAndValidateReport(
 	raw: EvidenceBytesInput,
 	inputReports?: Record<string, unknown>,
 ): EvidenceAdmittedWire {
-	const buf = toInputBuffer(raw, "raw");
+	const buf = toInputBuffer(raw, "raw", "lone_surrogate");
 	const inputsJson =
 		inputReports !== undefined
-			? toJsonString(inputReports, "inputReports")
+			? toObjectJsonString(inputReports, "inputReports", "invalid_json")
 			: null;
 	const lib = loadSysprims();
 	return unwrapWire(
@@ -538,9 +567,11 @@ export function compareHostIdentifiers(
 	const lib = loadSysprims();
 	const res = unwrapResult(
 		lib.sysprimsEvidenceCompareHostIdentifiers(
-			toJsonString(left, "left"),
-			toJsonString(right, "right"),
-			policy !== undefined ? toJsonString(policy, "policy") : null,
+			toObjectJsonString(left, "left", "invalid-payload"),
+			toObjectJsonString(right, "right", "invalid-payload"),
+			policy !== undefined
+				? toObjectJsonString(policy, "policy", "invalid-evaluation-policy")
+				: null,
 		),
 	);
 	return res.data as EvidenceHostCompareVerdict;
@@ -555,11 +586,15 @@ export function compareNativeObservations(
 	const lib = loadSysprims();
 	const res = unwrapResult(
 		lib.sysprimsEvidenceCompareNativeObservations(
-			toJsonString(baseline, "baseline"),
-			toJsonString(candidate, "candidate"),
-			toJsonString(policy, "policy"),
+			toObjectJsonString(baseline, "baseline", "invalid-observation"),
+			toObjectJsonString(candidate, "candidate", "invalid-observation"),
+			toObjectJsonString(policy, "policy", "invalid-evaluation-policy"),
 			acceptedProfile !== undefined
-				? toJsonString(acceptedProfile, "acceptedProfile")
+				? toObjectJsonString(
+						acceptedProfile,
+						"acceptedProfile",
+						"invalid-evaluation-policy",
+					)
 				: null,
 		),
 	);
@@ -573,17 +608,17 @@ export function compareNativeObservations(
 export function admitRequestBytes(
 	raw: EvidenceBytesInput,
 ): EvidenceAdmittedWire {
-	const buf = toInputBuffer(raw, "raw");
+	const buf = toInputBuffer(raw, "raw", "request-wire-invalid");
 	const lib = loadSysprims();
 	return unwrapWire(lib.sysprimsEvidenceAdmitRequestBytes(buf));
 }
 
-export function validateRequestShape(
-	request: Record<string, unknown> | string,
-): void {
+export function validateRequestShape(request: Record<string, unknown>): void {
 	const lib = loadSysprims();
 	unwrapResult(
-		lib.sysprimsEvidenceValidateRequestShape(toJsonString(request, "request")),
+		lib.sysprimsEvidenceValidateRequestShape(
+			toObjectJsonString(request, "request"),
+		),
 	);
 }
 
@@ -609,23 +644,23 @@ export function computePublicKeyDigest(
 	return res.data as string;
 }
 
-export function computeRequestDigest(
-	request: Record<string, unknown> | string,
-): string {
+export function computeRequestDigest(request: Record<string, unknown>): string {
 	const lib = loadSysprims();
 	const res = unwrapResult(
-		lib.sysprimsEvidenceComputeRequestDigest(toJsonString(request, "request")),
+		lib.sysprimsEvidenceComputeRequestDigest(
+			toObjectJsonString(request, "request"),
+		),
 	);
 	return res.data as string;
 }
 
 export function buildPossessionProofTranscript(
-	request: Record<string, unknown> | string,
+	request: Record<string, unknown>,
 ): EvidenceAdmittedWire {
 	const lib = loadSysprims();
 	return unwrapWire(
 		lib.sysprimsEvidenceBuildPossessionProofTranscript(
-			toJsonString(request, "request"),
+			toObjectJsonString(request, "request"),
 		),
 	);
 }
@@ -633,13 +668,10 @@ export function buildPossessionProofTranscript(
 export function buildIdentityEvidenceRequest(
 	input: EvidenceRequestBuildInput,
 ): EvidenceAdmittedWire {
-	if (!input || typeof input !== "object") {
-		throw new TypeError("input must be an object");
-	}
 	const lib = loadSysprims();
 	return unwrapWire(
 		lib.sysprimsEvidenceBuildIdentityEvidenceRequest(
-			toJsonString(input, "input"),
+			toObjectJsonString(input, "input"),
 		),
 	);
 }
@@ -648,7 +680,7 @@ export function admitIdentityEvidenceRequest(
 	raw: EvidenceBytesInput,
 	context: EvidenceRequestAdmissionContext,
 ): EvidenceAdmittedRequest {
-	const buf = toInputBuffer(raw, "raw");
+	const buf = toInputBuffer(raw, "raw", "request-wire-invalid");
 	const prep = prepareAdmissionContext(context);
 	const lib = loadSysprims();
 	return unwrapAdmittedRequest(
@@ -665,10 +697,10 @@ export function admitIdentityEvidenceRequest(
 }
 
 export function admitIdentityEvidenceRequestValue(
-	request: Record<string, unknown> | string,
+	request: Record<string, unknown>,
 	context: EvidenceRequestAdmissionContext,
 ): EvidenceAdmittedRequest {
-	const reqJson = toJsonString(request, "request");
+	const reqJson = toObjectJsonString(request, "request");
 	const prep = prepareAdmissionContext(context);
 	const lib = loadSysprims();
 	return unwrapAdmittedRequest(
@@ -692,7 +724,9 @@ export function collectHostIdentifier(
 	options?: EvidenceHostCollectionOptions,
 ): EvidenceCollectedHost {
 	const optsJson =
-		options !== undefined ? toJsonString(options, "options") : null;
+		options !== undefined
+			? toObjectJsonString(options, "options", "invalid-options")
+			: null;
 	const lib = loadSysprims();
 	const res = unwrapResult(lib.sysprimsEvidenceCollectHostIdentifier(optsJson));
 	const body = res.data as {
@@ -724,7 +758,9 @@ export function collectProcessIdentifier(
 ): EvidenceCollectedProcess {
 	validatePid(pid);
 	const optsJson =
-		options !== undefined ? toJsonString(options, "options") : null;
+		options !== undefined
+			? toObjectJsonString(options, "options", "invalid-options")
+			: null;
 	const lib = loadSysprims();
 	const res = unwrapResult(
 		lib.sysprimsEvidenceCollectProcessIdentifier(pid, optsJson),
@@ -764,8 +800,10 @@ export function observeProcess(
 	const res = unwrapResult(
 		lib.sysprimsEvidenceObserveProcess(
 			pid,
-			toJsonString(hostScope, "hostScope"),
-			options !== undefined ? toJsonString(options, "options") : null,
+			toObjectJsonString(hostScope, "hostScope", "invalid-host-scope"),
+			options !== undefined
+				? toObjectJsonString(options, "options", "invalid-options")
+				: null,
 		),
 	);
 	return res.data as Record<string, unknown>;
@@ -778,8 +816,10 @@ export function buildObservationReport(
 	const lib = loadSysprims();
 	return unwrapWire(
 		lib.sysprimsEvidenceBuildObservationReport(
-			toJsonString(observation, "observation"),
-			metadata !== undefined ? toJsonString(metadata, "metadata") : null,
+			toObjectJsonString(observation, "observation", "invalid-observation"),
+			metadata !== undefined
+				? toObjectJsonString(metadata, "metadata", "invalid-metadata")
+				: null,
 		),
 	);
 }

@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use pyo3::create_exception;
 use pyo3::exceptions::PyException;
 use pyo3::prelude::*;
-use pyo3::types::{PyBytes, PyDict};
+use pyo3::types::{PyBool, PyBytes, PyDict};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sysprims_evidence::{
@@ -903,20 +903,30 @@ fn evidence_collect_host_identifier<'py>(
     ))
 }
 
+fn extract_strict_pid(pid: &Bound<'_, PyAny>) -> PyResult<u32> {
+    if pid.is_instance_of::<PyBool>() {
+        return Err(py_code_err("invalid-pid", "pid must be an int, not bool"));
+    }
+    let val: i128 = pid
+        .extract()
+        .map_err(|_| py_code_err("invalid-pid", "pid must be an integer"))?;
+    if val < 1 || val > i128::from(i32::MAX) {
+        return Err(py_code_err(
+            "invalid-pid",
+            format!("pid must be between 1 and {} (got {val})", i32::MAX),
+        ));
+    }
+    Ok(val as u32)
+}
+
 #[pyfunction]
 #[pyo3(signature = (pid, options_json=None))]
 fn evidence_collect_process_identifier<'py>(
     py: Python<'py>,
-    pid: i128,
+    pid: &Bound<'_, PyAny>,
     options_json: Option<&str>,
 ) -> PyResult<(Bound<'py, PyBytes>, Bound<'py, PyBytes>, String)> {
-    if pid < 1 || pid > i128::from(i32::MAX) {
-        return Err(py_code_err(
-            "invalid-pid",
-            format!("pid must be between 1 and {} (got {pid})", i32::MAX),
-        ));
-    }
-    let pid_u32 = pid as u32;
+    let pid_u32 = extract_strict_pid(pid)?;
     let mut opts = ProcessCollectionOptions::default();
     if let Some(text) = options_json {
         if !text.trim().is_empty() {
@@ -983,17 +993,11 @@ fn evidence_collect_process_identifier<'py>(
 #[pyo3(signature = (pid, host_scope_json, options_json=None))]
 fn evidence_observe_process(
     py: Python<'_>,
-    pid: i128,
+    pid: &Bound<'_, PyAny>,
     host_scope_json: &str,
     options_json: Option<&str>,
 ) -> PyResult<String> {
-    if pid < 1 || pid > i128::from(i32::MAX) {
-        return Err(py_code_err(
-            "invalid-pid",
-            format!("pid must be between 1 and {} (got {pid})", i32::MAX),
-        ));
-    }
-    let pid_u32 = pid as u32;
+    let pid_u32 = extract_strict_pid(pid)?;
     let host_scope: HostScope = serde_json::from_str(host_scope_json).map_err(|err| {
         py_code_err(
             "invalid-host-scope",

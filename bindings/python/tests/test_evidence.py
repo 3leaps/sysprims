@@ -270,6 +270,50 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
             sysprims.admit_request_bytes(b" " * (sysprims.MAX_REQUEST_BYTES + 1))
         self.assertEqual(err2.exception.code, "request-wire-invalid")
 
+        # Lone surrogates in strings and mappings fail closed with normative codes.
+        with self.assertRaises(sysprims.EvidenceError) as ls_req:
+            sysprims.admit_request_bytes('{"request_id":"bad\ud800"}')
+        self.assertEqual(ls_req.exception.code, "request-wire-invalid")
+        with self.assertRaises(sysprims.EvidenceError) as ls_rep:
+            sysprims.admit_report_bytes('{"report_id":"bad\ud800"}')
+        self.assertEqual(ls_rep.exception.code, "lone_surrogate")
+
+        # Value APIs reject raw JSON strings (preventing duplicate-key or size-cap bypass).
+        raw_dup = (
+            (REQUEST_CORPUS_DIR / "examples" / "observed-host-deferred-key.json")
+            .read_text(encoding="utf-8")
+            .rstrip()
+        )
+        dup_str = raw_dup[:-1] + ',"request_id":"dup"}'
+        with self.assertRaises(sysprims.EvidenceError) as dup_wire:
+            sysprims.admit_request_bytes(dup_str)
+        self.assertEqual(dup_wire.exception.code, "request-wire-invalid")
+        with self.assertRaises(TypeError):
+            sysprims.validate_request_shape(dup_str)  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            sysprims.compute_request_digest(dup_str)  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            sysprims.build_possession_proof_transcript(dup_str)  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            sysprims.admit_identity_evidence_request_value(
+                dup_str,  # type: ignore[arg-type]
+                {
+                    "expected_audience": {"namespace": "example.test/issuers", "value": "issuer-alpha"},
+                    "expected_issuer": {"namespace": "example.test/issuers", "value": "issuer-alpha"},
+                    "now_utc": "2026-11-30T12:00:15Z",
+                    "replay_store": sysprims.InMemoryReplayStore(),
+                },
+            )
+        with self.assertRaises(sysprims.EvidenceError) as ls_dict:
+            sysprims.validate_request_shape({"request_id": "bad\ud800"})
+        self.assertEqual(ls_dict.exception.code, "request-wire-invalid")
+
+        # Direct native extension also refuses bool PID.
+        from sysprims import _sysprims as _native
+
+        with self.assertRaises(_native.RawEvidenceError):
+            _native.evidence_collect_process_identifier(True)
+
         # Large valid request with HTML chars (<, >, &) within both limits builds and admits.
         example = json.loads(
             (REQUEST_CORPUS_DIR / "examples" / "observed-host-deferred-key.json").read_text(
