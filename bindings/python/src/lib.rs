@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 mod catalog;
+mod evidence;
 mod signal_manager;
 
 use pyo3::create_exception;
@@ -1546,6 +1547,7 @@ fn _sysprims(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(containment_terminate, m)?)?;
     m.add_function(wrap_pyfunction!(containment_close, m)?)?;
     m.add_function(wrap_pyfunction!(tzdb_version, m)?)?;
+    evidence::register(m)?;
     signal_manager::register(m)?;
 
     m.add("VERSION", env!("CARGO_PKG_VERSION"))?;

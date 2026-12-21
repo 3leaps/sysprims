@@ -97,3 +97,20 @@ export class SignalManagerError extends Error {
 		this.reasonCode = reasonCode;
 	}
 }
+
+/**
+ * Deterministic refusal or collection error raised by evidence and live
+ * observation operations. `code` is the exact normative refusal code.
+ */
+export class EvidenceError extends Error {
+	public readonly code: string;
+	public readonly detail: string;
+
+	constructor(code: string, detail?: string) {
+		const msg = detail && detail.length > 0 ? detail : code;
+		super(msg);
+		this.name = "EvidenceError";
+		this.code = code;
+		this.detail = msg;
+	}
+}

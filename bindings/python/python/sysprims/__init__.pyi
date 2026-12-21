@@ -306,3 +306,118 @@ class SignalManager:
     def close(self) -> None: ...
     def __enter__(self) -> SignalManager: ...
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None: ...
+
+IDENTITY_EVIDENCE_CONTRACT: Final[str]
+IDENTITY_EVIDENCE_REQUEST_CONTRACT: Final[str]
+IDENTITY_EVIDENCE_REQUEST_PROFILE_ID: Final[str]
+IDENTITY_EVIDENCE_REQUEST_SCHEMA_REVISION: Final[str]
+IDENTITY_EVIDENCE_REQUEST_SPEC_REVISION: Final[str]
+IDENTITY_EVIDENCE_REQUEST_README_REVISION: Final[str]
+REQUEST_TRANSCRIPT_DOMAIN: Final[str]
+PUBLIC_KEY_DIGEST_DOMAIN: Final[str]
+EVIDENCE_CORPUS_DIGEST: Final[str]
+MAX_REPORT_BYTES: Final[int]
+MAX_CANONICAL_BYTES: Final[int]
+MAX_JSON_DEPTH: Final[int]
+MAX_REQUEST_BYTES: Final[int]
+MAX_REQUEST_JSON_DEPTH: Final[int]
+MAX_FRESH_VALUE_SECONDS: Final[int]
+MAX_FUTURE_SKEW_SECONDS: Final[int]
+
+class EvidenceError(Exception):
+    code: str
+    message: str
+    def __init__(self, code: str, message: str | None = None) -> None: ...
+
+class AdmittedWire:
+    canonical_bytes: bytes
+    digest: str
+    value: Any
+
+class AdmittedRequest:
+    canonical_bytes: bytes
+    envelope_digest: str
+    request_digest: str
+    request_id: str
+    report_id: str
+    report_digest: str
+    session_key_mode: str
+    value: dict[str, Any]
+
+class CollectedHostEvidence:
+    canonical_report_bytes: bytes
+    canonical_payload_bytes: bytes
+    report: dict[str, Any]
+    payload: dict[str, Any]
+    report_digest: str
+    payload_digest: str
+    composite: dict[str, Any] | None
+    composite_uuid_v8: str | None
+
+class CollectedProcessEvidence:
+    canonical_report_bytes: bytes
+    canonical_payload_bytes: bytes
+    identifier: dict[str, Any]
+    host_scope: dict[str, Any]
+    report: dict[str, Any]
+    payload: dict[str, Any]
+    report_digest: str
+    payload_digest: str
+    uuid_v8: str
+
+class InMemoryReplayStore:
+    def __init__(self) -> None: ...
+
+def admit_report_bytes(raw: BytesInput) -> AdmittedWire: ...
+def admit_and_validate_report(
+    raw: BytesInput,
+    *,
+    input_reports: Mapping[str, Any] | None = None,
+) -> AdmittedWire: ...
+def compare_host_identifiers(
+    left: Mapping[str, Any],
+    right: Mapping[str, Any],
+    *,
+    policy: Mapping[str, Any] | None = None,
+) -> dict[str, str]: ...
+def compare_native_observations(
+    baseline: Mapping[str, Any],
+    candidate: Mapping[str, Any],
+    policy: Mapping[str, Any],
+    *,
+    accepted_profile: Mapping[str, str] | None = None,
+) -> str: ...
+def admit_request_bytes(raw: BytesInput) -> AdmittedWire: ...
+def validate_request_shape(request: Mapping[str, Any]) -> None: ...
+def is_valid_fresh_value_token(value: str) -> bool: ...
+def compute_public_key_digest(
+    rep_profile_id: str,
+    canonical_pubkey_bytes: bytes | bytearray | memoryview,
+) -> str: ...
+def compute_request_digest(request: Mapping[str, Any]) -> str: ...
+def build_possession_proof_transcript(request: Mapping[str, Any]) -> AdmittedWire: ...
+def build_identity_evidence_request(request_input: Mapping[str, Any]) -> AdmittedWire: ...
+def admit_identity_evidence_request(
+    raw: BytesInput,
+    context: Mapping[str, Any],
+) -> AdmittedRequest: ...
+def admit_identity_evidence_request_value(
+    request: Mapping[str, Any],
+    context: Mapping[str, Any],
+) -> AdmittedRequest: ...
+def collect_host_identifier(
+    options: Mapping[str, Any] | None = None,
+) -> CollectedHostEvidence: ...
+def collect_process_identifier(
+    pid: int,
+    options: Mapping[str, Any] | None = None,
+) -> CollectedProcessEvidence: ...
+def observe_process(
+    pid: int,
+    host_scope: Mapping[str, Any],
+    options: Mapping[str, Any] | None = None,
+) -> dict[str, Any]: ...
+def build_observation_report(
+    observation: Mapping[str, Any],
+    metadata: Mapping[str, Any] | None = None,
+) -> AdmittedWire: ...

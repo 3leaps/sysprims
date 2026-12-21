@@ -1,18 +1,36 @@
 {
-  "matrixSha256": "6e23cffd14e18fb215b25d9727323be26256fb0b280fd9b91dea5059cac89c98",
+  "matrixSha256": "cd37cf1006c4c72de2e166cc513d28259ba031c59a2840dd0d934868b5e4210d",
   "publicValues": {
+    "admitAndValidateReport": "Identity evidence and request admission",
+    "admitIdentityEvidenceRequest": "Identity evidence and request admission",
+    "admitIdentityEvidenceRequestValue": "Identity evidence and request admission",
+    "admitReportBytes": "Identity evidence and request admission",
+    "admitRequestBytes": "Identity evidence and request admission",
     "ancestors": "Ancestor traversal",
+    "buildIdentityEvidenceRequest": "Identity evidence and request admission",
+    "buildObservationReport": "Identity evidence and request admission",
+    "buildPossessionProofTranscript": "Identity evidence and request admission",
     "CatalogError": "Process catalog lookups",
     "catalogSource": "Process catalog lookups",
+    "collectHostIdentifier": "Identity evidence and request admission",
+    "collectProcessIdentifier": "Identity evidence and request admission",
+    "compareHostIdentifiers": "Identity evidence and request admission",
+    "compareNativeObservations": "Identity evidence and request admission",
     "compareProfileCode": "Process catalog lookups",
+    "computePublicKeyDigest": "Identity evidence and request admission",
+    "computeRequestDigest": "Identity evidence and request admission",
     "ContainedProcess": "Managed containment lifecycle",
     "descendants": "Descendant traversal",
+    "evidenceConstants": "Identity evidence and request admission",
+    "EvidenceError": "Identity evidence and request admission",
     "exitCodeInfo": "Process catalog lookups",
     "forceKill": "Forced direct termination",
     "forceKillGroup": "Signal one process group",
     "forceKillMany": "JavaScript batch signal conveniences",
     "guardStep": "Stateless guard evaluation",
+    "InMemoryReplayStore": "Identity evidence and request admission",
     "interpretObservedExit": "Process catalog lookups",
+    "isValidFreshValueToken": "Identity evidence and request admission",
     "killByName": "Signal catalog and name-based dispatch",
     "killDescendants": "Descendant remediation",
     "killGroupByName": "Signal catalog and name-based dispatch",
@@ -24,6 +42,7 @@
     "mapFulmenToBsd": "Process catalog lookups",
     "matchSignalNames": "Signal catalog and name-based dispatch",
     "MAX_SAFE_PID": "Signal one process",
+    "observeProcess": "Identity evidence and request admission",
     "openProcessHandle": "Process-bound signal and exit handle",
     "openProcessHandleVerified": "Process-bound signal and exit handle",
     "ProcessHandle": "Process-bound signal and exit handle",
@@ -71,6 +90,7 @@
     "tzdbVersion": "RFC 5545 recurrence",
     "validatePgid": "Signal one process group",
     "validatePid": "Signal one process",
+    "validateRequestShape": "Identity evidence and request admission",
     "waitPID": "PID wait"
   },
   "publicTypes": {
@@ -105,6 +125,35 @@
     "DescendantsOptions": "Descendant traversal",
     "DescendantsResult": "Descendant traversal",
     "DiagnosticSink": "Signal manager",
+    "EvidenceAdmittedRequest": "Identity evidence and request admission",
+    "EvidenceAdmittedWire": "Identity evidence and request admission",
+    "EvidenceBytesInput": "Identity evidence and request admission",
+    "EvidenceCapabilityProbe": "Identity evidence and request admission",
+    "EvidenceCollectedHost": "Identity evidence and request admission",
+    "EvidenceCollectedProcess": "Identity evidence and request admission",
+    "EvidenceConstants": "Identity evidence and request admission",
+    "EvidenceCryptoProfileStatus": "Identity evidence and request admission",
+    "EvidenceError": "Identity evidence and request admission",
+    "EvidenceFreshValue": "Identity evidence and request admission",
+    "EvidenceHostCollectionOptions": "Identity evidence and request admission",
+    "EvidenceHostCompareVerdict": "Identity evidence and request admission",
+    "EvidenceIssuedFreshValue": "Identity evidence and request admission",
+    "EvidenceObservationOptions": "Identity evidence and request admission",
+    "EvidencePrincipal": "Identity evidence and request admission",
+    "EvidenceProcessCollectionOptions": "Identity evidence and request admission",
+    "EvidenceProfileRef": "Identity evidence and request admission",
+    "EvidenceReplayClaimFn": "Identity evidence and request admission",
+    "EvidenceReplayClaimOutcome": "Identity evidence and request admission",
+    "EvidenceReplayStoreLike": "Identity evidence and request admission",
+    "EvidenceReportMetadata": "Identity evidence and request admission",
+    "EvidenceRequestAdmissionContext": "Identity evidence and request admission",
+    "EvidenceRequestBuildInput": "Identity evidence and request admission",
+    "EvidenceRequestProof": "Identity evidence and request admission",
+    "EvidenceRequestSessionKey": "Identity evidence and request admission",
+    "EvidenceRequestTool": "Identity evidence and request admission",
+    "EvidenceSessionKeyBindingMode": "Identity evidence and request admission",
+    "EvidenceSignatureVerifier": "Identity evidence and request admission",
+    "EvidenceSignatureVerifyOutcome": "Identity evidence and request admission",
     "ExitAdapter": "Signal manager",
     "FdFilter": "File descriptor listing",
     "FdInfo": "File descriptor listing",
@@ -114,6 +163,7 @@
     "GuardConfig": "Stateless guard evaluation",
     "GuardEvent": "Stateless guard evaluation",
     "GuardRule": "Stateless guard evaluation",
+    "InMemoryReplayStore": "Identity evidence and request admission",
     "KillDescendantsFailure": "Descendant remediation",
     "KillDescendantsOptions": "Descendant remediation",
     "KillDescendantsResult": "Descendant remediation",
@@ -173,6 +223,12 @@
     "WaitPidResult": "PID wait"
   },
   "napi": {
+    "RawInMemoryReplayStore": {
+      "disposition": "exposed",
+      "public": [
+        "InMemoryReplayStore"
+      ]
+    },
     "RawSignalManagerReducer": {
       "disposition": "exposed",
       "public": [
@@ -290,6 +346,114 @@
       "disposition": "exposed",
       "public": [
         "ContainedProcess"
+      ]
+    },
+    "sysprimsEvidenceAdmitAndValidateReport": {
+      "disposition": "exposed",
+      "public": [
+        "admitAndValidateReport"
+      ]
+    },
+    "sysprimsEvidenceAdmitIdentityEvidenceRequest": {
+      "disposition": "exposed",
+      "public": [
+        "admitIdentityEvidenceRequest"
+      ]
+    },
+    "sysprimsEvidenceAdmitIdentityEvidenceRequestValue": {
+      "disposition": "exposed",
+      "public": [
+        "admitIdentityEvidenceRequestValue"
+      ]
+    },
+    "sysprimsEvidenceAdmitReportBytes": {
+      "disposition": "exposed",
+      "public": [
+        "admitReportBytes"
+      ]
+    },
+    "sysprimsEvidenceAdmitRequestBytes": {
+      "disposition": "exposed",
+      "public": [
+        "admitRequestBytes"
+      ]
+    },
+    "sysprimsEvidenceBuildIdentityEvidenceRequest": {
+      "disposition": "exposed",
+      "public": [
+        "buildIdentityEvidenceRequest"
+      ]
+    },
+    "sysprimsEvidenceBuildObservationReport": {
+      "disposition": "exposed",
+      "public": [
+        "buildObservationReport"
+      ]
+    },
+    "sysprimsEvidenceBuildPossessionProofTranscript": {
+      "disposition": "exposed",
+      "public": [
+        "buildPossessionProofTranscript"
+      ]
+    },
+    "sysprimsEvidenceCollectHostIdentifier": {
+      "disposition": "exposed",
+      "public": [
+        "collectHostIdentifier"
+      ]
+    },
+    "sysprimsEvidenceCollectProcessIdentifier": {
+      "disposition": "exposed",
+      "public": [
+        "collectProcessIdentifier"
+      ]
+    },
+    "sysprimsEvidenceCompareHostIdentifiers": {
+      "disposition": "exposed",
+      "public": [
+        "compareHostIdentifiers"
+      ]
+    },
+    "sysprimsEvidenceCompareNativeObservations": {
+      "disposition": "exposed",
+      "public": [
+        "compareNativeObservations"
+      ]
+    },
+    "sysprimsEvidenceComputePublicKeyDigest": {
+      "disposition": "exposed",
+      "public": [
+        "computePublicKeyDigest"
+      ]
+    },
+    "sysprimsEvidenceComputeRequestDigest": {
+      "disposition": "exposed",
+      "public": [
+        "computeRequestDigest"
+      ]
+    },
+    "sysprimsEvidenceConstants": {
+      "disposition": "exposed",
+      "public": [
+        "evidenceConstants"
+      ]
+    },
+    "sysprimsEvidenceIsValidFreshValueToken": {
+      "disposition": "exposed",
+      "public": [
+        "isValidFreshValueToken"
+      ]
+    },
+    "sysprimsEvidenceObserveProcess": {
+      "disposition": "exposed",
+      "public": [
+        "observeProcess"
+      ]
+    },
+    "sysprimsEvidenceValidateRequestShape": {
+      "disposition": "exposed",
+      "public": [
+        "validateRequestShape"
       ]
     },
     "sysprimsForceKill": {

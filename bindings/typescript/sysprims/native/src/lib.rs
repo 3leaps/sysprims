@@ -5,11 +5,24 @@ use napi_derive::napi;
 
 mod catalog;
 mod containment;
+mod evidence;
 mod recurrence;
 mod signal_manager;
 pub use containment::{
     sysprims_containment_close, sysprims_containment_identity, sysprims_containment_poll,
     sysprims_containment_spawn, sysprims_containment_terminate, sysprims_containment_wait,
+};
+pub use evidence::{
+    sysprims_evidence_admit_and_validate_report, sysprims_evidence_admit_identity_evidence_request,
+    sysprims_evidence_admit_identity_evidence_request_value, sysprims_evidence_admit_report_bytes,
+    sysprims_evidence_admit_request_bytes, sysprims_evidence_build_identity_evidence_request,
+    sysprims_evidence_build_observation_report,
+    sysprims_evidence_build_possession_proof_transcript, sysprims_evidence_collect_host_identifier,
+    sysprims_evidence_collect_process_identifier, sysprims_evidence_compare_host_identifiers,
+    sysprims_evidence_compare_native_observations, sysprims_evidence_compute_public_key_digest,
+    sysprims_evidence_compute_request_digest, sysprims_evidence_constants,
+    sysprims_evidence_is_valid_fresh_value_token, sysprims_evidence_observe_process,
+    sysprims_evidence_validate_request_shape, RawInMemoryReplayStore, SysprimsEvidenceResult,
 };
 use napi::bindgen_prelude::{AsyncTask, Result as NapiResult, Task};
 pub use recurrence::{

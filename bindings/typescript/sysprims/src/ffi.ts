@@ -103,6 +103,32 @@ export type RawSignalManagerReducerInstance = {
 export type RawSignalManagerReducerClass = {
 	create: (policyJson: string) => RawSignalManagerReducerInstance;
 };
+export type SysprimsEvidenceResult = {
+	ok: boolean;
+	dataJson?: string;
+	canonicalBytes?: Buffer;
+	canonicalPayloadBytes?: Buffer;
+	errorCode?: string;
+	errorMessage?: string;
+};
+export type RawInMemoryReplayStoreInstance = Record<string, never>;
+export type RawInMemoryReplayStoreClass = {
+	new (): RawInMemoryReplayStoreInstance;
+};
+export type NativeEvidenceVerifierFn = (
+	suiteJson: string,
+	keyRepJson: string,
+	publicKeyBytes: Buffer,
+	transcriptBytes: Buffer,
+	signatureBytes: Buffer,
+) => string;
+export type NativeEvidenceReplayClaimFn = (
+	issuerJson: string,
+	freshValue: string,
+	requestId: string,
+	expiresAtUnix: number,
+	commitNowUnix: number,
+) => string;
 
 export type SysprimsLib = {
 	sysprimsAbiVersion: () => number;
@@ -271,6 +297,78 @@ export type SysprimsLib = {
 		policyJson: string,
 	) => SysprimsSignalManagerResult;
 	RawSignalManagerReducer: RawSignalManagerReducerClass;
+
+	// Identity evidence, request admission, and live OS observation
+	sysprimsEvidenceConstants: () => string;
+	sysprimsEvidenceAdmitReportBytes: (raw: Buffer) => SysprimsEvidenceResult;
+	sysprimsEvidenceAdmitAndValidateReport: (
+		raw: Buffer,
+		inputReportsJson?: string | null,
+	) => SysprimsEvidenceResult;
+	sysprimsEvidenceCompareHostIdentifiers: (
+		leftJson: string,
+		rightJson: string,
+		policyJson?: string | null,
+	) => SysprimsEvidenceResult;
+	sysprimsEvidenceCompareNativeObservations: (
+		baselineJson: string,
+		candidateJson: string,
+		policyJson: string,
+		acceptedProfileJson?: string | null,
+	) => SysprimsEvidenceResult;
+	sysprimsEvidenceAdmitRequestBytes: (raw: Buffer) => SysprimsEvidenceResult;
+	sysprimsEvidenceValidateRequestShape: (
+		requestJson: string,
+	) => SysprimsEvidenceResult;
+	sysprimsEvidenceIsValidFreshValueToken: (value: string) => boolean;
+	sysprimsEvidenceComputePublicKeyDigest: (
+		repProfileId: string,
+		canonicalPubkeyBytes: Buffer,
+	) => SysprimsEvidenceResult;
+	sysprimsEvidenceComputeRequestDigest: (
+		requestJson: string,
+	) => SysprimsEvidenceResult;
+	sysprimsEvidenceBuildPossessionProofTranscript: (
+		requestJson: string,
+	) => SysprimsEvidenceResult;
+	sysprimsEvidenceBuildIdentityEvidenceRequest: (
+		inputJson: string,
+	) => SysprimsEvidenceResult;
+	sysprimsEvidenceAdmitIdentityEvidenceRequest: (
+		raw: Buffer,
+		contextJson: string,
+		suppliedPublicKey?: Buffer | null,
+		suppliedSignature?: Buffer | null,
+		verifier?: NativeEvidenceVerifierFn | null,
+		builtinReplayStore?: RawInMemoryReplayStoreInstance | null,
+		customReplayClaim?: NativeEvidenceReplayClaimFn | null,
+	) => SysprimsEvidenceResult;
+	sysprimsEvidenceAdmitIdentityEvidenceRequestValue: (
+		requestJson: string,
+		contextJson: string,
+		suppliedPublicKey?: Buffer | null,
+		suppliedSignature?: Buffer | null,
+		verifier?: NativeEvidenceVerifierFn | null,
+		builtinReplayStore?: RawInMemoryReplayStoreInstance | null,
+		customReplayClaim?: NativeEvidenceReplayClaimFn | null,
+	) => SysprimsEvidenceResult;
+	sysprimsEvidenceCollectHostIdentifier: (
+		optionsJson?: string | null,
+	) => SysprimsEvidenceResult;
+	sysprimsEvidenceCollectProcessIdentifier: (
+		pid: number,
+		optionsJson?: string | null,
+	) => SysprimsEvidenceResult;
+	sysprimsEvidenceObserveProcess: (
+		pid: number,
+		hostScopeJson: string,
+		optionsJson?: string | null,
+	) => SysprimsEvidenceResult;
+	sysprimsEvidenceBuildObservationReport: (
+		observationJson: string,
+		metadataJson?: string | null,
+	) => SysprimsEvidenceResult;
+	RawInMemoryReplayStore: RawInMemoryReplayStoreClass;
 };
 
 function raiseSysprimsError(code: number, message?: string): never {

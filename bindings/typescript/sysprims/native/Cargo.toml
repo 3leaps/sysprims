@@ -21,6 +21,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 
 sysprims-core.workspace = true
+sysprims-evidence.workspace = true
 sysprims-proc.workspace = true
 sysprims-signal.workspace = true
 sysprims-session.workspace = true
