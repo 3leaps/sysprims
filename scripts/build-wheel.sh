@@ -9,9 +9,12 @@
 # Supported targets:
 #   - x86_64-unknown-linux-gnu   (inside digest-pinned manylinux2014 container)
 #   - aarch64-unknown-linux-gnu  (inside digest-pinned manylinux2014 container)
+#   - x86_64-unknown-linux-musl  (inside digest-pinned musllinux_1_2 container)
+#   - aarch64-unknown-linux-musl (inside digest-pinned musllinux_1_2 container)
 #   - aarch64-apple-darwin
 #   - x86_64-apple-darwin        (native or cross-compiled from aarch64-apple-darwin)
 #   - x86_64-pc-windows-msvc
+#   - aarch64-pc-windows-msvc
 #   - wheel | host               (local host wheel for make build-python)
 #   - sdist                      (sysprims-<py_version>.tar.gz)
 set -euo pipefail
@@ -136,7 +139,40 @@ x86_64-unknown-linux-gnu | aarch64-unknown-linux-gnu)
 		compat=(--compatibility manylinux2014)
 	fi
 	;;
-aarch64-apple-darwin | x86_64-pc-windows-msvc)
+x86_64-unknown-linux-musl | aarch64-unknown-linux-musl)
+	if [ "${local_host_mode}" -eq 1 ] && ! { [ -f /etc/os-release ] && grep -q 'Alpine Linux' /etc/os-release && [ -x /opt/python/cp310-cp310/bin/python ]; }; then
+		platform=local-linux
+	else
+		platform=linux
+		[ -f /etc/os-release ] && grep -q 'Alpine Linux' /etc/os-release && [ -x /opt/python/cp310-cp310/bin/python ] || {
+			echo "build-wheel: Linux musl release wheels build only inside the musllinux_1_2 image" >&2
+			exit 1
+		}
+		[ "$(uname -m)" = "${target%%-*}" ] || {
+			echo "build-wheel: host is not ${target}" >&2
+			exit 1
+		}
+		name="rustup-init-1.29.1-${target}"
+		want_sha="$(awk -v n="${name}" '$2 == n { print $1 }' config/ci-tools.sha256)"
+		[ -n "${want_sha}" ] || {
+			echo "build-wheel: no pin for ${name}" >&2
+			exit 1
+		}
+		curl --proto '=https' --tlsv1.2 --fail --silent --show-error --retry 3 --output "${work}/rustup-init" \
+			"https://static.rust-lang.org/rustup/archive/1.29.1/${target}/rustup-init"
+		got_sha="$(sha256sum "${work}/rustup-init" | cut -c1-64)"
+		[ "${got_sha}" = "${want_sha}" ] || {
+			echo "build-wheel: rustup-init checksum ${got_sha} != ${want_sha}" >&2
+			exit 1
+		}
+		chmod +x "${work}/rustup-init"
+		"${work}/rustup-init" -y -q --no-modify-path --profile minimal --default-toolchain "${toolchain}" >/dev/null
+		export PATH="${HOME}/.cargo/bin:${PATH}"
+		python=/opt/python/cp310-cp310/bin/python
+		compat=(--compatibility musllinux_1_2)
+	fi
+	;;
+aarch64-apple-darwin | x86_64-pc-windows-msvc | aarch64-pc-windows-msvc)
 	platform=native
 	;;
 x86_64-apple-darwin)
@@ -225,6 +261,7 @@ if command -v cygpath >/dev/null 2>&1; then
 fi
 case "$(rustc -vV | awk '/^host:/{print $2}')" in
 *-windows-msvc) rustflags+=" -Clink-arg=/PDBALTPATH:%_PDB%" ;;
+*-unknown-linux-musl) rustflags+=" -C target-feature=-crt-static" ;;
 esac
 
 if [ "${target}" = "sdist" ]; then
@@ -364,9 +401,12 @@ else
 	case "${target}" in
 	x86_64-unknown-linux-gnu) want="sysprims-${version}-cp310-abi3-manylinux_2_17_x86_64.manylinux2014_x86_64.whl" ;;
 	aarch64-unknown-linux-gnu) want="sysprims-${version}-cp310-abi3-manylinux_2_17_aarch64.manylinux2014_aarch64.whl" ;;
+	x86_64-unknown-linux-musl) want="sysprims-${version}-cp310-abi3-musllinux_1_2_x86_64.whl" ;;
+	aarch64-unknown-linux-musl) want="sysprims-${version}-cp310-abi3-musllinux_1_2_aarch64.whl" ;;
 	aarch64-apple-darwin) want="sysprims-${version}-cp310-abi3-macosx_11_0_arm64.whl" ;;
 	x86_64-apple-darwin) want="sysprims-${version}-cp310-abi3-macosx_11_0_x86_64.whl" ;;
 	x86_64-pc-windows-msvc) want="sysprims-${version}-cp310-abi3-win_amd64.whl" ;;
+	aarch64-pc-windows-msvc) want="sysprims-${version}-cp310-abi3-win_arm64.whl" ;;
 	esac
 	[ "${wheel}" = "${want}" ] || {
 		echo "build-wheel: built ${wheel}, expected ${want}" >&2

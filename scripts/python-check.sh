@@ -138,6 +138,7 @@ if command -v cygpath >/dev/null 2>&1; then
 fi
 case "$(rustc -vV | awk '/^host:/{print $2}')" in
 *-windows-msvc) rustflags+=" -Clink-arg=/PDBALTPATH:%_PDB%" ;;
+*-unknown-linux-musl) rustflags+=" -C target-feature=-crt-static" ;;
 esac
 
 MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-11.0}" \

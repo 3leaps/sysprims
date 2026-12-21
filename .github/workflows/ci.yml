@@ -506,6 +506,43 @@ jobs:
           targets: aarch64-unknown-linux-gnu
       - name: Build and verify Python wheel and sdist
         run: make python-check PYTHON=python
+  python-bindings-win-arm64:
+    name: Test Python Bindings (aarch64-pc-windows-msvc, 3.14)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: windows-latest-arm64-s
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - name: Install Python
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1  # v6.3.0
+        with:
+          python-version: '3.14'
+      - name: Install Rust
+        uses: ./.github/actions/setup-rust
+        with:
+          toolchain: 1.88.0  # pin:rust=msrv
+          targets: aarch64-pc-windows-msvc
+      - name: Build and verify Python wheel and sdist
+        run: make python-check PYTHON=python
+  python-bindings-musl:
+    name: Test Python Bindings (x86_64-unknown-linux-musl, musllinux_1_2)
+    runs-on: ubuntu-24.04  # pin:runner=linux-x64
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
+      - name: Build and test musllinux_1_2 wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$PWD/dist/wheel"
+          docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home \
+            -v "$PWD:/src" -v "$PWD/dist/wheel:/out" -w /src \
+            quay.io/pypa/musllinux_1_2_x86_64@sha256:a62adf52e11a6fe6ae5e89dab77a417eab03c015f2cc78367b88ae5757f26ec9 \
+            bash -c 'mkdir -p "$HOME" && git config --global --add safe.directory /src &&
+              ./scripts/build-wheel.sh x86_64-unknown-linux-musl /out'
   # Container-based privileged tests
   # These tests require isolation because they verify dangerous signal behaviors
   # See: ADR-0011

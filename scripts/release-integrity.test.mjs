@@ -547,14 +547,14 @@ test("every published npm package must carry exactly the tag commit as gitHead",
   assert.doesNotThrow(() => remoteRegistries(root, tagCommit, "1.2.3", attestedLookup));
 });
 
-test("modern release plans expand inventory with 6 Python assets and 8 npm tarballs and check PyPI", () => {
+test("modern release plans expand inventory with 9 Python assets and 8 npm tarballs and check PyPI", () => {
   assert.equal(expectedInventory("0.3.0").base.length, 14);
   const full = expectedInventory("0.4.0", {
     python: { disposition: "publish" },
     typescript: { disposition: "publish" },
   });
-  assert.equal(full.base.length, 28);
-  assert.equal(full.signed.length, 36);
+  assert.equal(full.base.length, 31);
+  assert.equal(full.signed.length, 39);
   for (const tag of PYTHON_WHEEL_TAGS) {
     assert.ok(full.base.includes(`sysprims-0.4.0-${tag}.whl`));
   }
@@ -573,10 +573,10 @@ test("modern release plans expand inventory with 6 Python assets and 8 npm tarba
     python: { disposition: "publish" },
     typescript: { disposition: "skip", retained_version: "0.3.9" },
   });
-  assert.equal(tsSkip.base.length, 20);
+  assert.equal(tsSkip.base.length, 23);
 
   const { root, tagCommit, lookup, plan } = taggedPlanFixture();
-  assert.equal(inventoryForCommit(root, tagCommit, "1.2.3").base.length, 28);
+  assert.equal(inventoryForCommit(root, tagCommit, "1.2.3").base.length, 31);
 
   // Missing wheel on PyPI is refused.
   assert.throws(() => remoteRegistries(root, tagCommit, "1.2.3", {

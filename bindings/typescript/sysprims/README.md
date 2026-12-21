@@ -6,14 +6,32 @@ TypeScript bindings for sysprims using a Node-API (N-API) native addon.
 
 Supported prebuild targets:
 
-- Linux x64 and arm64: glibc and musl
-- macOS: arm64
-- Windows: x64 and arm64 (MSVC)
+| Platform            | npm Package                         | Status        |
+| ------------------- | ----------------------------------- | ------------- |
+| Linux x64 (glibc)   | `@3leaps/sysprims-linux-x64-gnu`    | Supported     |
+| Linux x64 (musl)    | `@3leaps/sysprims-linux-x64-musl`   | Supported     |
+| Linux arm64 (glibc) | `@3leaps/sysprims-linux-arm64-gnu`  | Supported     |
+| Linux arm64 (musl)  | `@3leaps/sysprims-linux-arm64-musl` | Supported     |
+| macOS arm64         | `@3leaps/sysprims-darwin-arm64`     | Supported     |
+| Windows x64         | `@3leaps/sysprims-win32-x64-msvc`   | Supported     |
+| Windows arm64       | `@3leaps/sysprims-win32-arm64-msvc` | Supported     |
+| macOS x64 (Intel)   | —                                   | Not supported |
 
 Runtime support:
 
 - Node.js >= 18
-- Bun >= 1.3, verified against the Node-API binding surface
+- Bun >= 1.3, verified against the Node-API binding surface including standalone
+  binaries built with `bun build --compile` (run without `node_modules`). On
+  macOS arm64, `bun build --compile` binaries may require ad-hoc signing
+  (`codesign --force --sign - <binary>`) before launch (required on Bun 1.3.3;
+  exercised in CI).
+
+The native addon is loaded lazily on first native call. Importing
+`@3leaps/sysprims` succeeds even on unsupported hosts or when optional native
+prebuilds are absent; calling a native API then throws a typed `SysprimsError`
+(`SysprimsErrorCode.NotSupported` on unsupported platforms or
+`SysprimsErrorCode.ResourceUnavailable` when the platform addon is absent)
+naming the platform and expected package.
 
 ## Installation
 

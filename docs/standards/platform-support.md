@@ -66,11 +66,12 @@ committed prebuilt static libraries used by the cgo binding module through v0.4.
 
 ### Python Wheels
 
-`cp310-abi3` wheels are built for:
+`cp310-abi3` wheels are built for all 7 supported platforms (plus a legacy Intel macOS wheel):
 
-- Linux x64 and arm64 (`manylinux2014`)
-- macOS arm64 (and a legacy macOS x64 wheel, not officially supported)
-- Windows x64 (`x86_64-pc-windows-msvc`)
+- Linux x64 and arm64 glibc (`manylinux2014`: `manylinux_2_17_x86_64`, `manylinux_2_17_aarch64`)
+- Linux x64 and arm64 musl (`musllinux_1_2_x86_64`, `musllinux_1_2_aarch64`)
+- macOS arm64 (`macosx_11_0_arm64`), plus a legacy macOS x64 wheel (`macosx_11_0_x86_64`, not officially supported)
+- Windows x64 (`win_amd64`) and Windows arm64 (`win_arm64`)
 
 An sdist is also published.
 
@@ -86,9 +87,14 @@ Platform packages published to npm (when enabled):
 - `@3leaps/sysprims-win32-x64-msvc`
 - `@3leaps/sysprims-win32-arm64-msvc`
 
-Runtime support for the TypeScript binding covers Node.js >= 18 and Bun >= 1.3.
-Bun support is verified against the same Node-API binding surface; platform
-coverage remains governed by the prebuild target list above.
+Runtime support for the TypeScript binding covers Node.js >= 18 and Bun >= 1.3
+(including standalone binaries produced with `bun build --compile`, validated in CI
+without `node_modules`; on macOS arm64, compiled binaries may require ad-hoc signing
+via `codesign --force --sign - <binary>` before launch, as required on Bun 1.3.3).
+Bun support is verified against the same Node-API binding
+surface; platform coverage remains governed by the prebuild target list above.
+Unsupported hosts and missing native prebuilds raise a typed `SysprimsError`
+(`NotSupported` or `ResourceUnavailable`) on first native call rather than at module import.
 
 ## CI Runner Matrix
 

@@ -51,6 +51,10 @@ npx napi build --manifest-path native/Cargo.toml --release --platform --no-js --
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home -v "$PWD:/src" -v "$PWD/dist/wheel:/out" -w /src quay.io/pypa/manylinux2014_aarch64@sha256:d41ea3e9c9ad7a47e393673d0e8acba58fa411ceff58bc6b88bca38795ec938e bash -c 'mkdir -p "$HOME" && git config --global --add safe.directory /src &&
 # release.yml:build-wheel-linux-amd64, release.yml:build-wheel-linux-arm64
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home -v "$PWD:/src" -v "$PWD/dist/wheel:/out" -w /src quay.io/pypa/manylinux2014_x86_64@sha256:d6b5342c73e51b8eacd114cb41733798b749494d0a749cef0bd76c99fb47d5c6 bash -c 'mkdir -p "$HOME" && git config --global --add safe.directory /src &&
+# release.yml:build-wheel-linux-musl-arm64
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home -v "$PWD:/src" -v "$PWD/dist/wheel:/out" -w /src quay.io/pypa/musllinux_1_2_aarch64@sha256:8f1ab723cbb01b40f4be5573a9d27fb342a8f320b8321125d4f55c6c16e33673 bash -c 'mkdir -p "$HOME" && git config --global --add safe.directory /src &&
+# ci.yml:python-bindings-musl, release.yml:build-wheel-linux-musl-amd64
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp/home -v "$PWD:/src" -v "$PWD/dist/wheel:/out" -w /src quay.io/pypa/musllinux_1_2_x86_64@sha256:a62adf52e11a6fe6ae5e89dab77a417eab03c015f2cc78367b88ae5757f26ec9 bash -c 'mkdir -p "$HOME" && git config --global --add safe.directory /src &&
 # release.yml:package-npm-tarballs, typescript-bindings.yml:package-only, typescript-napi-prebuilds.yml:package
 npx napi create-npm-dirs
 # setup-rust
