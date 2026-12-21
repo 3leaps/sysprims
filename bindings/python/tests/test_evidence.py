@@ -14,6 +14,7 @@ import sysprims
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
 EVIDENCE_CORPUS_DIR = REPO_ROOT / "crates" / "sysprims-evidence" / "tests" / "identity-evidence-v0"
+PARITY_CASES_PATH = REPO_ROOT / "crates" / "sysprims-evidence" / "tests" / "parity-cases.json"
 REQUEST_CORPUS_DIR = (
     REPO_ROOT / "crates" / "sysprims-evidence" / "tests" / "identity-evidence-request-v0"
 )
@@ -480,6 +481,157 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
                     },
                 )
                 self.assertEqual(verdict, "match")
+
+    def test_identity_evidence_v0_wire_admission_vectors(self) -> None:
+        wire_doc = json.loads(
+            (EVIDENCE_CORPUS_DIR / "vectors" / "wire-admission.json").read_text(encoding="utf-8")
+        )
+        parity = json.loads(PARITY_CASES_PATH.read_text(encoding="utf-8"))
+        cases = list(wire_doc["cases"]) + list(parity["extra_wire_cases"])
+        self.assertGreaterEqual(len(cases), 29)
+        for case in cases:
+            cid = case["id"]
+            raw = _materialize_wire_case(case)
+            expected = case["expected"]
+            with self.subTest(case=cid):
+                if expected == "accept":
+                    admitted = sysprims.admit_report_bytes(raw)
+                    self.assertTrue(admitted.digest.startswith("sha256:"))
+                    if "canonical" in case:
+                        self.assertEqual(
+                            admitted.canonical_bytes.decode("utf-8"),
+                            case["canonical"],
+                        )
+                else:
+                    with self.assertRaises(sysprims.EvidenceError) as ctx:
+                        sysprims.admit_report_bytes(raw)
+                    self.assertEqual(ctx.exception.code, expected)
+
+    def test_identity_evidence_v0_examples_and_report_validation_vectors(self) -> None:
+        example_paths = sorted((EVIDENCE_CORPUS_DIR / "examples").glob("*.json"))
+        self.assertGreaterEqual(len(example_paths), 14)
+        report_inputs: dict[str, object] = {}
+        raw_by_path: list[tuple[pathlib.Path, bytes, str]] = []
+        for path in example_paths:
+            raw = path.read_bytes()
+            admitted = sysprims.admit_report_bytes(raw)
+            report_inputs[admitted.value["report_id"]] = admitted.value
+            raw_by_path.append((path, raw, admitted.digest))
+        for path, raw, wire_digest in raw_by_path:
+            with self.subTest(example=path.name):
+                validated = sysprims.admit_and_validate_report(raw, input_reports=report_inputs)
+                self.assertEqual(validated.digest, wire_digest)
+
+        parity = json.loads(PARITY_CASES_PATH.read_text(encoding="utf-8"))
+        shape_cases = parity["report_shape_cases"]
+        self.assertGreaterEqual(len(shape_cases), 25)
+        for case in shape_cases:
+            cid = case["id"]
+            raw = json.dumps(case["report"], ensure_ascii=False).encode("utf-8")
+            with self.subTest(shape_case=cid):
+                with self.assertRaises(sysprims.EvidenceError) as ctx:
+                    sysprims.admit_and_validate_report(raw)
+                self.assertEqual(ctx.exception.code, case["expected"])
+
+        semantic_cases = parity["report_semantic_cases"]
+        self.assertGreaterEqual(len(semantic_cases), 54)
+        for case in semantic_cases:
+            cid = case["id"]
+            raw = json.dumps(case["report"], ensure_ascii=False).encode("utf-8")
+            inputs = case.get("inputs") or {}
+            expected = case["expected"]
+            with self.subTest(semantic_case=cid):
+                if case.get("skip_shape_assert"):
+                    with self.assertRaises(sysprims.EvidenceError):
+                        sysprims.admit_and_validate_report(raw, input_reports=inputs)
+                elif expected == "accept":
+                    admitted = sysprims.admit_and_validate_report(raw, input_reports=inputs)
+                    self.assertTrue(admitted.digest.startswith("sha256:"))
+                else:
+                    with self.assertRaises(sysprims.EvidenceError) as ctx:
+                        sysprims.admit_and_validate_report(raw, input_reports=inputs)
+                    self.assertEqual(ctx.exception.code, expected)
+
+        dag_cases = parity["provenance_dag_cases"]
+        self.assertGreaterEqual(len(dag_cases), 3)
+        for case in dag_cases:
+            cid = case["id"]
+            raw = json.dumps(case["report"], ensure_ascii=False).encode("utf-8")
+            inputs = case.get("inputs") or {}
+            expected = case["expected"]
+            with self.subTest(dag_case=cid):
+                if expected == "accept":
+                    admitted = sysprims.admit_and_validate_report(raw, input_reports=inputs)
+                    self.assertTrue(admitted.digest.startswith("sha256:"))
+                elif cid == "cycle-reject":
+                    # A synthetic SHA-256 cycle cannot have self-consistent digests; full
+                    # admit_and_validate_report checks digest binding before DAG traversal.
+                    with self.assertRaises(sysprims.EvidenceError) as ctx:
+                        sysprims.admit_and_validate_report(raw, input_reports=inputs)
+                    self.assertEqual(ctx.exception.code, "input-report-digest-mismatch")
+                else:
+                    with self.assertRaises(sysprims.EvidenceError) as ctx:
+                        sysprims.admit_and_validate_report(raw, input_reports=inputs)
+                    self.assertEqual(ctx.exception.code, expected)
+
+    def test_identity_evidence_v0_host_comparison_vectors(self) -> None:
+        doc = json.loads(
+            (
+                EVIDENCE_CORPUS_DIR / "profiles" / "host-identifier" / "comparison-cases.json"
+            ).read_text(encoding="utf-8")
+        )
+        cases = doc["cases"]
+        self.assertGreaterEqual(len(cases), 11)
+        for case in cases:
+            cid = case["id"]
+            with self.subTest(host_case=cid):
+                verdict = sysprims.compare_host_identifiers(
+                    case["baseline"],
+                    case["candidate"],
+                    policy=case["policy"],
+                )
+                self.assertEqual(verdict["outcome"], case["expected_outcome"])
+                self.assertEqual(verdict["code"], case["expected_code"])
+
+    def test_identity_evidence_v0_native_observation_comparison_vectors(self) -> None:
+        parity = json.loads(PARITY_CASES_PATH.read_text(encoding="utf-8"))
+        cases = parity["observation_compare_cases"]
+        self.assertGreaterEqual(len(cases), 58)
+        for case in cases:
+            cid = case["id"]
+            with self.subTest(obs_compare_case=cid):
+                if case["policy"] is None:
+                    with self.assertRaises(TypeError):
+                        sysprims.compare_native_observations(
+                            case["baseline"],
+                            case["candidate"],
+                            case["policy"],
+                        )
+                else:
+                    verdict = sysprims.compare_native_observations(
+                        case["baseline"],
+                        case["candidate"],
+                        case["policy"],
+                    )
+                    self.assertEqual(verdict, case["expected"])
+
+
+def _materialize_wire_case(case: dict[str, object]) -> bytes:
+    kind = case["kind"]
+    if kind == "raw":
+        return str(case["raw"]).encode("utf-8")
+    if kind == "hex":
+        return bytes.fromhex(str(case["hex"]))
+    if kind == "padded-object":
+        total = int(case["bytes"])
+        return b"{" + (b" " * (total - 2)) + b"}"
+    if kind == "nested-array":
+        depth = int(case["depth"])
+        return (("[" * depth) + "0" + ("]" * depth)).encode("ascii")
+    if kind == "number-array":
+        count = int(case["count"])
+        return ("[" + ",".join(["1e20"] * count) + "]").encode("ascii")
+    raise AssertionError(f"unknown wire case kind: {kind!r}")
 
 
 def _linux_proc_sys_kernel_is_overmounted() -> bool:
