@@ -11,14 +11,15 @@
 **Status:** Cross-Language Parity Across Rust, Pure Go, Python, and TypeScript/Bun
 
 `v0.7.1` brings Rust, pure Go (`CGO_ENABLED=0`), Python, and TypeScript/Bun
-onto a unified feature and conformance baseline -- eliminating cross-language
-drift for identity evidence, graceful signal handling, process inspection,
-scheduling, and timeouts while expanding prebuilt deployment targets for Alpine
-Linux, Windows ARM64, and standalone Bun binaries.
+onto a unified feature and conformance baseline for identity evidence,
+graceful signal handling, RFC 5545 recurrence, and timeouts, brings pure Go
+level with Rust for `v0.7.0` process inspection, and expands prebuilt
+deployment targets for Alpine Linux, Windows ARM64, and standalone Bun
+binaries.
 
 ### Highlights
 
-- **Issue, verify, and replay-protect identity evidence identically across all four languages**:
+- **Build, admit, and replay-protect identity evidence the same way in all four languages**:
   - Full `identity-evidence-request/v0` builder, wire/value admission, digest
     and transcript derivations, `InMemoryReplayStore`, and custom replay store /
     signature verifier callbacks across Rust, pure Go, Python, and TypeScript.
@@ -59,6 +60,9 @@ Linux, Windows ARM64, and standalone Bun binaries.
 - **Go (`proc` struct fields)**: `proc.ProcessOptions` and `proc.ProcessInfo`
   add new fields (`IncludeControllingTTY`, `OmitCmdline`, `ControllingTTY`);
   callers using keyed struct literals are unaffected.
+- **Language parity scope (`proc`)**: Controlling TTY, live CWD, direct child
+  PIDs, host memory pressure, and `omit_cmdline` are available in Rust and pure
+  Go in `v0.7.1`; they are not yet exposed in Python or TypeScript.
 - See `docs/releases/v0.7.1.md` for full conformance records, coordinates, and
   verification details.
 
