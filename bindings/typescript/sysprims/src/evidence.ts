@@ -132,6 +132,10 @@ export interface EvidenceRequestAdmissionContext {
 	issued_fresh_values?: EvidenceIssuedFreshValue[];
 	now_utc: string;
 	commit_now_utc?: string;
+	/**
+	 * Map of `"<profile_id>@<sha256:revision>"` keys (split on the final `@`, so
+	 * legal profile IDs containing `@` are preserved) to expected evidence method.
+	 */
 	profile_methods?: Record<string, string>;
 	input_reports?: Record<string, unknown>;
 	crypto_profile_status?: EvidenceCryptoProfileStatus;

@@ -538,6 +538,39 @@ test("wire boundaries and large HTML-character request parity", () => {
 		replay_store: new InMemoryReplayStore(),
 	});
 	assert.equal(admitted.envelopeDigest, built.digest);
+
+	// Profile IDs containing '@' resolve cleanly via final-'@' splitting.
+	const atProfileId = "urn:example.test:host-observation@v0";
+	const atProfileRev =
+		"sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076";
+	const atReport = structuredClone(ex.evidence.report);
+	atReport.evidence[0].format_profile = {
+		id: atProfileId,
+		revision: atProfileRev,
+	};
+	const atBuilt = buildIdentityEvidenceRequest({
+		request_id: "req-at-profile-001",
+		created_at: ex.created_at,
+		audience: ex.audience,
+		fresh_value: ex.fresh_value,
+		report: atReport,
+		tool: ex.tool,
+		session_key_mode: "deferred",
+	});
+	const atAdmitted = admitIdentityEvidenceRequest(atBuilt.canonicalBytes, {
+		expected_audience: ex.audience,
+		expected_issuer: ex.fresh_value.issuer,
+		issued_fresh_values: [
+			{ fresh_value: ex.fresh_value, audience: ex.audience },
+		],
+		now_utc: "2026-11-30T12:00:15Z",
+		profile_methods: {
+			[`${atProfileId}@${atProfileRev}`]: "os-observation",
+		},
+		crypto_profile_status: "not-selected",
+		replay_store: new InMemoryReplayStore(),
+	});
+	assert.equal(atAdmitted.envelopeDigest, atBuilt.digest);
 });
 
 test("portable report admission and live OS observation", () => {

@@ -399,7 +399,12 @@ def build_identity_evidence_request(request_input: Mapping[str, Any]) -> Admitte
 
 
 def admit_identity_evidence_request(raw: BytesInput, context: Mapping[str, Any]) -> AdmittedRequest:
-    """Evaluate and fail-closed admit raw UTF-8 JSON `identity-evidence-request/v0` bytes."""
+    """Evaluate and fail-closed admit raw UTF-8 JSON `identity-evidence-request/v0` bytes.
+
+    `context["profile_methods"]` maps `"<profile_id>@<sha256:revision>"` strings
+    (split on the final `@`, so profile IDs containing `@` are supported) to the
+    expected evidence method string.
+    """
     data = _to_bytes(raw, "raw", "request-wire-invalid")
     ctx_json, pubkey, sig, verifier, builtin_store, custom_claim = _serialize_admission_context(context)
     try:
@@ -423,7 +428,12 @@ def admit_identity_evidence_request_value(
     request: Mapping[str, Any],
     context: Mapping[str, Any],
 ) -> AdmittedRequest:
-    """Evaluate and fail-closed admit a pre-parsed `identity-evidence-request/v0` mapping."""
+    """Evaluate and fail-closed admit a pre-parsed `identity-evidence-request/v0` mapping.
+
+    `context["profile_methods"]` maps `"<profile_id>@<sha256:revision>"` strings
+    (split on the final `@`, so profile IDs containing `@` are supported) to the
+    expected evidence method string.
+    """
     req_json = _to_mapping_json_str(request, "request")
     ctx_json, pubkey, sig, verifier, builtin_store, custom_claim = _serialize_admission_context(context)
     try:

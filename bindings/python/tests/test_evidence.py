@@ -356,6 +356,35 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
         admitted = sysprims.admit_identity_evidence_request(built.canonical_bytes, ctx)
         self.assertEqual(admitted.envelope_digest, built.digest)
 
+        # Profile IDs containing '@' resolve cleanly via final-'@' splitting.
+        at_profile_id = "urn:example.test:host-observation@v0"
+        at_profile_rev = (
+            "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+        )
+        at_report = copy.deepcopy(example["evidence"]["report"])
+        at_report["evidence"][0]["format_profile"] = {
+            "id": at_profile_id,
+            "revision": at_profile_rev,
+        }
+        at_built = sysprims.build_identity_evidence_request(
+            {
+                "request_id": "req-at-profile-001",
+                "created_at": example["created_at"],
+                "audience": example["audience"],
+                "fresh_value": example["fresh_value"],
+                "report": at_report,
+                "tool": example["tool"],
+                "session_key_mode": "deferred",
+            }
+        )
+        at_ctx = dict(ctx)
+        at_ctx["profile_methods"] = {f"{at_profile_id}@{at_profile_rev}": "os-observation"}
+        at_ctx["replay_store"] = sysprims.InMemoryReplayStore()
+        at_admitted = sysprims.admit_identity_evidence_request(
+            at_built.canonical_bytes, at_ctx
+        )
+        self.assertEqual(at_admitted.envelope_digest, at_built.digest)
+
     def test_portable_report_admission_and_live_observation(self) -> None:
         raw_report = (EVIDENCE_CORPUS_DIR / "examples" / "observation-only-installation.json").read_bytes()
         wire = sysprims.admit_report_bytes(raw_report)

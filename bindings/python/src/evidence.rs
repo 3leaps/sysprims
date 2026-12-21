@@ -393,7 +393,7 @@ fn parse_crypto_profile_status(raw: Option<&str>) -> PyResult<CryptoProfileStatu
 fn parse_profile_methods(wire: BTreeMap<String, String>) -> PyResult<BTreeMap<ProfileRef, String>> {
     let mut out = BTreeMap::new();
     for (k, method) in wire {
-        let Some((id, revision)) = k.split_once('@') else {
+        let Some((id, revision)) = k.rsplit_once('@') else {
             return Err(py_code_err(
                 "request-evidence-invalid",
                 format!("profile_methods key must be '<id>@<revision>', got: {k}"),

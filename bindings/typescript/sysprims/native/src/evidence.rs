@@ -788,7 +788,7 @@ fn run_request_admission<'env>(
     };
     let mut profile_methods = BTreeMap::new();
     for (k, method) in wire_ctx.profile_methods {
-        let Some((id, revision)) = k.split_once('@') else {
+        let Some((id, revision)) = k.rsplit_once('@') else {
             return err_result(
                 "request-evidence-invalid",
                 format!("profile_methods key must be '<id>@<revision>', got: {k}"),
