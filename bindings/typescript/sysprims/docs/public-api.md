@@ -4,12 +4,14 @@
 
 This document is generated from emitted package declarations and the reviewed native surface contract. See [Capability Intent Matrix](capability-intent-matrix.md) for policy and lifecycle rationale.
 
-Summary: 71 public values, 97 public types, and 60 N-API callables.
+Summary: 91 public values, 127 public types, and 79 N-API callables.
 
 ## Public Values
 
 - `CatalogError`: `class` (Process catalog lookups)
 - `ContainedProcess`: `class` (Managed containment lifecycle)
+- `EvidenceError`: `class` (Identity evidence and request admission)
+- `InMemoryReplayStore`: `class` (Identity evidence and request admission)
 - `MAX_SAFE_PID`: `2147483647` (Signal one process)
 - `ProcessHandle`: `class` (Process-bound signal and exit handle)
 - `RECURRENCE_REFUSAL_REASONS`: `readonly RecurrenceRefusalReason[]` (RFC 5545 recurrence)
@@ -30,16 +32,32 @@ Summary: 71 public values, 97 public types, and 60 N-API callables.
 - `SignalManagerReducer`: `class` (Signal manager)
 - `SysprimsError`: `class` (Error values)
 - `SysprimsErrorCode`: `{ readonly Ok: 0; readonly InvalidArgument: 1; readonly SpawnFailed: 2; readonly Timeout: 3; readonly PermissionDenied: 4; readonly NotFound: 5; readonly NotSupported: 6; readonly GroupCreationFailed: 7; readonly System: 8; readonly ResourceUnavailable: 9; readonly Internal: 99; }` (Error values)
+- `admitAndValidateReport`: `(raw: EvidenceBytesInput, inputReports?: Record<string, unknown> \| undefined): EvidenceAdmittedWire` (Identity evidence and request admission)
+- `admitIdentityEvidenceRequest`: `(raw: EvidenceBytesInput, context: EvidenceRequestAdmissionContext): EvidenceAdmittedRequest` (Identity evidence and request admission)
+- `admitIdentityEvidenceRequestValue`: `(request: string \| Record<string, unknown>, context: EvidenceRequestAdmissionContext): EvidenceAdmittedRequest` (Identity evidence and request admission)
+- `admitReportBytes`: `(raw: EvidenceBytesInput): EvidenceAdmittedWire` (Identity evidence and request admission)
+- `admitRequestBytes`: `(raw: EvidenceBytesInput): EvidenceAdmittedWire` (Identity evidence and request admission)
 - `ancestors`: `(pid: number, options?: AncestorsOptions \| undefined): AncestorsResult` (Ancestor traversal)
+- `buildIdentityEvidenceRequest`: `(input: EvidenceRequestBuildInput): EvidenceAdmittedWire` (Identity evidence and request admission)
+- `buildObservationReport`: `(observation: Record<string, unknown>, metadata?: EvidenceReportMetadata \| undefined): EvidenceAdmittedWire` (Identity evidence and request admission)
+- `buildPossessionProofTranscript`: `(request: string \| Record<string, unknown>): EvidenceAdmittedWire` (Identity evidence and request admission)
 - `catalogSource`: `(): CatalogSource` (Process catalog lookups)
+- `collectHostIdentifier`: `(options?: EvidenceHostCollectionOptions \| undefined): EvidenceCollectedHost` (Identity evidence and request admission)
+- `collectProcessIdentifier`: `(pid: number, options?: EvidenceProcessCollectionOptions \| undefined): EvidenceCollectedProcess` (Identity evidence and request admission)
+- `compareHostIdentifiers`: `(left: Record<string, unknown>, right: Record<string, unknown>, policy?: Record<string, unknown> \| undefined): EvidenceHostCompareVerdict` (Identity evidence and request admission)
+- `compareNativeObservations`: `(baseline: Record<string, unknown>, candidate: Record<string, unknown>, policy: Record<string, unknown>, acceptedProfile?: EvidenceProfileRef \| undefined): string` (Identity evidence and request admission)
 - `compareProfileCode`: `(code: number, leftProfile: CatalogExitProfile, rightProfile: CatalogExitProfile): CatalogProfileComparison` (Process catalog lookups)
+- `computePublicKeyDigest`: `(repProfileId: string, canonicalPubkeyBytes: Uint8Array<ArrayBufferLike>): string` (Identity evidence and request admission)
+- `computeRequestDigest`: `(request: string \| Record<string, unknown>): string` (Identity evidence and request admission)
 - `descendants`: `(pid: number, options?: DescendantsOptions \| undefined): DescendantsResult` (Descendant traversal)
+- `evidenceConstants`: `(): EvidenceConstants` (Identity evidence and request admission)
 - `exitCodeInfo`: `(codeOrName: string \| number): CatalogExitCode` (Process catalog lookups)
 - `forceKill`: `(pid: number): void` (Forced direct termination)
 - `forceKillGroup`: `(pgid: number): void` (Signal one process group)
 - `forceKillMany`: `(pids: number[]): BatchKillResult` (JavaScript batch signal conveniences)
 - `guardStep`: `(config: GuardConfig): GuardEvent` (Stateless guard evaluation)
 - `interpretObservedExit`: `(kind: CatalogObservedKind, value: number, platform: CatalogPlatform): CatalogExitInterpretation` (Process catalog lookups)
+- `isValidFreshValueToken`: `(value: string): boolean` (Identity evidence and request admission)
 - `killByName`: `(pid: number, signalName: string): void` (Signal catalog and name-based dispatch)
 - `killDescendants`: `(pid: number, signal?: number \| undefined, options?: KillDescendantsOptions \| undefined): KillDescendantsResult` (Descendant remediation)
 - `killGroupByName`: `(pgid: number, signalName: string): void` (Signal catalog and name-based dispatch)
@@ -50,6 +68,7 @@ Summary: 71 public values, 97 public types, and 60 N-API callables.
 - `mapBsdToFulmen`: `(code: number): CatalogMappedCode \| null` (Process catalog lookups)
 - `mapFulmenToBsd`: `(code: number): CatalogMappedCode \| null` (Process catalog lookups)
 - `matchSignalNames`: `(pattern: string): string[]` (Signal catalog and name-based dispatch)
+- `observeProcess`: `(pid: number, hostScope: Record<string, unknown>, options?: EvidenceObservationOptions \| undefined): Record<string, unknown>` (Identity evidence and request admission)
 - `openProcessHandle`: `(pid: number, options?: OpenProcessHandleOptions \| undefined): ProcessHandle` (Process-bound signal and exit handle)
 - `openProcessHandleVerified`: `(pid: number, expectedStartIdentity: string): ProcessHandle` (Process-bound signal and exit handle)
 - `procGet`: `(pid: number, options?: ProcessOptions \| undefined): ProcessInfo` (Process lookup)
@@ -78,6 +97,7 @@ Summary: 71 public values, 97 public types, and 60 N-API callables.
 - `tzdbVersion`: `(): string` (RFC 5545 recurrence)
 - `validatePgid`: `(value: number, name?: string \| undefined): number` (Signal one process group)
 - `validatePid`: `(value: number, name?: string \| undefined): number` (Signal one process)
+- `validateRequestShape`: `(request: string \| Record<string, unknown>): void` (Identity evidence and request admission)
 - `waitPID`: `(pid: number, timeoutMs: number): WaitPidResult` (PID wait)
 
 ## Public Types
@@ -113,6 +133,35 @@ Summary: 71 public values, 97 public types, and 60 N-API callables.
 - `DescendantsOptions`: export interface DescendantsOptions extends ProcessOptions { maxLevels?: number; filter?: ProcessFilter; cpuMode?: CpuMode; sampleDurationMs?: number; } (Descendant traversal)
 - `DescendantsResult`: export interface DescendantsResult { schema_id: string; root_pid: number; max_levels: number; levels: DescendantsLevel[]; total_found: number; matched_by_filter: number; timestamp: string; platform: string; } (Descendant traversal)
 - `DiagnosticSink`: export type DiagnosticSink = (diagnostic: SignalManagerDiagnostic) => void; (Signal manager)
+- `EvidenceAdmittedRequest`: export interface EvidenceAdmittedRequest { readonly canonicalBytes: Uint8Array; readonly envelopeDigest: string; readonly requestDigest: string; readonly requestId: string; readonly reportId: string; readonly reportDigest: string; readonly sessionKeyMode: EvidenceSessionKeyBindingMode; readonly value: Record<string, unknown>; } (Identity evidence and request admission)
+- `EvidenceAdmittedWire`: export interface EvidenceAdmittedWire { readonly canonicalBytes: Uint8Array; readonly digest: string; readonly value: unknown; } (Identity evidence and request admission)
+- `EvidenceBytesInput`: export type EvidenceBytesInput = Uint8Array | string; (Identity evidence and request admission)
+- `EvidenceCapabilityProbe`: export interface EvidenceCapabilityProbe { provider: string; status: string; reason: string; } (Identity evidence and request admission)
+- `EvidenceCollectedHost`: export interface EvidenceCollectedHost { readonly canonicalReportBytes: Uint8Array; readonly canonicalPayloadBytes: Uint8Array; readonly report: Record<string, unknown>; readonly payload: Record<string, unknown>; readonly reportDigest: string; readonly payloadDigest: string; readonly composite: Record<string, unknown> | null; readonly compositeUuidV8: string | null; } (Identity evidence and request admission)
+- `EvidenceCollectedProcess`: export interface EvidenceCollectedProcess { readonly canonicalReportBytes: Uint8Array; readonly canonicalPayloadBytes: Uint8Array; readonly identifier: Record<string, unknown>; readonly hostScope: Record<string, unknown>; readonly report: Record<string, unknown>; readonly payload: Record<string, unknown>; readonly reportDigest: string; readonly payloadDigest: string; readonly uuidV8: string; } (Identity evidence and request admission)
+- `EvidenceConstants`: export interface EvidenceConstants { readonly IDENTITY_EVIDENCE_CONTRACT: string; readonly IDENTITY_EVIDENCE_REQUEST_CONTRACT: string; readonly IDENTITY_EVIDENCE_REQUEST_PROFILE_ID: string; readonly IDENTITY_EVIDENCE_REQUEST_SCHEMA_REVISION: string; readonly IDENTITY_EVIDENCE_REQUEST_SPEC_REVISION: string; readonly IDENTITY_EVIDENCE_REQUEST_README_REVISION: string; readonly REQUEST_TRANSCRIPT_DOMAIN: string; readonly PUBLIC_KEY_DIGEST_DOMAIN: string; readonly EVIDENCE_CORPUS_DIGEST: string; readonly MAX_REPORT_BYTES: number; readonly MAX_CANONICAL_BYTES: number; readonly MAX_JSON_DEPTH: number; readonly MAX_REQUEST_BYTES: number; readonly MAX_REQUEST_JSON_DEPTH: number; readonly MAX_FRESH_VALUE_SECONDS: number; readonly MAX_FUTURE_SKEW_SECONDS: number; } (Identity evidence and request admission)
+- `EvidenceCryptoProfileStatus`: export type EvidenceCryptoProfileStatus = "not-selected" | "selected"; (Identity evidence and request admission)
+- `EvidenceError`: export declare class EvidenceError extends Error { readonly code: string; readonly detail: string; constructor(code: string, detail?: string); } (Identity evidence and request admission)
+- `EvidenceFreshValue`: export interface EvidenceFreshValue { value: string; issuer: EvidencePrincipal; issued_at: string; expires_at: string; } (Identity evidence and request admission)
+- `EvidenceHostCollectionOptions`: export interface EvidenceHostCollectionOptions { namespace?: string; host_subject_kind?: string; probe_dmi_product_uuid?: boolean; observed_at?: string; report_id?: string; producer_revision?: string; root_dir?: string; } (Identity evidence and request admission)
+- `EvidenceHostCompareVerdict`: export interface EvidenceHostCompareVerdict { readonly outcome: string; readonly code: string; readonly qualified: string; } (Identity evidence and request admission)
+- `EvidenceIssuedFreshValue`: export interface EvidenceIssuedFreshValue { fresh_value: EvidenceFreshValue; audience: EvidencePrincipal; } (Identity evidence and request admission)
+- `EvidenceObservationOptions`: export interface EvidenceObservationOptions { subject_ref?: string; observed_at?: string; probe_security_principal?: boolean; include_namespace_context_digest?: boolean; include_executable_digest?: boolean; include_arguments_digest?: boolean; include_security_context_digest?: boolean; } (Identity evidence and request admission)
+- `EvidencePrincipal`: export interface EvidencePrincipal { namespace: string; value: string; } (Identity evidence and request admission)
+- `EvidenceProcessCollectionOptions`: export interface EvidenceProcessCollectionOptions { namespace?: string; host_namespace?: string; observed_at?: string; report_id?: string; producer_revision?: string; } (Identity evidence and request admission)
+- `EvidenceProfileRef`: export interface EvidenceProfileRef { id: string; revision: string; } (Identity evidence and request admission)
+- `EvidenceReplayClaimFn`: export type EvidenceReplayClaimFn = (issuer: EvidencePrincipal, freshValue: string, requestId: string, expiresAtUnix: number, commitNowUnix: number) => EvidenceReplayClaimOutcome; (Identity evidence and request admission)
+- `EvidenceReplayClaimOutcome`: export type EvidenceReplayClaimOutcome = "claimed" | "fresh_value_expired" | "fresh_value_replayed" | "request_id_replayed" | "unavailable"; (Identity evidence and request admission)
+- `EvidenceReplayStoreLike`: export interface EvidenceReplayStoreLike { atomicClaim?: EvidenceReplayClaimFn; claim?: EvidenceReplayClaimFn; } (Identity evidence and request admission)
+- `EvidenceReportMetadata`: export interface EvidenceReportMetadata { report_id?: string; created_at?: string; producer_name?: string; producer_revision?: string; host_subject_id?: string; evidence_id?: string; source?: string; collector?: string; exit_handle_capability?: EvidenceCapabilityProbe; } (Identity evidence and request admission)
+- `EvidenceRequestAdmissionContext`: export interface EvidenceRequestAdmissionContext { expected_audience: EvidencePrincipal; expected_issuer: EvidencePrincipal; issued_fresh_values?: EvidenceIssuedFreshValue[]; now_utc: string; commit_now_utc?: string; profile_methods?: Record<string, string>; input_reports?: Record<string, unknown>; crypto_profile_status?: EvidenceCryptoProfileStatus; accepted_suites?: EvidenceProfileRef[]; accepted_key_representations?: EvidenceProfileRef[]; verifier?: EvidenceSignatureVerifier | null; supplied_public_key?: Uint8Array | null; supplied_signature?: Uint8Array | null; replay_store?: InMemoryReplayStore | EvidenceReplayStoreLike | EvidenceReplayClaimFn | null; max_fresh_value_seconds?: number; max_future_skew_seconds?: number; } (Identity evidence and request admission)
+- `EvidenceRequestBuildInput`: export interface EvidenceRequestBuildInput { request_id: string; created_at: string; audience: EvidencePrincipal; fresh_value: EvidenceFreshValue; report: Record<string, unknown>; tool: EvidenceRequestTool; session_key_mode: EvidenceSessionKeyBindingMode; session_key?: EvidenceRequestSessionKey; proof?: EvidenceRequestProof; } (Identity evidence and request admission)
+- `EvidenceRequestProof`: export interface EvidenceRequestProof { suite: EvidenceProfileRef; transcript_digest: string; signature_digest: string; } (Identity evidence and request admission)
+- `EvidenceRequestSessionKey`: export interface EvidenceRequestSessionKey { key_ref: string; representation_profile: EvidenceProfileRef; public_key_digest: string; } (Identity evidence and request admission)
+- `EvidenceRequestTool`: export interface EvidenceRequestTool { name: string; version: string; } (Identity evidence and request admission)
+- `EvidenceSessionKeyBindingMode`: export type EvidenceSessionKeyBindingMode = "present" | "deferred" | "not-possible"; (Identity evidence and request admission)
+- `EvidenceSignatureVerifier`: export type EvidenceSignatureVerifier = (suite: EvidenceProfileRef, keyRepresentation: EvidenceProfileRef, publicKeyBytes: Uint8Array, transcriptBytes: Uint8Array, signatureBytes: Uint8Array) => EvidenceSignatureVerifyOutcome; (Identity evidence and request admission)
+- `EvidenceSignatureVerifyOutcome`: export type EvidenceSignatureVerifyOutcome = "valid" | "invalid" | "unavailable"; (Identity evidence and request admission)
 - `ExitAdapter`: export type ExitAdapter = (code: number) => void; (Signal manager)
 - `FdFilter`: export interface FdFilter { kind?: FdKind; } (File descriptor listing)
 - `FdInfo`: export interface FdInfo { fd: number; kind: FdKind; path?: string | null; } (File descriptor listing)
@@ -122,6 +171,7 @@ Summary: 71 public values, 97 public types, and 60 N-API callables.
 - `GuardConfig`: export interface GuardConfig { rule: GuardRule; action?: GuardAction; action_enabled?: boolean; max_targets?: number; } (Stateless guard evaluation)
 - `GuardEvent`: export interface GuardEvent { schema_id: string; timestamp: string; platform: string; matched: number; targeted: number; killed: number; failed: number; skipped_safety: number; warnings: string[]; } (Stateless guard evaluation)
 - `GuardRule`: export interface GuardRule { root_pid: number; max_levels?: number; name_contains?: string; name_equals?: string; user_equals?: string; pid_in?: number[]; ppid?: number; state_in?: ProcessState[]; cpu_above?: number; memory_above_kb?: number; running_for_at_least_secs?: number; cpu_mode?: CpuMode; sample_duration_ms?: number; } (Stateless guard evaluation)
+- `InMemoryReplayStore`: export declare class InMemoryReplayStore { readonly [REPLAY_STORE_INNER]: RawInMemoryReplayStoreInstance; constructor(); } (Identity evidence and request admission)
 - `KillDescendantsFailure`: export interface KillDescendantsFailure { pid: number; error: string; } (Descendant remediation)
 - `KillDescendantsOptions`: export interface KillDescendantsOptions { maxLevels?: number; filter?: ProcessFilter; cpuMode?: CpuMode; sampleDurationMs?: number; cascade?: boolean; } (Descendant remediation)
 - `KillDescendantsResult`: export interface KillDescendantsResult { schema_id: string; signal_sent: number; root_pid: number; succeeded: number[]; failed: KillDescendantsFailure[]; skipped_safety: number; } (Descendant remediation)
@@ -182,6 +232,7 @@ Summary: 71 public values, 97 public types, and 60 N-API callables.
 
 ## N-API Runtime Callables
 
+- `RawInMemoryReplayStore`: exposed; public mapping: `InMemoryReplayStore`
 - `RawSignalManagerReducer`: exposed; public mapping: `SignalManager`, `SignalManagerReducer`
 - `sysprimsAbiVersion`: internal-only; public mapping: none
 - `sysprimsCatalogCompareProfileCode`: exposed; public mapping: `compareProfileCode`
@@ -202,6 +253,24 @@ Summary: 71 public values, 97 public types, and 60 N-API callables.
 - `sysprimsContainmentSpawn`: exposed; public mapping: `spawnContained`
 - `sysprimsContainmentTerminate`: exposed; public mapping: `ContainedProcess`
 - `sysprimsContainmentWait`: exposed; public mapping: `ContainedProcess`
+- `sysprimsEvidenceAdmitAndValidateReport`: exposed; public mapping: `admitAndValidateReport`
+- `sysprimsEvidenceAdmitIdentityEvidenceRequest`: exposed; public mapping: `admitIdentityEvidenceRequest`
+- `sysprimsEvidenceAdmitIdentityEvidenceRequestValue`: exposed; public mapping: `admitIdentityEvidenceRequestValue`
+- `sysprimsEvidenceAdmitReportBytes`: exposed; public mapping: `admitReportBytes`
+- `sysprimsEvidenceAdmitRequestBytes`: exposed; public mapping: `admitRequestBytes`
+- `sysprimsEvidenceBuildIdentityEvidenceRequest`: exposed; public mapping: `buildIdentityEvidenceRequest`
+- `sysprimsEvidenceBuildObservationReport`: exposed; public mapping: `buildObservationReport`
+- `sysprimsEvidenceBuildPossessionProofTranscript`: exposed; public mapping: `buildPossessionProofTranscript`
+- `sysprimsEvidenceCollectHostIdentifier`: exposed; public mapping: `collectHostIdentifier`
+- `sysprimsEvidenceCollectProcessIdentifier`: exposed; public mapping: `collectProcessIdentifier`
+- `sysprimsEvidenceCompareHostIdentifiers`: exposed; public mapping: `compareHostIdentifiers`
+- `sysprimsEvidenceCompareNativeObservations`: exposed; public mapping: `compareNativeObservations`
+- `sysprimsEvidenceComputePublicKeyDigest`: exposed; public mapping: `computePublicKeyDigest`
+- `sysprimsEvidenceComputeRequestDigest`: exposed; public mapping: `computeRequestDigest`
+- `sysprimsEvidenceConstants`: exposed; public mapping: `evidenceConstants`
+- `sysprimsEvidenceIsValidFreshValueToken`: exposed; public mapping: `isValidFreshValueToken`
+- `sysprimsEvidenceObserveProcess`: exposed; public mapping: `observeProcess`
+- `sysprimsEvidenceValidateRequestShape`: exposed; public mapping: `validateRequestShape`
 - `sysprimsForceKill`: exposed; public mapping: `forceKill`
 - `sysprimsKillByName`: exposed; public mapping: `killByName`
 - `sysprimsKillGroupByName`: exposed; public mapping: `killGroupByName`
