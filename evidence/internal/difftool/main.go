@@ -203,8 +203,13 @@ func main() {
 	if parityPath == "" {
 		parityPath = filepath.Join(testRoot, "parity-cases.json")
 	}
+	requestCorpusDir := os.Getenv("EVIDENCE_REQUEST_CORPUS_DIR")
+	if requestCorpusDir == "" {
+		requestCorpusDir = filepath.Join(testRoot, "identity-evidence-request-v0")
+	}
 	runAll(corpusDir, parityPath)
 	runV0215IdentifierVectors(corpusDir)
+	runRequestV0Vectors(requestCorpusDir)
 }
 
 func runAll(corpusDir, parityPath string) {
@@ -1046,4 +1051,263 @@ func runV0215IdentifierVectors(corpusDir string) {
 		}
 		emitLine(map[string]any{"suite": "process-declaration", "id": v.ID, "outcome": out})
 	}
+}
+
+type fixedRequestReplayStore struct {
+	outcome evidence.ReplayClaimOutcome
+}
+
+func (f fixedRequestReplayStore) AtomicClaim(evidence.Principal, string, string, int64, int64) evidence.ReplayClaimOutcome {
+	return f.outcome
+}
+
+func decodeHexOpt(v any) []byte {
+	s, ok := v.(string)
+	if !ok || s == "" {
+		return nil
+	}
+	b, err := hex.DecodeString(s)
+	if err != nil {
+		return nil
+	}
+	return b
+}
+
+func runRequestV0Vectors(reqCorpusDir string) {
+	vectors := mustReadJSON(filepath.Join(reqCorpusDir, "vectors.json")).(map[string]any)
+	derivs := vectors["derivation_vectors"].(map[string]any)
+
+	pkVec := derivs["public_key_digest"].(map[string]any)
+	pkBytes := decodeHexOpt(pkVec["canonical_pubkey_hex"])
+	pkDig, err := evidence.ComputePublicKeyDigest(pkVec["representation_profile_id"].(string), pkBytes)
+	if err != nil {
+		panic(err)
+	}
+	emitLine(map[string]any{
+		"suite":   "request-derive",
+		"id":      "public_key_digest",
+		"outcome": pkDig,
+	})
+
+	trVec := derivs["present_request_transcript"].(map[string]any)
+	presentReq := mustReadJSON(filepath.Join(reqCorpusDir, filepath.FromSlash(trVec["request_example"].(string))))
+	reqDig, err := evidence.ComputeRequestDigest(presentReq)
+	if err != nil {
+		panic(err)
+	}
+	transcript, err := evidence.BuildPossessionProofTranscript(presentReq)
+	if err != nil {
+		panic(err)
+	}
+	emitLine(map[string]any{
+		"suite":             "request-derive",
+		"id":                "present_request_transcript",
+		"request_digest":    reqDig,
+		"transcript_digest": transcript.Digest,
+	})
+
+	parsePrincipal := func(v any) evidence.Principal {
+		m := v.(map[string]any)
+		return evidence.Principal{Namespace: m["namespace"].(string), Value: m["value"].(string)}
+	}
+	parseProfileRef := func(v any) evidence.ProfileRef {
+		m := v.(map[string]any)
+		return evidence.ProfileRef{ID: m["id"].(string), Revision: m["revision"].(string)}
+	}
+
+	for _, item := range vectors["admission_vectors"].([]any) {
+		vc := item.(map[string]any)
+		id := vc["id"].(string)
+		expected := vc["expected"].(string)
+		req := vc["request"]
+		c := vc["context"].(map[string]any)
+
+		cryptoStatus := evidence.CryptoProfileNotSelected
+		if sel, _ := vc["use_synthetic_selected_profile"].(bool); sel {
+			cryptoStatus = evidence.CryptoProfileSelected
+		}
+
+		var verifier evidence.SignatureVerifier
+		switch vs, _ := c["verifier_state"].(string); vs {
+		case "ok":
+			verifier = evidence.SignatureVerifierFunc(func(evidence.ProfileRef, evidence.ProfileRef, []byte, []byte, []byte) evidence.SignatureVerifyOutcome {
+				return evidence.SignatureVerifyValid
+			})
+		case "invalid":
+			verifier = evidence.SignatureVerifierFunc(func(evidence.ProfileRef, evidence.ProfileRef, []byte, []byte, []byte) evidence.SignatureVerifyOutcome {
+				return evidence.SignatureVerifyInvalid
+			})
+		case "error":
+			verifier = evidence.SignatureVerifierFunc(func(evidence.ProfileRef, evidence.ProfileRef, []byte, []byte, []byte) evidence.SignatureVerifyOutcome {
+				return evidence.SignatureVerifyUnavailable
+			})
+		}
+
+		var replayStore evidence.RequestReplayStore
+		switch rs, _ := c["replay_status"].(string); rs {
+		case "claimed":
+			replayStore = fixedRequestReplayStore{evidence.ReplayClaimed}
+		case "duplicate_fresh_value":
+			replayStore = fixedRequestReplayStore{evidence.ReplayFreshValueReplayed}
+		case "duplicate_request_id":
+			replayStore = fixedRequestReplayStore{evidence.ReplayRequestIDReplayed}
+		case "unavailable", "uncertain":
+			replayStore = fixedRequestReplayStore{evidence.ReplayClaimUnavailable}
+		}
+
+		profileMethods := make(map[evidence.ProfileRef]string)
+		if m, ok := c["profile_methods"].(map[string]any); ok {
+			for k, val := range m {
+				if pid, prev, ok := strings.Cut(k, "@"); ok {
+					if method, ok := val.(string); ok {
+						profileMethods[evidence.ProfileRef{ID: pid, Revision: prev}] = method
+					}
+				}
+			}
+		}
+		var issuedFVs []evidence.IssuedFreshValue
+		if arr, ok := c["issued_fresh_values"].([]any); ok {
+			for _, e := range arr {
+				em := e.(map[string]any)
+				fv := em["fresh_value"].(map[string]any)
+				issuedFVs = append(issuedFVs, evidence.IssuedFreshValue{
+					FreshValue: evidence.FreshValue{
+						Value:     fv["value"].(string),
+						Issuer:    parsePrincipal(fv["issuer"]),
+						IssuedAt:  fv["issued_at"].(string),
+						ExpiresAt: fv["expires_at"].(string),
+					},
+					Audience: parsePrincipal(em["audience"]),
+				})
+			}
+		}
+		inReports := make(map[string]evidence.RequestInputReport)
+		if m, ok := c["input_reports"].(map[string]any); ok {
+			for k, v := range m {
+				inReports[k] = evidence.RequestInputReport{Value: v}
+			}
+		}
+		var suites []evidence.ProfileRef
+		if arr, ok := c["accepted_suites"].([]any); ok {
+			for _, x := range arr {
+				suites = append(suites, parseProfileRef(x))
+			}
+		}
+		var keyReps []evidence.ProfileRef
+		if arr, ok := c["accepted_key_representations"].([]any); ok {
+			for _, x := range arr {
+				keyReps = append(keyReps, parseProfileRef(x))
+			}
+		}
+
+		ctx := evidence.RequestAdmissionContext{
+			ExpectedAudience:           parsePrincipal(c["expected_audience"]),
+			ExpectedIssuer:             parsePrincipal(c["expected_issuer"]),
+			IssuedFreshValues:          issuedFVs,
+			NowUTC:                     c["now"].(string),
+			ProfileMethods:             profileMethods,
+			InputReports:               inReports,
+			CryptoProfileStatus:        cryptoStatus,
+			AcceptedSuites:             suites,
+			AcceptedKeyRepresentations: keyReps,
+			Verifier:                   verifier,
+			SuppliedPublicKey:          decodeHexOpt(c["supplied_pubkey_hex"]),
+			SuppliedSignature:          decodeHexOpt(c["supplied_sig_hex"]),
+			ReplayStore:                replayStore,
+		}
+
+		admitted, err := evidence.AdmitIdentityEvidenceRequestValue(req, ctx)
+		if err == nil {
+			assertEq("admit", expected, "request vector "+id)
+			emitLine(map[string]any{
+				"suite":           "request-admit",
+				"id":              id,
+				"outcome":         "admit",
+				"envelope_digest": admitted.EnvelopeDigest,
+				"request_digest":  admitted.RequestDigest,
+			})
+		} else {
+			code, _ := evidence.RefusalCode(err)
+			assertEq(code, expected, "request vector "+id)
+			emitLine(map[string]any{
+				"suite":   "request-admit",
+				"id":      id,
+				"outcome": code,
+			})
+		}
+	}
+
+	// Shared positive case: large ordinary labels containing <, >, & within
+	// both 256 KiB inner and 320 KiB outer canonical caps.
+	bigEx := mustReadJSON(filepath.Join(reqCorpusDir, "examples", "observed-host-deferred-key.json")).(map[string]any)
+	htmlLabel := strings.Repeat("collector<a&b>", 36)
+	bigReport := bigEx["evidence"].(map[string]any)["report"].(map[string]any)
+	baseEv := bigReport["evidence"].([]any)[0].(map[string]any)
+	bigItems := make([]any, 0, 166)
+	for i := 0; i < 166; i++ {
+		item := make(map[string]any, len(baseEv))
+		for k, v := range baseEv {
+			item[k] = v
+		}
+		item["id"] = fmt.Sprintf("ev-host-%04d", i)
+		item["source"] = htmlLabel
+		item["collector"] = htmlLabel
+		bigItems = append(bigItems, item)
+	}
+	bigReport["evidence"] = bigItems
+	bigFVMap := bigEx["fresh_value"].(map[string]any)
+	bigToolMap := bigEx["tool"].(map[string]any)
+	bigAud := parsePrincipal(bigEx["audience"])
+	bigFV := evidence.FreshValue{
+		Value:     bigFVMap["value"].(string),
+		Issuer:    parsePrincipal(bigFVMap["issuer"]),
+		IssuedAt:  bigFVMap["issued_at"].(string),
+		ExpiresAt: bigFVMap["expires_at"].(string),
+	}
+	bigBuilt, err := evidence.BuildIdentityEvidenceRequest(evidence.RequestBuildInput{
+		RequestID:      bigEx["request_id"].(string),
+		CreatedAt:      bigEx["created_at"].(string),
+		Audience:       bigAud,
+		FreshValue:     bigFV,
+		Report:         bigReport,
+		Tool:           evidence.RequestTool{Name: bigToolMap["name"].(string), Version: bigToolMap["version"].(string)},
+		SessionKeyMode: evidence.SessionKeyDeferred,
+	})
+	if err != nil {
+		panic(fmt.Sprintf("build large HTML-char request: %v", err))
+	}
+	bigCtx := evidence.RequestAdmissionContext{
+		ExpectedAudience: bigAud,
+		ExpectedIssuer:   bigFV.Issuer,
+		IssuedFreshValues: []evidence.IssuedFreshValue{
+			{FreshValue: bigFV, Audience: bigAud},
+		},
+		NowUTC: "2026-11-30T12:00:15Z",
+		ProfileMethods: map[evidence.ProfileRef]string{
+			{
+				ID:       "urn:3leaps:identity-evidence:host-identifier:v0",
+				Revision: "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+			}: "os-observation",
+		},
+		CryptoProfileStatus: evidence.CryptoProfileNotSelected,
+		ReplayStore:         fixedRequestReplayStore{evidence.ReplayClaimed},
+	}
+	bigByBytes, err := evidence.AdmitIdentityEvidenceRequest(bigBuilt.CanonicalBytes, bigCtx)
+	if err != nil {
+		panic(fmt.Sprintf("admit large HTML-char request bytes: %v", err))
+	}
+	bigByVal, err := evidence.AdmitIdentityEvidenceRequestValue(bigBuilt.Value, bigCtx)
+	if err != nil {
+		panic(fmt.Sprintf("admit large HTML-char request value: %v", err))
+	}
+	emitLine(map[string]any{
+		"suite":                 "request-large-html",
+		"id":                    "build-and-admit",
+		"outcome":               "admit",
+		"canonical_len":         len(bigBuilt.CanonicalBytes),
+		"envelope_digest_bytes": bigByBytes.EnvelopeDigest,
+		"request_digest_bytes":  bigByBytes.RequestDigest,
+		"envelope_digest_value": bigByVal.EnvelopeDigest,
+		"request_digest_value":  bigByVal.RequestDigest,
+	})
 }

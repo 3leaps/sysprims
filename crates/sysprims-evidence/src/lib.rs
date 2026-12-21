@@ -20,6 +20,7 @@ use time::OffsetDateTime;
 pub mod identifiers;
 pub mod observation;
 pub mod report;
+pub mod request;
 pub mod session;
 pub mod wire;
 
@@ -62,6 +63,20 @@ pub use report::{
     validate_provenance_dag, validate_report_shape, IDENTITY_EVIDENCE_CONTRACT,
     MAX_PROVENANCE_DEPTH,
 };
+pub use request::{
+    admit_identity_evidence_request, admit_identity_evidence_request_value, admit_request_bytes,
+    admit_request_reader, build_identity_evidence_request, build_possession_proof_transcript,
+    compute_public_key_digest, compute_request_digest, is_valid_fresh_value_token,
+    validate_request_shape, AdmittedRequest, CryptoProfileStatus, FreshValue, InMemoryReplayStore,
+    IssuedFreshValue, Principal, ReplayClaimOutcome, RequestAdmissionContext, RequestBuildInput,
+    RequestInputReport, RequestProof, RequestReplayStore, RequestSessionKey, RequestTool,
+    SessionKeyBindingMode, SignatureVerifier, SignatureVerifyResult,
+    IDENTITY_EVIDENCE_REQUEST_CONTRACT, IDENTITY_EVIDENCE_REQUEST_PROFILE_ID,
+    IDENTITY_EVIDENCE_REQUEST_README_REVISION, IDENTITY_EVIDENCE_REQUEST_SCHEMA_REVISION,
+    IDENTITY_EVIDENCE_REQUEST_SPEC_REVISION, MAX_FRESH_VALUE_SECONDS, MAX_FUTURE_SKEW_SECONDS,
+    MAX_INNER_PROVENANCE_RETRIEVALS, MAX_REQUEST_BYTES, MAX_REQUEST_JSON_DEPTH,
+    PUBLIC_KEY_DIGEST_DOMAIN, REQUEST_TRANSCRIPT_DOMAIN,
+};
 pub use session::{
     process_session_fit, validate_session_bundle_shape, LOCAL_PROCESS_SESSION_PROFILE_ID,
     LOCAL_PROCESS_SESSION_PROFILE_REVISION,
@@ -75,7 +90,7 @@ pub use wire::{
 pub const CORPUS_DIGEST: &str = canonprims_json::CORPUS_DIGEST;
 
 /// Pinned `{id, revision}` profile reference shared across `identity-evidence/v0` contracts.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct ProfileRef {
     /// Closed URN or profile identifier (`1..=512` UTF-8 bytes).
     pub id: String,
