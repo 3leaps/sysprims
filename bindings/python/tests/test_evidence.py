@@ -429,10 +429,35 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
             with self.assertRaises(sysprims.EvidenceError):
                 sysprims.collect_process_identifier(os.getpid())
         else:
-            proc = sysprims.collect_process_identifier(os.getpid())
-            self.assertTrue(proc.report_digest.startswith("sha256:"))
-            self.assertEqual(len(proc.uuid_v8), 36)
-            obs = sysprims.observe_process(os.getpid(), proc.host_scope)
+            if host.composite is None:
+                if sys.platform.startswith("linux"):
+                    # Minimal Linux containers without /etc/machine-id must fail closed on
+                    # live process-identifier collection, while explicit host_scope observation
+                    # remains supported.
+                    with self.assertRaises(sysprims.EvidenceError) as ctx:
+                        sysprims.collect_process_identifier(os.getpid())
+                    self.assertEqual(ctx.exception.code, "contract-violation")
+                    self.assertIn("host-scope-unavailable", str(ctx.exception))
+                    host_scope = {
+                        "identifier_ref": "id-host-local",
+                        "namespace": "urn:3leaps:identity-evidence:host-scope:test-fixture:v0",
+                        "value": "qualification-fixture-host",
+                        "derivation": {
+                            "id": "urn:3leaps:identity-evidence:derivation:caller-supplied-host-scope:v0",
+                            "revision": "sha256:" + "0" * 64,
+                        },
+                        "stability": "boot",
+                        "clone_behavior": "regenerated",
+                    }
+                else:
+                    self.fail("expected established host composite on non-Linux Unix host")
+            else:
+                proc = sysprims.collect_process_identifier(os.getpid())
+                self.assertTrue(proc.report_digest.startswith("sha256:"))
+                self.assertEqual(len(proc.uuid_v8), 36)
+                host_scope = proc.host_scope
+
+            obs = sysprims.observe_process(os.getpid(), host_scope)
             rep = sysprims.build_observation_report(obs)
             self.assertTrue(rep.digest.startswith("sha256:"))
             self.assertEqual(rep.value["contract"], "identity-evidence/v0")

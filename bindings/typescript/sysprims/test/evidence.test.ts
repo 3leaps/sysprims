@@ -629,10 +629,40 @@ test("portable report admission and live OS observation", () => {
 			(err: unknown) => err instanceof EvidenceError,
 		);
 	} else {
-		const proc = collectProcessIdentifier(process.pid);
-		assert.ok(proc.reportDigest.startsWith("sha256:"));
-		assert.equal(proc.uuidV8.length, 36);
-		const obs = observeProcess(process.pid, proc.hostScope);
+		let hostScope: Record<string, unknown>;
+		if (host.composite === null) {
+			if (process.platform === "linux") {
+				// Minimal Linux containers without /etc/machine-id must fail closed on
+				// live process-identifier collection, while explicit host_scope observation
+				// remains supported.
+				assert.throws(
+					() => collectProcessIdentifier(process.pid),
+					(err: unknown) =>
+						err instanceof EvidenceError &&
+						err.code === "contract-violation" &&
+						err.message.includes("host-scope-unavailable"),
+				);
+				hostScope = {
+					identifier_ref: "id-host-local",
+					namespace: "urn:3leaps:identity-evidence:host-scope:test-fixture:v0",
+					value: "qualification-fixture-host",
+					derivation: {
+						id: "urn:3leaps:identity-evidence:derivation:caller-supplied-host-scope:v0",
+						revision: `sha256:${"0".repeat(64)}`,
+					},
+					stability: "boot",
+					clone_behavior: "regenerated",
+				};
+			} else {
+				assert.fail("expected established host composite on non-Linux Unix host");
+			}
+		} else {
+			const proc = collectProcessIdentifier(process.pid);
+			assert.ok(proc.reportDigest.startsWith("sha256:"));
+			assert.equal(proc.uuidV8.length, 36);
+			hostScope = proc.hostScope;
+		}
+		const obs = observeProcess(process.pid, hostScope);
 		const rep = buildObservationReport(obs);
 		assert.ok(rep.digest.startsWith("sha256:"));
 		assert.equal((rep.value as Record<string, unknown>).contract, "identity-evidence/v0");
