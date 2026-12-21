@@ -31,8 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   observation comparison vectors, plus a 443-line Rust/Go NDJSON crosscheck in
   CI.
 - Pure-Go `proc` parity with `v0.7.0`: `ControllingTTY`
-  (`ProcessOptions.IncludeControllingTTY`), `ProcessCwd`,
-  `HostMemoryPressure`, `ProcessOptions.OmitCmdline`, and `ChildPids`.
+  (`ProcessOptions.IncludeControllingTTY`), `ProcessCWD`,
+  `HostMemoryPressure`, `ProcessOptions.OmitCmdline`, and `ChildPIDs`.
 - Python and TypeScript `SignalManager`, `SignalManagerReducer`,
   `SignalManagerPolicy`, and `SignalManagerError` backed by
   `sysprims_signal::manager`, verified against all 36 shared
@@ -54,9 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Removed temporary `.goneat/dependencies.yaml` cooling exceptions for `serde`,
-  `serde_core`, and `serde_derive` `1.0.230` following expiration of the 7-day
-  cooling window.
+- Removed expired dependency cooling exceptions for `serde`, `serde_core`, and
+  `serde_derive` `1.0.230` following expiration of the 7-day cooling window.
 
 ## [0.7.0] - 2026-12-15
 

@@ -314,10 +314,10 @@ killpg(pgid, SIGTERM)?;
 Note: On Windows, `SIGINT` delivery is best-effort and depends on console
 attachment and process group membership.
 
-**Graceful shutdown (`SignalManager`):** `sysprims_signal::manager` (and the
-pure-Go `signal` package) provides a policy-driven signal manager with explicit
-subscriptions, optional double-tap force-exit, shutdown grace deadlines, and
-sticky stop that restores prior dispositions.
+**Graceful shutdown (`SignalManager`):** Available across Rust
+(`sysprims_signal::manager`), pure Go (`signal`), Python, and TypeScript with
+policy-driven subscriptions, optional double-tap force-exit, shutdown grace
+deadlines, and sticky stop that restores prior dispositions.
 
 **Standalone catalog (`sysprims-catalog`):** Signal and exit-code tables are
 also available standalone in `sysprims-catalog` (`no_std`, zero dependencies,
@@ -409,6 +409,21 @@ sysprims fds --pid 1234 --kind file --json     # Filter by type
 | `--memory-above <KB>`      | Filter by minimum memory in KB                                                       |
 | `--running-for <DURATION>` | Filter by minimum process age (e.g., "10m", "2h")                                    |
 | `--sort <FIELD>`           | Sort by: pid, name, cpu, memory (default: pid)                                       |
+
+### sysprims-recurrence
+
+Deterministic RFC 5545 schedule expansion (`contract: recurrence/v0`) backed by
+an embedded IANA TZDB bundle (`2026e`, 446 zones), available identically across
+Rust (`sysprims-recurrence`), pure Go (`go/recurrence`), Python
+(`RecurrenceRule`), and TypeScript (`RecurrenceRule`).
+
+### sysprims-evidence & procobserve
+
+Portable `identity-evidence/v0` and `identity-evidence-request/v0` wire/value
+admission, canonical digests, possession-proof transcripts, atomic dual-key
+replay protection, and live OS host/process observation across Rust
+(`sysprims-evidence` + `sysprims-proc::observation`), pure Go (`evidence` +
+`procobserve`), Python, and TypeScript.
 
 ## Platform Support
 
@@ -510,6 +525,24 @@ _ = killResult
 
 For a migration-focused walkthrough, see `docs/guides/replace-shell-outs-go.md`.
 
+### As a Python Library
+
+```python
+import os
+import sysprims
+
+# Inspect the current process and run a command with group-by-default timeout
+me = sysprims.proc_get(os.getpid())
+result = sysprims.run_with_timeout("sleep", ["10"], timeout_ms=200)
+print(me["name"], result["status"])
+```
+
+Prebuilt `cp310-abi3` wheels are published on PyPI for 8 targets (7 supported:
+Linux glibc/musl x64 & arm64, macOS arm64, Windows x64 & arm64, plus legacy
+macOS x64) alongside a source distribution (`sdist`). See
+[bindings/python/README.md](bindings/python/README.md) for the full capability
+list.
+
 ### As a TypeScript Library
 
 ```typescript
@@ -535,7 +568,10 @@ const http = listeningPorts({ local_port: 8080 });
 terminate(pid);
 ```
 
-**Note:** TypeScript bindings support Linux (glibc and musl/Alpine), macOS (arm64), and Windows (x64 and arm64).
+**Note:** TypeScript bindings support Node.js >= 18 and Bun >= 1.3 (including
+standalone `bun build --compile` binaries without `node_modules`) with lazy
+native addon loading across Linux (glibc and musl/Alpine), macOS (arm64), and
+Windows (x64 and arm64).
 
 See [docs/guides/language-bindings.md](docs/guides/language-bindings.md) for build requirements and platform details.
 
@@ -543,7 +579,7 @@ See [docs/guides/language-bindings.md](docs/guides/language-bindings.md) for bui
 
 sysprims integrates with the [Fulmen](https://github.com/fulmenhq) ecosystem:
 
-- **Process catalog**: `sysprims-catalog` (Rust) and the pure-Go `catalog` package carry the signal and exit-code tables from the 3leaps crucible `process-catalog/v0` contract as generated data. The Fulmen libraries (for example [rsfulmen](https://github.com/fulmenhq/rsfulmen)) can depend on sysprims for these primitives
+- **Process catalog**: `sysprims-catalog` (Rust), the pure-Go `catalog` package, Python, and TypeScript carry the signal and exit-code tables from the 3leaps crucible `process-catalog/v0` contract as generated data. The Fulmen libraries (for example [rsfulmen](https://github.com/fulmenhq/rsfulmen)) can depend on sysprims for these primitives
 - **[sysprims-pty](https://github.com/3leaps/sysprims-pty)**: separately versioned PTY adapter for prepared Unix session acquisition and create-suspended Windows Job containment
 - **Go bindings**: Available with consistent signal semantics
 - **Python bindings**: Available through the `cp310-abi3` `sysprims` package on PyPI
