@@ -7,7 +7,7 @@ primitives backed by the Rust `sysprims` crates via a `cp310-abi3` extension mod
 ## Installation
 
 ```bash
-pip install sysprims==0.7.0
+pip install sysprims==0.7.1
 ```
 
 ## Platform Support
@@ -44,6 +44,15 @@ A source distribution (`sdist`) is also published on PyPI.
   `spawn_contained`, `ContainedProcess`.
 - **Recurrence (`contract: recurrence/v0`)**: `RecurrenceRule`, `RecurrenceRefusal`,
   `RecurrenceQueryError`, `tzdb_version`, `RECURRENCE_CORPUS_DIGEST`, `RECURRENCE_CONTRACT`.
+- **Identity evidence & live observation (`identity-evidence/v0`, `identity-evidence-request/v0`)**:
+  `admit_report_bytes`, `admit_and_validate_report`, `compare_host_identifiers`,
+  `compare_native_observations`, `collect_host_identifier`,
+  `collect_process_identifier`, `observe_process`, `build_observation_report`,
+  `admit_request_bytes`, `validate_request_shape`, `is_valid_fresh_value_token`,
+  `compute_public_key_digest`, `compute_request_digest`,
+  `build_possession_proof_transcript`, `build_identity_evidence_request`,
+  `admit_identity_evidence_request`, `admit_identity_evidence_request_value`,
+  `InMemoryReplayStore`, `EvidenceError`.
 
 ## License
 

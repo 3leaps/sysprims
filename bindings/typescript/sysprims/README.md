@@ -36,11 +36,11 @@ naming the platform and expected package.
 ## Installation
 
 ```bash
-npm install @3leaps/sysprims@0.7.0
+npm install @3leaps/sysprims@0.7.1
 ```
 
 The package and its platform-specific native packages are published from the
-verified `v0.7.0` repository tag.
+verified `v0.7.1` repository tag.
 
 For local development from this repository:
 
