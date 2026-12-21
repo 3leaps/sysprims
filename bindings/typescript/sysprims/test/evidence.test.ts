@@ -662,17 +662,54 @@ test("portable report admission and live OS observation", () => {
 			assert.equal(proc.uuidV8.length, 36);
 			hostScope = proc.hostScope;
 		}
-		const obs = observeProcess(process.pid, hostScope);
-		const rep = buildObservationReport(obs);
-		assert.ok(rep.digest.startsWith("sha256:"));
-		assert.equal((rep.value as Record<string, unknown>).contract, "identity-evidence/v0");
-		const verdict = compareNativeObservations(obs, obs, {
-			baseline_host_scope_trusted: true,
-			candidate_host_scope_trusted: true,
-			require_live: true,
-			required_context_facts: [],
-			detect_observed_context_drift: false,
-		});
-		assert.equal(verdict, "match");
+		if (linuxProcSysKernelIsOvermounted()) {
+			// Unprivileged OCI containers bind-mount /proc/sys over /proc, which must
+			// refuse closed under Class B openat2(RESOLVE_NO_XDEV) confinement.
+			assert.throws(
+				() => observeProcess(process.pid, hostScope),
+				(err: unknown) =>
+					err instanceof EvidenceError &&
+					err.code === "procfs-confinement-violation",
+			);
+		} else {
+			const obs = observeProcess(process.pid, hostScope);
+			const rep = buildObservationReport(obs);
+			assert.ok(rep.digest.startsWith("sha256:"));
+			assert.equal((rep.value as Record<string, unknown>).contract, "identity-evidence/v0");
+			const verdict = compareNativeObservations(obs, obs, {
+				baseline_host_scope_trusted: true,
+				candidate_host_scope_trusted: true,
+				require_live: true,
+				required_context_facts: [],
+				detect_observed_context_drift: false,
+			});
+			assert.equal(verdict, "match");
+		}
 	}
 });
+
+function linuxProcSysKernelIsOvermounted(): boolean {
+	if (process.platform !== "linux") {
+		return false;
+	}
+	const overmounted = new Set([
+		"/proc/sys",
+		"/proc/sys/kernel",
+		"/proc/sys/kernel/random",
+		"/proc/sys/kernel/random/boot_id",
+		"/proc/sys/kernel/overflowuid",
+		"/proc/sys/kernel/overflowgid",
+	]);
+	try {
+		const mountinfo = fs.readFileSync("/proc/self/mountinfo", "utf8");
+		for (const line of mountinfo.split(/\r?\n/)) {
+			const fields = line.trim().split(/\s+/);
+			if (fields.length > 4 && overmounted.has(fields[4])) {
+				return true;
+			}
+		}
+	} catch {
+		return false;
+	}
+	return false;
+}

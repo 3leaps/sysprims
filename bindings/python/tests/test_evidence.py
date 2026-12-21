@@ -457,22 +457,51 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
                 self.assertEqual(len(proc.uuid_v8), 36)
                 host_scope = proc.host_scope
 
-            obs = sysprims.observe_process(os.getpid(), host_scope)
-            rep = sysprims.build_observation_report(obs)
-            self.assertTrue(rep.digest.startswith("sha256:"))
-            self.assertEqual(rep.value["contract"], "identity-evidence/v0")
-            verdict = sysprims.compare_native_observations(
-                obs,
-                obs,
-                {
-                    "baseline_host_scope_trusted": True,
-                    "candidate_host_scope_trusted": True,
-                    "require_live": True,
-                    "required_context_facts": [],
-                    "detect_observed_context_drift": False,
-                },
-            )
-            self.assertEqual(verdict, "match")
+            if _linux_proc_sys_kernel_is_overmounted():
+                # Unprivileged OCI containers bind-mount /proc/sys over /proc, which must
+                # refuse closed under Class B openat2(RESOLVE_NO_XDEV) confinement.
+                with self.assertRaises(sysprims.EvidenceError) as ctx:
+                    sysprims.observe_process(os.getpid(), host_scope)
+                self.assertEqual(ctx.exception.code, "procfs-confinement-violation")
+            else:
+                obs = sysprims.observe_process(os.getpid(), host_scope)
+                rep = sysprims.build_observation_report(obs)
+                self.assertTrue(rep.digest.startswith("sha256:"))
+                self.assertEqual(rep.value["contract"], "identity-evidence/v0")
+                verdict = sysprims.compare_native_observations(
+                    obs,
+                    obs,
+                    {
+                        "baseline_host_scope_trusted": True,
+                        "candidate_host_scope_trusted": True,
+                        "require_live": True,
+                        "required_context_facts": [],
+                        "detect_observed_context_drift": False,
+                    },
+                )
+                self.assertEqual(verdict, "match")
+
+
+def _linux_proc_sys_kernel_is_overmounted() -> bool:
+    if not sys.platform.startswith("linux"):
+        return False
+    overmounted = {
+        "/proc/sys",
+        "/proc/sys/kernel",
+        "/proc/sys/kernel/random",
+        "/proc/sys/kernel/random/boot_id",
+        "/proc/sys/kernel/overflowuid",
+        "/proc/sys/kernel/overflowgid",
+    }
+    try:
+        mountinfo = pathlib.Path("/proc/self/mountinfo").read_text(encoding="utf-8")
+    except OSError:
+        return False
+    for line in mountinfo.splitlines():
+        fields = line.split()
+        if len(fields) > 4 and fields[4] in overmounted:
+            return True
+    return False
 
 
 if __name__ == "__main__":
