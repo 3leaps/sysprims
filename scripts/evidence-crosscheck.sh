@@ -216,6 +216,7 @@ cp -R procobserve "${work}/oot/procobserve"
 	GOWORK=off \
 		CGO_ENABLED=0 \
 		EVIDENCE_CORPUS_DIR="${ROOT}/crates/sysprims-evidence/tests/identity-evidence-v0" \
+		EVIDENCE_REQUEST_CORPUS_DIR="${ROOT}/crates/sysprims-evidence/tests/identity-evidence-request-v0" \
 		EVIDENCE_PARITY_CASES="${ROOT}/crates/sysprims-evidence/tests/parity-cases.json" \
 		go test -count=1 ./evidence/... ./procobserve/... >/dev/null
 	GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build ./evidence/... ./procobserve/...

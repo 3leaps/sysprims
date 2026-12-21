@@ -1,0 +1,64 @@
+{
+  "id": "urn:3leaps:identity-evidence-request:v0",
+  "status": "draft",
+  "specification": {
+    "path": "../../../docs/standards/identity-evidence-request-contract.md",
+    "revision": "sha256:89c2bde8c830a2d22ea1275452f06b822ae6cfbf886097991cc3d734c810921a"
+  },
+  "directory_readme": {
+    "path": "README.md",
+    "revision": "sha256:5bf01b156a2d87ce1384f4ed34985684e76852f0865701d1d05da3414706ee50"
+  },
+  "request_schema": {
+    "id": "https://schemas.3leaps.dev/identity-evidence-request/v0/request.schema.json",
+    "revision": "sha256:2dd2539d8f9aeaa3c97ed7c784fadc297d885f9cc02f4e28d32c19f3cd981746"
+  },
+  "transcript_domain": "3leaps.identity-evidence-request.possession-proof.v0",
+  "public_key_digest_domain": "3leaps-public-key-digest-v0",
+  "crypto_profile_status": "not-selected",
+  "max_fresh_value_seconds": 300,
+  "max_future_skew_seconds": 5,
+  "expiry_boundary": "now-strictly-before-expiry",
+  "replay_keys": [
+    [
+      "fresh_value.issuer",
+      "fresh_value.value"
+    ],
+    [
+      "fresh_value.issuer",
+      "request_id"
+    ]
+  ],
+  "limits": {
+    "outer_request_bytes": 327680,
+    "outer_json_nesting_depth": 18,
+    "inner_report_bytes": 262144,
+    "inner_json_nesting_depth": 16,
+    "inner_provenance_depth": 4,
+    "inner_provenance_max_retrievals": 32
+  },
+  "refusal_codes": [
+    "request-wire-invalid",
+    "request-shape-invalid",
+    "request-evidence-digest-mismatch",
+    "request-evidence-not-observation-only",
+    "request-evidence-invalid",
+    "request-evidence-method-mismatch",
+    "request-fresh-value-missing",
+    "request-fresh-value-unknown",
+    "request-fresh-value-expired",
+    "request-fresh-value-not-yet-valid",
+    "request-fresh-value-replayed",
+    "request-id-replayed",
+    "request-replay-store-unavailable",
+    "request-audience-mismatch",
+    "request-bindings-mismatch",
+    "request-session-key-unsupported",
+    "unsupported-crypto-suite",
+    "unsupported-key-representation",
+    "proof-verifier-unavailable",
+    "request-key-digest-mismatch",
+    "request-proof-malformed",
+    "request-proof-invalid"
+  ]
+}

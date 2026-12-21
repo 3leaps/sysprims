@@ -1,0 +1,96 @@
+{
+  "contract": "identity-evidence-request/v0",
+  "request_id": "req-observed-present-001",
+  "created_at": "2026-11-30T12:00:10Z",
+  "audience": {
+    "namespace": "example.test/issuers",
+    "value": "issuer-alpha"
+  },
+  "fresh_value": {
+    "value": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+    "issuer": {
+      "namespace": "example.test/issuers",
+      "value": "issuer-alpha"
+    },
+    "issued_at": "2026-11-30T12:00:00Z",
+    "expires_at": "2026-11-30T12:05:00Z"
+  },
+  "evidence": {
+    "report_id": "host-observed-001",
+    "report_digest": "sha256:e62dc88eb9ce58d529b63ff6eb476fcdb7d3ce59c914e9075273f6e6b1eaf5cf",
+    "report": {
+      "contract": "identity-evidence/v0",
+      "report_id": "host-observed-001",
+      "created_at": "2026-11-30T12:00:00Z",
+      "producer": {
+        "name": "example-host-collector",
+        "revision": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "subjects": [
+        {
+          "id": "host-1",
+          "kind": "os-installation"
+        }
+      ],
+      "identifiers": [
+        {
+          "id": "id-host-machine-id",
+          "subject_ref": "host-1",
+          "namespace": "example.test/hosts",
+          "value": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "derivation": {
+            "id": "urn:3leaps:identity-evidence:host-source:machine-id:v0",
+            "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+          },
+          "stability": "installation",
+          "clone_behavior": "copyable"
+        }
+      ],
+      "evidence": [
+        {
+          "id": "ev-host-1",
+          "subject_ref": "host-1",
+          "method": "os-observation",
+          "source": "example-host-collector",
+          "collector": "example-host-collector",
+          "collected_at": "2026-11-30T12:00:00Z",
+          "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+          "identifier_ref": "id-host-machine-id",
+          "format_profile": {
+            "id": "urn:3leaps:identity-evidence:host-identifier:v0",
+            "revision": "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076"
+          }
+        }
+      ],
+      "assessments": [],
+      "capabilities": [],
+      "keys": [],
+      "claims": [],
+      "input_reports": []
+    }
+  },
+  "tool": {
+    "name": "example-request-tool",
+    "version": "0.1.0"
+  },
+  "bindings": {
+    "fresh_value": "issuer-supplied",
+    "session_key": "present"
+  },
+  "session_key": {
+    "key_ref": "session-key-1",
+    "representation_profile": {
+      "id": "urn:example:identity-evidence-request:key-rep:synthetic-raw-32:v0",
+      "revision": "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+    },
+    "public_key_digest": "sha256:825f2f05eda2b03930e1b6869e4065ef4bf12a0cbd65407bb4dd8d6ec8268b4b"
+  },
+  "proof": {
+    "suite": {
+      "id": "urn:example:identity-evidence-request:proof-suite:synthetic-v0",
+      "revision": "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+    },
+    "transcript_digest": "sha256:53dfeca1af37506844eb6793a8cc49ac147a418e02a9d1b832f8aea2838e631e",
+    "signature_digest": "sha256:ec65c8798ecf95902413c40f7b9e6d4b0068885f5f324aba1f9ba1c8e14aea61"
+  }
+}

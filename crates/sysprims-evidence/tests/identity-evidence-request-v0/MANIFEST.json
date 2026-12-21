@@ -1,0 +1,13 @@
+{
+  "contract": "identity-evidence-request/v0",
+  "file_count": 7,
+  "files": {
+    "README.md": "sha256:5bf01b156a2d87ce1384f4ed34985684e76852f0865701d1d05da3414706ee50",
+    "examples/declared-host-not-possible-key.json": "sha256:d98912939087cb90ee1e4c1aaf44c408b115a83b74fed7382a28ddc415bf7520",
+    "examples/observed-host-deferred-key.json": "sha256:bf2b5dc5250d6c7ad5dbd546461ce44e032fdeb9cdb8cd34d11dc23715e2fd86",
+    "examples/observed-host-present-key-shape.json": "sha256:a5142ca01e1a9553c2c1dc5b655ad39b062b3bd59ab6c9e7cf5c914f4313633b",
+    "profile.json": "sha256:a282af6a534ee91be3f940379c0a9fcd4567c1ca7ba95554f9f36442702d6a3c",
+    "request.schema.json": "sha256:2dd2539d8f9aeaa3c97ed7c784fadc297d885f9cc02f4e28d32c19f3cd981746",
+    "vectors.json": "sha256:1476e1ae9564a9923f761e2eea99c4144de50f04d86903ebb696aed8c560ac9e"
+  }
+}

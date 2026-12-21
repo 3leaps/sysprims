@@ -1,0 +1,256 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.3leaps.dev/identity-evidence-request/v0/request.schema.json",
+  "title": "Identity Evidence Request (Draft)",
+  "description": "Closed envelope wrapping an unmodified observation-only identity-evidence/v0 report with issuer freshness, audience, binding self-description, and optional session-key possession proof metadata.",
+  "type": "object",
+  "properties": {
+    "contract": {
+      "const": "identity-evidence-request/v0"
+    },
+    "request_id": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
+    },
+    "created_at": {
+      "$ref": "#/$defs/utc-instant"
+    },
+    "audience": {
+      "$ref": "#/$defs/principal"
+    },
+    "fresh_value": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{22,256}$"
+        },
+        "issuer": {
+          "$ref": "#/$defs/principal"
+        },
+        "issued_at": {
+          "$ref": "#/$defs/utc-instant"
+        },
+        "expires_at": {
+          "$ref": "#/$defs/utc-instant"
+        }
+      },
+      "required": [
+        "value",
+        "issuer",
+        "issued_at",
+        "expires_at"
+      ],
+      "additionalProperties": false
+    },
+    "evidence": {
+      "type": "object",
+      "properties": {
+        "report_id": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$"
+        },
+        "report_digest": {
+          "$ref": "#/$defs/sha256-digest"
+        },
+        "report": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "report_id",
+        "report_digest",
+        "report"
+      ],
+      "additionalProperties": false
+    },
+    "tool": {
+      "type": "object",
+      "description": "Descriptive producer software metadata. Carries no release-signature field.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "bindings": {
+      "type": "object",
+      "description": "Self-declared bindings; verifiers MUST recompute from content and refuse mismatches.",
+      "properties": {
+        "fresh_value": {
+          "const": "issuer-supplied"
+        },
+        "session_key": {
+          "type": "string",
+          "enum": [
+            "present",
+            "deferred",
+            "not-possible"
+          ]
+        }
+      },
+      "required": [
+        "fresh_value",
+        "session_key"
+      ],
+      "additionalProperties": false
+    },
+    "session_key": {
+      "type": "object",
+      "properties": {
+        "key_ref": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9-]{0,63}$"
+        },
+        "representation_profile": {
+          "$ref": "#/$defs/profile"
+        },
+        "public_key_digest": {
+          "$ref": "#/$defs/sha256-digest"
+        }
+      },
+      "required": [
+        "key_ref",
+        "representation_profile",
+        "public_key_digest"
+      ],
+      "additionalProperties": false
+    },
+    "proof": {
+      "type": "object",
+      "description": "Detached possession-proof metadata. Raw signature bytes live outside the canonical request JSON.",
+      "properties": {
+        "suite": {
+          "$ref": "#/$defs/profile"
+        },
+        "transcript_digest": {
+          "$ref": "#/$defs/sha256-digest"
+        },
+        "signature_digest": {
+          "$ref": "#/$defs/sha256-digest"
+        }
+      },
+      "required": [
+        "suite",
+        "transcript_digest",
+        "signature_digest"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "contract",
+    "request_id",
+    "created_at",
+    "audience",
+    "fresh_value",
+    "evidence",
+    "tool",
+    "bindings"
+  ],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "bindings": {
+            "type": "object",
+            "properties": {
+              "session_key": {
+                "const": "present"
+              }
+            },
+            "required": [
+              "session_key"
+            ]
+          }
+        },
+        "required": [
+          "bindings"
+        ]
+      },
+      "then": {
+        "required": [
+          "session_key",
+          "proof"
+        ]
+      },
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "session_key"
+              ]
+            },
+            {
+              "required": [
+                "proof"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "utc-instant": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+      "format": "date-time"
+    },
+    "sha256-digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "principal": {
+      "type": "object",
+      "properties": {
+        "namespace": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "value": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        }
+      },
+      "required": [
+        "namespace",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "profile": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[\\x21-\\x7E]{1,512}$"
+        },
+        "revision": {
+          "$ref": "#/$defs/sha256-digest"
+        }
+      },
+      "required": [
+        "id",
+        "revision"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
