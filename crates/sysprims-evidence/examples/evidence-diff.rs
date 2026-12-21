@@ -12,24 +12,26 @@ use std::path::{Path, PathBuf};
 use canonprims_core::Limits;
 use serde_json::{json, Value};
 use sysprims_evidence::{
-    admit_and_validate_report, admit_identity_evidence_request_value, admit_live_observation,
-    admit_report_bytes, bind_native_observation_report, build_possession_proof_transcript,
-    canonical_sha256_value, check_import_collisions, compare_host_identifiers,
-    compare_native_observations_json, compute_public_key_digest, compute_request_digest,
-    derive_arguments_digest, derive_executable_digest, derive_host_composite,
-    derive_host_declaration, derive_host_source_token, derive_linux_namespace_context_digest,
-    derive_linux_security_context_digest, derive_process_declaration, derive_process_identifier,
-    json_equal, linux_id_is_unambiguously_mapped, necessary_conditions, process_session_fit,
+    admit_and_validate_report, admit_identity_evidence_request,
+    admit_identity_evidence_request_value, admit_live_observation, admit_report_bytes,
+    bind_native_observation_report, build_identity_evidence_request,
+    build_possession_proof_transcript, canonical_sha256_value, check_import_collisions,
+    compare_host_identifiers, compare_native_observations_json, compute_public_key_digest,
+    compute_request_digest, derive_arguments_digest, derive_executable_digest,
+    derive_host_composite, derive_host_declaration, derive_host_source_token,
+    derive_linux_namespace_context_digest, derive_linux_security_context_digest,
+    derive_process_declaration, derive_process_identifier, json_equal,
+    linux_id_is_unambiguously_mapped, necessary_conditions, process_session_fit,
     project_host_scope_urn, project_to_local_process_session_process_json, to_uuid_v8,
     validate_host_source_value, validate_namespace, validate_observation_shape,
     validate_provenance_dag, validate_report_shape, validate_session_bundle_shape,
     CryptoProfileStatus, FreshValue, HostComparePolicy, HostCompareSide, HostDeclarationProperties,
     HostScopeDescriptor, HostSource, IssuedFreshValue, Principal, ProcessDeclarationProperties,
     ProcessIdentifierInput, ProfileRef, ReplayClaimOutcome, RequestAdmissionContext,
-    RequestInputReport, RequestReplayStore, SignatureVerifier, SignatureVerifyResult,
-    SourceFileKind, LOCAL_PROCESS_SESSION_PROFILE_ID, LOCAL_PROCESS_SESSION_PROFILE_REVISION,
-    NATIVE_PROCESS_OBSERVATION_PROFILE_ID, NATIVE_PROCESS_OBSERVATION_PROFILE_REVISION,
-    START_IDENTITY_PROFILE_REVISION,
+    RequestBuildInput, RequestInputReport, RequestReplayStore, RequestTool, SessionKeyBindingMode,
+    SignatureVerifier, SignatureVerifyResult, SourceFileKind, LOCAL_PROCESS_SESSION_PROFILE_ID,
+    LOCAL_PROCESS_SESSION_PROFILE_REVISION, NATIVE_PROCESS_OBSERVATION_PROFILE_ID,
+    NATIVE_PROCESS_OBSERVATION_PROFILE_REVISION, START_IDENTITY_PROFILE_REVISION,
 };
 
 fn emit_line(record: &Value) {
@@ -1118,4 +1120,93 @@ fn run_request_v0_vectors(req_corpus_dir: &Path) {
             }
         }
     }
+
+    // Shared positive case: large ordinary labels containing <, >, & within
+    // both 256 KiB inner and 320 KiB outer canonical caps.
+    let ex_path = req_corpus_dir.join("examples/observed-host-deferred-key.json");
+    let ex_val: Value = serde_json::from_slice(&fs::read(&ex_path).unwrap()).unwrap();
+    let html_label = "collector<a&b>".repeat(36);
+    let mut big_report = ex_val["evidence"]["report"].clone();
+    let base_ev = big_report["evidence"][0].clone();
+    let mut big_items = Vec::with_capacity(166);
+    for i in 0..166 {
+        let mut item = base_ev.clone();
+        item["id"] = Value::String(format!("ev-host-{i:04}"));
+        item["source"] = Value::String(html_label.clone());
+        item["collector"] = Value::String(html_label.clone());
+        big_items.push(item);
+    }
+    big_report["evidence"] = Value::Array(big_items);
+    let big_fv = FreshValue {
+        value: ex_val["fresh_value"]["value"].as_str().unwrap().to_string(),
+        issuer: parse_principal(&ex_val["fresh_value"]["issuer"]),
+        issued_at: ex_val["fresh_value"]["issued_at"]
+            .as_str()
+            .unwrap()
+            .to_string(),
+        expires_at: ex_val["fresh_value"]["expires_at"]
+            .as_str()
+            .unwrap()
+            .to_string(),
+    };
+    let big_aud = parse_principal(&ex_val["audience"]);
+    let big_built = build_identity_evidence_request(&RequestBuildInput {
+        request_id: ex_val["request_id"].as_str().unwrap().to_string(),
+        created_at: ex_val["created_at"].as_str().unwrap().to_string(),
+        audience: big_aud.clone(),
+        fresh_value: big_fv.clone(),
+        report: big_report,
+        tool: RequestTool {
+            name: ex_val["tool"]["name"].as_str().unwrap().to_string(),
+            version: ex_val["tool"]["version"].as_str().unwrap().to_string(),
+        },
+        session_key_mode: SessionKeyBindingMode::Deferred,
+        session_key: None,
+        proof: None,
+    })
+    .expect("build large HTML-char request");
+    let mut big_methods = BTreeMap::new();
+    big_methods.insert(
+        ProfileRef::new(
+            "urn:3leaps:identity-evidence:host-identifier:v0",
+            "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        ),
+        "os-observation".to_string(),
+    );
+    let big_store = FixedRequestReplayStore(ReplayClaimOutcome::Claimed);
+    let big_ctx = RequestAdmissionContext {
+        expected_audience: big_aud.clone(),
+        expected_issuer: big_fv.issuer.clone(),
+        issued_fresh_values: vec![IssuedFreshValue {
+            fresh_value: big_fv.clone(),
+            audience: big_aud.clone(),
+        }],
+        now_utc: "2026-11-30T12:00:15Z".to_string(),
+        commit_now_utc: None,
+        profile_methods: big_methods,
+        input_reports: BTreeMap::new(),
+        crypto_profile_status: CryptoProfileStatus::NotSelected,
+        accepted_suites: Vec::new(),
+        accepted_key_representations: Vec::new(),
+        verifier: None,
+        supplied_public_key: None,
+        supplied_signature: None,
+        replay_store: Some(&big_store),
+        max_fresh_value_seconds: None,
+        max_future_skew_seconds: None,
+    };
+    let big_by_bytes = admit_identity_evidence_request(&big_built.canonical_bytes, &big_ctx)
+        .expect("admit large HTML-char request bytes");
+    let big_by_val = admit_identity_evidence_request_value(&big_built.value, &big_ctx)
+        .expect("admit large HTML-char request value");
+    emit_line(&json!({
+        "suite": "request-large-html",
+        "id": "build-and-admit",
+        "outcome": "admit",
+        "canonical_len": big_built.canonical_bytes.len(),
+        "envelope_digest_bytes": big_by_bytes.envelope_digest,
+        "request_digest_bytes": big_by_bytes.request_digest,
+        "envelope_digest_value": big_by_val.envelope_digest,
+        "request_digest_value": big_by_val.request_digest,
+    }));
 }

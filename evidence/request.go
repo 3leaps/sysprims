@@ -3,6 +3,7 @@
 package evidence
 
 import (
+	"bytes"
 	"encoding/json"
 	"io"
 	"sync"
@@ -308,6 +309,21 @@ func requestWireLimits() canon.Limits {
 	return l
 }
 
+// maxInternalRequestEncodeBytes bounds the intermediate Go encoding/json buffer
+// passed into the JCS canonicalizer when canonicalizing in-memory values. Even
+// with HTML escaping disabled, encoding/json encodes \b/\f as 6-byte
+// \u0008/\u000c (3x expansion vs RFC 8785) and \u2028/\u2029 (2x); a 4x bound
+// accommodates any canonical-<=MaxRequestBytes envelope while keeping internal
+// canonicalizer work strictly bounded.
+const maxInternalRequestEncodeBytes = MaxRequestBytes * 4
+
+func requestInternalEncodeLimits() canon.Limits {
+	l := canon.DefaultLimits()
+	l.MaxBytes = maxInternalRequestEncodeBytes
+	l.MaxDepth = MaxRequestJSONDepth
+	return l
+}
+
 func isSafeProfileID(s string) bool {
 	if len(s) == 0 || len(s) > 512 {
 		return false
@@ -599,11 +615,17 @@ func extractReceivedInnerReportBytes(raw []byte) (int, bool) {
 }
 
 func marshalCanonicalRequestJSON(v any) ([]byte, error) {
-	raw, err := json.Marshal(v)
-	if err != nil {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
 		return nil, newRefusal("request-wire-invalid")
 	}
-	canonicalBytes, err := canon.Canonicalize(canon.JCS, raw, requestWireLimits())
+	raw := bytes.TrimSuffix(buf.Bytes(), []byte{'\n'})
+	if len(raw) > maxInternalRequestEncodeBytes {
+		return nil, newRefusal("request-wire-invalid")
+	}
+	canonicalBytes, err := canon.Canonicalize(canon.JCS, raw, requestInternalEncodeLimits())
 	if err != nil {
 		return nil, newRefusal("request-wire-invalid")
 	}

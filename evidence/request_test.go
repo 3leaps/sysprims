@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -543,5 +544,170 @@ func TestBuildIdentityEvidenceRequestRoundtrip(t *testing.T) {
 	}
 	if built.Digest != want.Digest {
 		t.Fatalf("built digest %s != example digest %s", built.Digest, want.Digest)
+	}
+}
+
+func TestLargeHTMLCharsWithinLimitsBuildAndAdmitBothEntrypoints(t *testing.T) {
+	root := requestCorpusRoot(t)
+	raw, err := os.ReadFile(filepath.Join(root, "examples", "observed-host-deferred-key.json"))
+	if err != nil {
+		t.Fatalf("read example: %v", err)
+	}
+	var ex map[string]any
+	if err := json.Unmarshal(raw, &ex); err != nil {
+		t.Fatalf("unmarshal example: %v", err)
+	}
+
+	label := strings.Repeat("collector<a&b>", 36) // 504 bytes (<= 512 schema limit)
+	makeReportWithItems := func(count int) map[string]any {
+		var exCopy map[string]any
+		if err := json.Unmarshal(raw, &exCopy); err != nil {
+			t.Fatalf("unmarshal copy: %v", err)
+		}
+		rep := exCopy["evidence"].(map[string]any)["report"].(map[string]any)
+		baseItem := rep["evidence"].([]any)[0].(map[string]any)
+		items := make([]any, 0, count)
+		for i := 0; i < count; i++ {
+			item := make(map[string]any, len(baseItem))
+			for k, v := range baseItem {
+				item[k] = v
+			}
+			item["id"] = fmt.Sprintf("ev-host-%04d", i)
+			item["source"] = label
+			item["collector"] = label
+			items = append(items, item)
+		}
+		rep["evidence"] = items
+		return rep
+	}
+	report := makeReportWithItems(166)
+
+	fvMap := ex["fresh_value"].(map[string]any)
+	toolMap := ex["tool"].(map[string]any)
+	audience := parsePrincipal(ex["audience"])
+	fv := evidence.FreshValue{
+		Value:     fvMap["value"].(string),
+		Issuer:    parsePrincipal(fvMap["issuer"]),
+		IssuedAt:  fvMap["issued_at"].(string),
+		ExpiresAt: fvMap["expires_at"].(string),
+	}
+	tool := evidence.RequestTool{
+		Name:    toolMap["name"].(string),
+		Version: toolMap["version"].(string),
+	}
+
+	built, err := evidence.BuildIdentityEvidenceRequest(evidence.RequestBuildInput{
+		RequestID:      ex["request_id"].(string),
+		CreatedAt:      ex["created_at"].(string),
+		Audience:       audience,
+		FreshValue:     fv,
+		Report:         report,
+		Tool:           tool,
+		SessionKeyMode: evidence.SessionKeyDeferred,
+	})
+	if err != nil {
+		t.Fatalf("BuildIdentityEvidenceRequest failed for large valid HTML-char payload: %v", err)
+	}
+	if len(built.CanonicalBytes) <= 200_000 || len(built.CanonicalBytes) > evidence.MaxRequestBytes {
+		t.Fatalf("unexpected canonical request len: %d", len(built.CanonicalBytes))
+	}
+	innerCanon, err := evidence.MarshalCanonicalJSON(built.Value.(map[string]any)["evidence"].(map[string]any)["report"])
+	if err != nil || len(innerCanon) <= 200_000 || len(innerCanon) > evidence.MaxReportBytes {
+		t.Fatalf("unexpected inner report canonical len=%d err=%v", len(innerCanon), err)
+	}
+	// Confirm HTML-escaping json.Marshal would have bloated past MaxRequestBytes.
+	htmlEscaped, err := json.Marshal(built.Value)
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	if len(htmlEscaped) <= evidence.MaxRequestBytes {
+		t.Fatalf("expected HTML-escaped json.Marshal len (%d) > MaxRequestBytes (%d)", len(htmlEscaped), evidence.MaxRequestBytes)
+	}
+
+	rawWire, err := evidence.AdmitRequestBytes(built.CanonicalBytes)
+	if err != nil {
+		t.Fatalf("AdmitRequestBytes: %v", err)
+	}
+	if rawWire.Digest != built.Digest {
+		t.Fatalf("raw wire digest %s != built %s", rawWire.Digest, built.Digest)
+	}
+
+	makeCtx := func(store evidence.RequestReplayStore) evidence.RequestAdmissionContext {
+		return evidence.RequestAdmissionContext{
+			ExpectedAudience: audience,
+			ExpectedIssuer:   fv.Issuer,
+			IssuedFreshValues: []evidence.IssuedFreshValue{
+				{FreshValue: fv, Audience: audience},
+			},
+			NowUTC: "2026-11-30T12:00:15Z",
+			ProfileMethods: map[evidence.ProfileRef]string{
+				{
+					ID:       "urn:3leaps:identity-evidence:host-identifier:v0",
+					Revision: "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+				}: "os-observation",
+			},
+			CryptoProfileStatus: evidence.CryptoProfileNotSelected,
+			ReplayStore:         store,
+		}
+	}
+
+	byBytes, err := evidence.AdmitIdentityEvidenceRequest(built.CanonicalBytes, makeCtx(evidence.NewInMemoryReplayStore()))
+	if err != nil {
+		t.Fatalf("AdmitIdentityEvidenceRequest failed: %v", err)
+	}
+	if byBytes.EnvelopeDigest != built.Digest {
+		t.Fatalf("bytes envelope digest %s != %s", byBytes.EnvelopeDigest, built.Digest)
+	}
+
+	byVal, err := evidence.AdmitIdentityEvidenceRequestValue(built.Value, makeCtx(evidence.NewInMemoryReplayStore()))
+	if err != nil {
+		t.Fatalf("AdmitIdentityEvidenceRequestValue failed: %v", err)
+	}
+	if byVal.EnvelopeDigest != byBytes.EnvelopeDigest || byVal.RequestDigest != byBytes.RequestDigest {
+		t.Fatalf("value vs bytes mismatch: %+v vs %+v", byVal, byBytes)
+	}
+
+	// Inner report exceeding 256 KiB must still be refused everywhere.
+	overReport := makeReportWithItems(205)
+
+	if _, err := evidence.BuildIdentityEvidenceRequest(evidence.RequestBuildInput{
+		RequestID:      ex["request_id"].(string),
+		CreatedAt:      ex["created_at"].(string),
+		Audience:       audience,
+		FreshValue:     fv,
+		Report:         overReport,
+		Tool:           tool,
+		SessionKeyMode: evidence.SessionKeyDeferred,
+	}); err == nil {
+		t.Fatalf("oversized inner report unexpectedly built")
+	} else if code, _ := evidence.RefusalCode(err); code != "request-wire-invalid" {
+		t.Fatalf("oversized build got %q, want request-wire-invalid", code)
+	}
+
+	overReq := make(map[string]any, len(built.Value.(map[string]any)))
+	for k, v := range built.Value.(map[string]any) {
+		overReq[k] = v
+	}
+	overEv := make(map[string]any)
+	for k, v := range built.Value.(map[string]any)["evidence"].(map[string]any) {
+		overEv[k] = v
+	}
+	overEv["report"] = overReport
+	overReq["evidence"] = overEv
+	if _, err := evidence.AdmitIdentityEvidenceRequestValue(overReq, makeCtx(evidence.NewInMemoryReplayStore())); err == nil {
+		t.Fatalf("oversized inner report value unexpectedly admitted")
+	} else if code, _ := evidence.RefusalCode(err); code != "request-wire-invalid" {
+		t.Fatalf("oversized value got %q, want request-wire-invalid", code)
+	}
+	var overBuf bytes.Buffer
+	overEnc := json.NewEncoder(&overBuf)
+	overEnc.SetEscapeHTML(false)
+	if err := overEnc.Encode(overReq); err != nil {
+		t.Fatalf("encode overReq: %v", err)
+	}
+	if _, err := evidence.AdmitIdentityEvidenceRequest(bytes.TrimSuffix(overBuf.Bytes(), []byte{'\n'}), makeCtx(evidence.NewInMemoryReplayStore())); err == nil {
+		t.Fatalf("oversized inner report bytes unexpectedly admitted")
+	} else if code, _ := evidence.RefusalCode(err); code != "request-wire-invalid" {
+		t.Fatalf("oversized bytes got %q, want request-wire-invalid", code)
 	}
 }

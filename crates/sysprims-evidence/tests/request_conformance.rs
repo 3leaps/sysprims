@@ -562,3 +562,167 @@ fn build_request_roundtrip_and_fresh_value_token_checks() {
             .digest
     );
 }
+
+#[test]
+fn large_html_chars_within_limits_build_and_admit_both_entrypoints() {
+    let dir = request_corpus_dir();
+    let example: Value = serde_json::from_slice(
+        &fs::read(dir.join("examples/observed-host-deferred-key.json")).unwrap(),
+    )
+    .unwrap();
+
+    let label = "collector<a&b>".repeat(36); // 504 bytes (<= 512 schema limit)
+    let base_ev = example["evidence"]["report"]["evidence"][0].clone();
+    let make_report_with_items = |count: usize| -> Value {
+        let mut rep = example["evidence"]["report"].clone();
+        let mut items = Vec::with_capacity(count);
+        for i in 0..count {
+            let mut item = base_ev.clone();
+            item["id"] = Value::String(format!("ev-host-{i:04}"));
+            item["source"] = Value::String(label.clone());
+            item["collector"] = Value::String(label.clone());
+            items.push(item);
+        }
+        rep["evidence"] = Value::Array(items);
+        rep
+    };
+    let report = make_report_with_items(166);
+
+    let fv = FreshValue {
+        value: example["fresh_value"]["value"]
+            .as_str()
+            .unwrap()
+            .to_string(),
+        issuer: parse_principal(&example["fresh_value"]["issuer"]),
+        issued_at: example["fresh_value"]["issued_at"]
+            .as_str()
+            .unwrap()
+            .to_string(),
+        expires_at: example["fresh_value"]["expires_at"]
+            .as_str()
+            .unwrap()
+            .to_string(),
+    };
+    let audience = parse_principal(&example["audience"]);
+    let tool = RequestTool {
+        name: example["tool"]["name"].as_str().unwrap().to_string(),
+        version: example["tool"]["version"].as_str().unwrap().to_string(),
+    };
+
+    let built = build_identity_evidence_request(&RequestBuildInput {
+        request_id: example["request_id"].as_str().unwrap().to_string(),
+        created_at: example["created_at"].as_str().unwrap().to_string(),
+        audience: audience.clone(),
+        fresh_value: fv.clone(),
+        report,
+        tool: tool.clone(),
+        session_key_mode: SessionKeyBindingMode::Deferred,
+        session_key: None,
+        proof: None,
+    })
+    .expect("large valid request within limits must build");
+
+    assert!(built.canonical_bytes.len() > 200_000);
+    assert!(built.canonical_bytes.len() <= MAX_REQUEST_BYTES);
+    let inner_canon =
+        sysprims_evidence::to_canonical_json_bytes(&built.value["evidence"]["report"])
+            .expect("canonicalize inner report");
+    assert!(inner_canon.len() > 200_000);
+    assert!(inner_canon.len() <= MAX_REPORT_BYTES);
+
+    let raw_wire = admit_request_bytes(&built.canonical_bytes).expect("raw wire admission");
+    assert_eq!(raw_wire.digest, built.digest);
+
+    let mut profile_methods = BTreeMap::new();
+    profile_methods.insert(
+        ProfileRef::new(
+            "urn:3leaps:identity-evidence:host-identifier:v0",
+            "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+        ),
+        "os-observation".to_string(),
+    );
+    fn make_ctx<'a>(
+        audience: &Principal,
+        fv: &FreshValue,
+        profile_methods: &BTreeMap<ProfileRef, String>,
+        store: &'a dyn RequestReplayStore,
+    ) -> RequestAdmissionContext<'a> {
+        RequestAdmissionContext {
+            expected_audience: audience.clone(),
+            expected_issuer: fv.issuer.clone(),
+            issued_fresh_values: vec![IssuedFreshValue {
+                fresh_value: fv.clone(),
+                audience: audience.clone(),
+            }],
+            now_utc: "2026-11-30T12:00:15Z".to_string(),
+            commit_now_utc: None,
+            profile_methods: profile_methods.clone(),
+            input_reports: BTreeMap::new(),
+            crypto_profile_status: CryptoProfileStatus::NotSelected,
+            accepted_suites: Vec::new(),
+            accepted_key_representations: Vec::new(),
+            verifier: None,
+            supplied_public_key: None,
+            supplied_signature: None,
+            replay_store: Some(store),
+            max_fresh_value_seconds: None,
+            max_future_skew_seconds: None,
+        }
+    }
+
+    let store_bytes = InMemoryReplayStore::new();
+    let by_bytes = admit_identity_evidence_request(
+        &built.canonical_bytes,
+        &make_ctx(&audience, &fv, &profile_methods, &store_bytes),
+    )
+    .expect("full byte admission must succeed");
+    assert_eq!(by_bytes.envelope_digest, built.digest);
+
+    let store_val = InMemoryReplayStore::new();
+    let by_val = admit_identity_evidence_request_value(
+        &built.value,
+        &make_ctx(&audience, &fv, &profile_methods, &store_val),
+    )
+    .expect("full value admission must succeed");
+    assert_eq!(by_val.envelope_digest, by_bytes.envelope_digest);
+    assert_eq!(by_val.request_digest, by_bytes.request_digest);
+
+    // Inner report exceeding 256 KiB must still be refused everywhere.
+    let over_report = make_report_with_items(205);
+    let over_err = build_identity_evidence_request(&RequestBuildInput {
+        request_id: example["request_id"].as_str().unwrap().to_string(),
+        created_at: example["created_at"].as_str().unwrap().to_string(),
+        audience: audience.clone(),
+        fresh_value: fv.clone(),
+        report: over_report.clone(),
+        tool,
+        session_key_mode: SessionKeyBindingMode::Deferred,
+        session_key: None,
+        proof: None,
+    })
+    .unwrap_err();
+    assert_eq!(over_err.code(), "request-wire-invalid");
+
+    let mut over_req = built.value.clone();
+    over_req["evidence"]["report"] = over_report;
+    let store_over = InMemoryReplayStore::new();
+    assert_eq!(
+        admit_identity_evidence_request_value(
+            &over_req,
+            &make_ctx(&audience, &fv, &profile_methods, &store_over)
+        )
+        .unwrap_err()
+        .code(),
+        "request-wire-invalid"
+    );
+    let over_raw = serde_json::to_vec(&over_req).unwrap();
+    assert_eq!(
+        admit_identity_evidence_request(
+            &over_raw,
+            &make_ctx(&audience, &fv, &profile_methods, &store_over)
+        )
+        .unwrap_err()
+        .code(),
+        "request-wire-invalid"
+    );
+}

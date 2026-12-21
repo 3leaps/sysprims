@@ -1236,4 +1236,78 @@ func runRequestV0Vectors(reqCorpusDir string) {
 			})
 		}
 	}
+
+	// Shared positive case: large ordinary labels containing <, >, & within
+	// both 256 KiB inner and 320 KiB outer canonical caps.
+	bigEx := mustReadJSON(filepath.Join(reqCorpusDir, "examples", "observed-host-deferred-key.json")).(map[string]any)
+	htmlLabel := strings.Repeat("collector<a&b>", 36)
+	bigReport := bigEx["evidence"].(map[string]any)["report"].(map[string]any)
+	baseEv := bigReport["evidence"].([]any)[0].(map[string]any)
+	bigItems := make([]any, 0, 166)
+	for i := 0; i < 166; i++ {
+		item := make(map[string]any, len(baseEv))
+		for k, v := range baseEv {
+			item[k] = v
+		}
+		item["id"] = fmt.Sprintf("ev-host-%04d", i)
+		item["source"] = htmlLabel
+		item["collector"] = htmlLabel
+		bigItems = append(bigItems, item)
+	}
+	bigReport["evidence"] = bigItems
+	bigFVMap := bigEx["fresh_value"].(map[string]any)
+	bigToolMap := bigEx["tool"].(map[string]any)
+	bigAud := parsePrincipal(bigEx["audience"])
+	bigFV := evidence.FreshValue{
+		Value:     bigFVMap["value"].(string),
+		Issuer:    parsePrincipal(bigFVMap["issuer"]),
+		IssuedAt:  bigFVMap["issued_at"].(string),
+		ExpiresAt: bigFVMap["expires_at"].(string),
+	}
+	bigBuilt, err := evidence.BuildIdentityEvidenceRequest(evidence.RequestBuildInput{
+		RequestID:      bigEx["request_id"].(string),
+		CreatedAt:      bigEx["created_at"].(string),
+		Audience:       bigAud,
+		FreshValue:     bigFV,
+		Report:         bigReport,
+		Tool:           evidence.RequestTool{Name: bigToolMap["name"].(string), Version: bigToolMap["version"].(string)},
+		SessionKeyMode: evidence.SessionKeyDeferred,
+	})
+	if err != nil {
+		panic(fmt.Sprintf("build large HTML-char request: %v", err))
+	}
+	bigCtx := evidence.RequestAdmissionContext{
+		ExpectedAudience: bigAud,
+		ExpectedIssuer:   bigFV.Issuer,
+		IssuedFreshValues: []evidence.IssuedFreshValue{
+			{FreshValue: bigFV, Audience: bigAud},
+		},
+		NowUTC: "2026-11-30T12:00:15Z",
+		ProfileMethods: map[evidence.ProfileRef]string{
+			{
+				ID:       "urn:3leaps:identity-evidence:host-identifier:v0",
+				Revision: "sha256:7639445217f76c2ffa1d0f4a48844279f891240750e2dc61b9b5740304c81076",
+			}: "os-observation",
+		},
+		CryptoProfileStatus: evidence.CryptoProfileNotSelected,
+		ReplayStore:         fixedRequestReplayStore{evidence.ReplayClaimed},
+	}
+	bigByBytes, err := evidence.AdmitIdentityEvidenceRequest(bigBuilt.CanonicalBytes, bigCtx)
+	if err != nil {
+		panic(fmt.Sprintf("admit large HTML-char request bytes: %v", err))
+	}
+	bigByVal, err := evidence.AdmitIdentityEvidenceRequestValue(bigBuilt.Value, bigCtx)
+	if err != nil {
+		panic(fmt.Sprintf("admit large HTML-char request value: %v", err))
+	}
+	emitLine(map[string]any{
+		"suite":                 "request-large-html",
+		"id":                    "build-and-admit",
+		"outcome":               "admit",
+		"canonical_len":         len(bigBuilt.CanonicalBytes),
+		"envelope_digest_bytes": bigByBytes.EnvelopeDigest,
+		"request_digest_bytes":  bigByBytes.RequestDigest,
+		"envelope_digest_value": bigByVal.EnvelopeDigest,
+		"request_digest_value":  bigByVal.RequestDigest,
+	})
 }

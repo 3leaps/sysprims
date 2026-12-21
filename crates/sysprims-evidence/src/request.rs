@@ -408,6 +408,19 @@ fn request_wire_limits() -> Limits {
     }
 }
 
+/// Upper bound on intermediate `serde_json::to_vec` bytes passed to the JCS
+/// canonicalizer for in-memory request values. Keeps received-wire caps on
+/// actual received bytes while bounding internal canonicalization work.
+const MAX_INTERNAL_REQUEST_ENCODE_BYTES: usize = MAX_REQUEST_BYTES * 4;
+
+fn request_internal_encode_limits() -> Limits {
+    Limits {
+        max_bytes: MAX_INTERNAL_REQUEST_ENCODE_BYTES,
+        max_depth: MAX_REQUEST_JSON_DEPTH,
+        ..Limits::default()
+    }
+}
+
 fn is_safe_profile_id(s: &str) -> bool {
     let b = s.as_bytes();
     (1..=512).contains(&b.len()) && b.iter().all(|&c| (0x21..=0x7E).contains(&c))
@@ -662,7 +675,10 @@ fn extract_received_inner_report_bytes(raw: &[u8]) -> Option<usize> {
 
 fn to_canonical_request_bytes(value: &Value) -> Result<Vec<u8>, EvidenceError> {
     let raw = serde_json::to_vec(value).map_err(|_| err_req("request-wire-invalid"))?;
-    let canonical = canonprims_json::canonicalize(&raw, &request_wire_limits())
+    if raw.len() > MAX_INTERNAL_REQUEST_ENCODE_BYTES {
+        return Err(err_req("request-wire-invalid"));
+    }
+    let canonical = canonprims_json::canonicalize(&raw, &request_internal_encode_limits())
         .map_err(|_| err_req("request-wire-invalid"))?;
     if canonical.len() > MAX_REQUEST_BYTES {
         return Err(err_req("request-wire-invalid"));
