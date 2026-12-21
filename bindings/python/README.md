@@ -1,13 +1,29 @@
 # sysprims (Python)
 
-Cross-platform process inspection, signal dispatch, session and process-group
-containment, timeout execution, and RFC 5545 recurrence (`contract: recurrence/v0`)
-primitives backed by the Rust `sysprims` crates via a `cp310-abi3` extension module.
+Cross-platform process inspection, signal dispatch and graceful shutdown
+(`SignalManager`), session and process-group containment, timeout execution,
+RFC 5545 recurrence (`contract: recurrence/v0`), and identity evidence/live OS
+observation backed by Rust via a prebuilt `cp310-abi3` extension module.
 
 ## Installation
 
 ```bash
-pip install sysprims==0.7.0
+pip install sysprims==0.7.1
+```
+
+## Quick Start
+
+```python
+import os
+import sysprims
+
+# Inspect the current process and run a command with group-by-default timeout
+info = sysprims.proc_get(os.getpid())
+res = sysprims.run_with_timeout("sleep", ["10"], timeout_ms=200)
+print(info["name"], res["status"])
+
+# Policy-driven graceful shutdown manager
+manager = sysprims.SignalManager(sysprims.SignalManagerPolicy(subscriptions=("int", "term")))
 ```
 
 ## Platform Support
@@ -36,7 +52,7 @@ A source distribution (`sdist`) is also published on PyPI.
   `interpret_observed_exit`, `CatalogError`.
 - **Process inspection & trees**: `proc_get`, `process_list`, `listening_ports`,
   `list_fds`, `descendants`, `kill_descendants`, `guard_step`, `ancestors`, `wait_pid`.
-- **Session & self introspection**: `self_pgid`, `self_sid`, `run_setsid`, `run_nohup`.
+- **Session & self introspection**: `self_getpgid`, `self_getsid`, `run_setsid`, `run_nohup`.
 - **Signals & lifecycle**: `signal_send`, `signal_send_group`, `terminate`, `force_kill`,
   `kill_many`, `terminate_many`, `force_kill_many`, `SignalManager`,
   `SignalManagerReducer`, `SignalManagerPolicy`, `SignalManagerError`.
@@ -44,6 +60,15 @@ A source distribution (`sdist`) is also published on PyPI.
   `spawn_contained`, `ContainedProcess`.
 - **Recurrence (`contract: recurrence/v0`)**: `RecurrenceRule`, `RecurrenceRefusal`,
   `RecurrenceQueryError`, `tzdb_version`, `RECURRENCE_CORPUS_DIGEST`, `RECURRENCE_CONTRACT`.
+- **Identity evidence & live observation (`identity-evidence/v0`, `identity-evidence-request/v0`)**:
+  `admit_report_bytes`, `admit_and_validate_report`, `compare_host_identifiers`,
+  `compare_native_observations`, `collect_host_identifier`,
+  `collect_process_identifier`, `observe_process`, `build_observation_report`,
+  `admit_request_bytes`, `validate_request_shape`, `is_valid_fresh_value_token`,
+  `compute_public_key_digest`, `compute_request_digest`,
+  `build_possession_proof_transcript`, `build_identity_evidence_request`,
+  `admit_identity_evidence_request`, `admit_identity_evidence_request_value`,
+  `InMemoryReplayStore`, `EvidenceError`.
 
 ## License
 

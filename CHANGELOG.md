@@ -10,11 +10,52 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-21
+
+### Added
+
+- `identity-evidence-request/v0` across Rust (`sysprims-evidence`), pure Go
+  (`evidence`, `CGO_ENABLED=0`), Python (`PyO3`), and TypeScript (`N-API`,
+  Node and Bun): envelope builder, wire and value admission, request and
+  public-key digest derivation, possession-proof transcript construction,
+  `InMemoryReplayStore`, and custom replay store and signature verifier
+  callbacks.
+- Python and TypeScript bindings for `identity-evidence/v0` (`admit_report_bytes`,
+  `admit_and_validate_report`, `compare_host_identifiers`,
+  `compare_native_observations` and TypeScript camelCase equivalents) and live
+  OS `procobserve` collectors (`collect_host_identifier`,
+  `collect_process_identifier`, `observe_process`, `build_observation_report`).
+- Full 4-way conformance coverage across all 62 `identity-evidence-request/v0`
+  admission vectors, derivations, examples, and 194 `identity-evidence/v0`
+  wire, example, report shape/semantic/DAG, host comparison, and native
+  observation comparison vectors, plus a 443-line Rust/Go NDJSON crosscheck in
+  CI.
+- Pure-Go `proc` parity with `v0.7.0`: `ControllingTTY`
+  (`ProcessOptions.IncludeControllingTTY`), `ProcessCWD`,
+  `HostMemoryPressure`, `ProcessOptions.OmitCmdline`, and `ChildPIDs`.
+- Python and TypeScript `SignalManager`, `SignalManagerReducer`,
+  `SignalManagerPolicy`, and `SignalManagerError` backed by
+  `sysprims_signal::manager`, verified against all 36 shared
+  `reducer.vectors.json` conformance vectors.
+- TypeScript async `runWithTimeout` and RFC 5545 `RecurrenceRule`
+  (`contract: recurrence/v0`) bindings with `tzdbVersion`,
+  `recurrenceContract`, and `recurrenceCorpusDigest`.
+- Prebuilt `musllinux_1_2` (`x86_64`, `aarch64`) and `win_arm64` Python
+  `cp310-abi3` wheels, lazy TypeScript native addon loading with
+  `bun build --compile` standalone binary support, and updated support matrix
+  documentation.
+
+### Fixed
+
+- `sysprims-timeout` (Unix): exit the post-signal grace period early once the
+  containment process group is confirmed empty (including Linux zombie-reaped
+  leaders), avoid spurious `kill_after` sleeps, and report
+  `TimeoutOutcome::TimedOut.escalated` accurately.
+
 ### Changed
 
-- Removed temporary `.goneat/dependencies.yaml` cooling exceptions for `serde`,
-  `serde_core`, and `serde_derive` `1.0.230` following expiration of the 7-day
-  cooling window.
+- Removed expired dependency cooling exceptions for `serde`, `serde_core`, and
+  `serde_derive` `1.0.230` following expiration of the 7-day cooling window.
 
 ## [0.7.0] - 2026-12-15
 
@@ -1286,7 +1327,8 @@ TypeScript bindings parity release for proc/ports/signals. Node.js developers no
   - Signal tests now use deterministic patterns: reject pid=0, spawn-and-kill for terminate/forceKill
   - Eliminates flakiness from arbitrary PIDs that may exist on CI runners
 
-[Unreleased]: https://github.com/3leaps/sysprims/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/3leaps/sysprims/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/3leaps/sysprims/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/3leaps/sysprims/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/3leaps/sysprims/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/3leaps/sysprims/compare/v0.5.3...v0.6.0

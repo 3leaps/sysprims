@@ -1,6 +1,19 @@
 # sysprims (TypeScript bindings)
 
-TypeScript bindings for sysprims using a Node-API (N-API) native addon.
+Cross-platform process inspection, group-by-default async timeouts, graceful
+signal management (`SignalManager`), RFC 5545 recurrence
+(`contract: recurrence/v0`), and identity evidence/live OS observation for
+Node.js (>= 18) and Bun (>= 1.3, including standalone `bun build --compile`
+binaries), backed by a lazy-loaded Rust Node-API (N-API) native addon.
+
+## Installation
+
+```bash
+npm install @3leaps/sysprims@0.7.1
+```
+
+The package and its platform-specific native packages are published from the
+verified `v0.7.1` repository tag.
 
 ## Platform Support
 
@@ -33,54 +46,19 @@ prebuilds are absent; calling a native API then throws a typed `SysprimsError`
 `SysprimsErrorCode.ResourceUnavailable` when the platform addon is absent)
 naming the platform and expected package.
 
-## Installation
-
-```bash
-npm install @3leaps/sysprims@0.7.0
-```
-
-The package and its platform-specific native packages are published from the
-verified `v0.7.0` repository tag.
-
-For local development from this repository:
-
-```bash
-npm install
-npm run build
-npm run build:test
-```
-
-Native prebuild artifacts are produced by the repository release workflows.
-
-### Repository Public API Drift Checks
-
-The checked-in [public API reference](docs/public-api.md) is generated from
-emitted declarations and checked against the reviewed capability contract and
-the N-API inventory.
-
-These are repository-development commands. The generator scripts are not part
-of the published runtime package.
-
-```bash
-npm run api:generate      # update docs/public-api.md
-npm run api:check         # generate in a temporary directory and compare
-npm run api:check:native  # also require and inspect a built local addon
-```
-
-Run `npm run build:native` before `api:check:native`. The regular check inspects
-the addon automatically when one is available and otherwise validates the
-static, source-independent N-API contract used by pull requests without native
-artifacts.
-
-`make typescript-api-check` remains a standalone repository target rather than
-part of `make check`: the general Rust gate does not install Node dependencies.
-Pull-request CI installs dev tooling with `npm install --omit=optional` before
-the drift check because release-prep branches reference same-version platform
-packages before those packages exist in the npm registry.
-
 ## API
 
-### Managed contained spawn
+See the generated [Public API Reference](docs/public-api.md) for full
+signatures and exported types.
+
+### Timeout Execution
+
+Non-blocking subprocess execution with deadline enforcement and group
+escalation on the native async worker pool (never blocks the JS event loop):
+
+- `runWithTimeout(command, args, options)` -- returns `Promise<TimeoutResult>`
+
+### Managed Contained Spawn
 
 `spawnContained(argv, options?)` returns a `ContainedProcess` with async
 `identity()`, `poll()`, `wait()`, `terminate()`, and `close()` methods, plus
@@ -120,6 +98,43 @@ deadline enforcement; the separate `timed_out` field records cleanup reap timeou
 
 Successful close is idempotent. A failed close preserves the handle for retry.
 Finalizers are a leak backstop; close explicitly for deterministic disposal.
+
+### Graceful Shutdown (`SignalManager`)
+
+Policy-driven signal subscriptions with shutdown grace deadlines, reload hooks,
+optional double-tap force-exit, and sticky stop that restores prior
+dispositions:
+
+- `SignalManager`, `SignalManagerReducer`, `SignalManagerError`,
+  `signalManagerDoubleTapDefaults` (configured with the `SignalManagerPolicy`
+  type)
+
+### Recurrence (`contract: recurrence/v0`)
+
+Deterministic RFC 5545 schedule expansion backed by an embedded IANA TZDB
+bundle (`2026e`):
+
+- `RecurrenceRule`, `RecurrenceRefusal`, `RecurrenceQueryError`,
+  `RECURRENCE_REFUSAL_REASONS`
+- `tzdbVersion()`, `recurrenceContract()`, `recurrenceCorpusDigest()`
+
+### Identity Evidence & Live Observation (`identity-evidence/v0`, `identity-evidence-request/v0`)
+
+Portable report and request admission, canonical digests, possession-proof
+transcripts, atomic dual-key replay protection, and live OS process/host
+observation:
+
+- **Report admission & comparison**: `admitReportBytes`,
+  `admitAndValidateReport`, `compareHostIdentifiers`,
+  `compareNativeObservations`
+- **Live OS observation**: `collectHostIdentifier`, `collectProcessIdentifier`,
+  `observeProcess`, `buildObservationReport`
+- **Request building & fail-closed admission**: `admitRequestBytes`,
+  `validateRequestShape`, `isValidFreshValueToken`, `computePublicKeyDigest`,
+  `computeRequestDigest`, `buildPossessionProofTranscript`,
+  `buildIdentityEvidenceRequest`, `admitIdentityEvidenceRequest`,
+  `admitIdentityEvidenceRequestValue`, `InMemoryReplayStore`,
+  `evidenceConstants`, `EvidenceError`
 
 ### Process Inspection
 
@@ -204,3 +219,41 @@ true` blocks the calling thread.
 These bindings call into a process-control library. Validate PIDs from external
 input and avoid process-group signalling unless the target group is explicitly
 owned and understood.
+
+## Development
+
+For local development from this repository:
+
+```bash
+npm install
+npm run build
+npm run build:test
+```
+
+Native prebuild artifacts are produced by the repository release workflows.
+
+### Repository Public API Drift Checks
+
+The checked-in [public API reference](docs/public-api.md) is generated from
+emitted declarations and checked against the reviewed capability contract and
+the N-API inventory.
+
+These are repository-development commands. The generator scripts are not part
+of the published runtime package.
+
+```bash
+npm run api:generate      # update docs/public-api.md
+npm run api:check         # generate in a temporary directory and compare
+npm run api:check:native  # also require and inspect a built local addon
+```
+
+Run `npm run build:native` before `api:check:native`. The regular check inspects
+the addon automatically when one is available and otherwise validates the
+static, source-independent N-API contract used by pull requests without native
+artifacts.
+
+`make typescript-api-check` remains a standalone repository target rather than
+part of `make check`: the general Rust gate does not install Node dependencies.
+Pull-request CI installs dev tooling with `npm install --omit=optional` before
+the drift check because release-prep branches reference same-version platform
+packages before those packages exist in the npm registry.
