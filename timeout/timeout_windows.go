@@ -1133,6 +1133,20 @@ func runWindowsForegroundWithTimeout(ctx context.Context, command string, args [
 	return res, nil
 }
 
+func waitBounded(ch <-chan struct{}, d time.Duration) bool {
+	if ch == nil {
+		return true
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ch:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
 func isProcessLive(pid uint32) (bool, error) {
 	if pid == 0 || pid > MaxSafePID {
 		return false, syserror.InvalidArgument("pid must be in 1..=2147483647")
