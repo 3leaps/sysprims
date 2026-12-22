@@ -5,6 +5,7 @@
 package timeout_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -191,6 +192,180 @@ func TestUnixRunWithTimeoutPostSpawnErrorPreservesStartupAndCompletion(t *testin
 		}
 		if res.Completion == nil || res.Completion.Status != "unknown" {
 			t.Fatalf("expected explicit Completion=unknown on observation failure, got %+v", res.Completion)
+		}
+	})
+}
+
+func TestUnixLaunchChannel(t *testing.T) {
+	// 1. Delivers identity + PGID/SessionID while child is still running;
+	// receiver can cancel ctx immediately (e.g. persistence error) and trigger
+	// bounded group cleanup. Channel stays open (caller-owned).
+	t.Run("live_delivery_and_caller_cancel", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		ch := make(chan timeout.UnixLaunchInfo, 1)
+		cfg := timeout.DefaultTimeoutConfig()
+		cfg.KillAfter = 100 * time.Millisecond
+		cfg.UnixLaunch = ch
+
+		done := make(chan struct{})
+		var res *timeout.TimeoutResult
+		var runErr error
+		go func() {
+			defer close(done)
+			res, runErr = timeout.RunWithTimeoutContext(ctx, "sleep", []string{"10"}, 10*time.Second, cfg)
+		}()
+
+		select {
+		case info := <-ch:
+			if info.Identity.PID == 0 {
+				t.Fatalf("expected non-zero PID in UnixLaunchInfo, got %+v", info)
+			}
+			if info.PGID != info.Identity.PID || info.SessionID != info.Identity.PID {
+				t.Fatalf("expected structural PGID==SID==PID, got %+v", info)
+			}
+			// Simulate host persistence failure by canceling the run context.
+			cancel()
+		case <-time.After(3 * time.Second):
+			t.Fatal("timed out waiting for UnixLaunchInfo while child was running")
+		}
+
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Fatal("RunWithTimeoutContext did not terminate promptly after cancel")
+		}
+		if runErr != nil {
+			t.Fatalf("unexpected error: %v", runErr)
+		}
+		if res == nil || !res.TimedOut() || res.ChildState != timeout.ChildStateStarted {
+			t.Fatalf("expected timed_out + started, got %+v", res)
+		}
+		if res.Completion == nil || (res.Completion.Status != "empty" && res.Completion.Status != "unknown") {
+			t.Fatalf("expected empty/unknown Completion, got %+v", res.Completion)
+		}
+		// Verify channel was NOT closed by sysprims and no second send occurred.
+		select {
+		case extra, ok := <-ch:
+			t.Fatalf("expected caller-owned channel open with no second send, got extra=%+v ok=%v", extra, ok)
+		default:
+		}
+	})
+
+	// 2. Stalled observer (never reads ch) + writing child under timeout and cancellation:
+	// timeout and bounded stdout capture proceed without blocking.
+	t.Run("stalled_observer_writing_child_under_timeout", func(t *testing.T) {
+		ch := make(chan timeout.UnixLaunchInfo, 1)
+		cfg := timeout.DefaultTimeoutConfig()
+		cfg.KillAfter = 80 * time.Millisecond
+		cfg.MaxStdoutBytes = 4096
+		cfg.UnixLaunch = ch
+
+		start := time.Now()
+		res, err := timeout.RunWithTimeout(
+			"/bin/sh",
+			[]string{"-c", "while true; do echo tick; sleep 0.05; done"},
+			200*time.Millisecond,
+			cfg,
+		)
+		elapsed := time.Since(start)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res == nil || !res.TimedOut() {
+			t.Fatalf("expected timed_out, got %+v", res)
+		}
+		if elapsed > 3*time.Second {
+			t.Fatalf("stalled observer delayed timeout: %v", elapsed)
+		}
+		if len(res.Stdout) == 0 {
+			t.Fatal("expected captured stdout while observer never read")
+		}
+		select {
+		case info := <-ch:
+			if info.Identity.PID == 0 {
+				t.Fatalf("expected non-zero PID in buffered launch info, got %+v", info)
+			}
+		default:
+			t.Fatal("expected buffered launch info readable after exit")
+		}
+	})
+
+	// 3. Fast exit delivers launch observation cleanly (zero StartTimeUnixMS allowed).
+	t.Run("fast_exit", func(t *testing.T) {
+		ch := make(chan timeout.UnixLaunchInfo, 1)
+		cfg := timeout.DefaultTimeoutConfig()
+		cfg.UnixLaunch = ch
+
+		res, err := timeout.RunWithTimeout("/bin/sh", []string{"-c", "exit 0"}, 5*time.Second, cfg)
+		if err != nil || res == nil || !res.Completed() {
+			t.Fatalf("fast exit failed: res=%+v err=%v", res, err)
+		}
+		select {
+		case info := <-ch:
+			if info.Identity.PID == 0 || info.PGID != info.Identity.PID || info.SessionID != info.Identity.PID {
+				t.Fatalf("unexpected fast-exit launch info: %+v", info)
+			}
+		default:
+			t.Fatal("expected launch info on fast exit")
+		}
+	})
+
+	// 4. Foreground mode refused BEFORE spawn with no send and channel left open.
+	t.Run("foreground_refused_before_spawn", func(t *testing.T) {
+		dir := t.TempDir()
+		marker := filepath.Join(dir, "should_not_exist.txt")
+		ch := make(chan timeout.UnixLaunchInfo, 1)
+		cfg := timeout.DefaultTimeoutConfig()
+		cfg.Grouping = timeout.Foreground
+		cfg.UnixLaunch = ch
+
+		res, err := timeout.RunWithTimeout("/bin/sh", []string{"-c", "echo ran > \"$1\"", "sh", marker}, 5*time.Second, cfg)
+		if !syserror.IsCode(err, syserror.ErrNotSupported) {
+			t.Fatalf("expected ErrNotSupported for Foreground+UnixLaunch, got %v", err)
+		}
+		if res == nil || res.ChildState != timeout.ChildStateNotStarted {
+			t.Fatalf("expected ChildState=not_started, got %+v", res)
+		}
+		if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
+			t.Fatal("child must not spawn when Foreground+UnixLaunch is refused")
+		}
+		select {
+		case info, ok := <-ch:
+			t.Fatalf("expected no send and channel open on refusal, got info=%+v ok=%v", info, ok)
+		default:
+		}
+	})
+
+	// 5. Unbuffered and already-full channels refused BEFORE spawn.
+	t.Run("unbuffered_and_full_channel_refused_before_spawn", func(t *testing.T) {
+		dir := t.TempDir()
+		marker := filepath.Join(dir, "should_not_exist.txt")
+
+		cfgUnbuf := timeout.DefaultTimeoutConfig()
+		cfgUnbuf.UnixLaunch = make(chan timeout.UnixLaunchInfo)
+		resU, errU := timeout.RunWithTimeout("/bin/sh", []string{"-c", "echo ran > \"$1\"", "sh", marker}, 5*time.Second, cfgUnbuf)
+		if !syserror.IsCode(errU, syserror.ErrInvalidArgument) {
+			t.Fatalf("expected ErrInvalidArgument for unbuffered channel, got %v", errU)
+		}
+		if resU == nil || resU.ChildState != timeout.ChildStateNotStarted {
+			t.Fatalf("expected not_started for unbuffered channel, got %+v", resU)
+		}
+
+		fullCh := make(chan timeout.UnixLaunchInfo, 1)
+		fullCh <- timeout.UnixLaunchInfo{}
+		cfgFull := timeout.DefaultTimeoutConfig()
+		cfgFull.UnixLaunch = fullCh
+		resF, errF := timeout.RunWithTimeout("/bin/sh", []string{"-c", "echo ran > \"$1\"", "sh", marker}, 5*time.Second, cfgFull)
+		if !syserror.IsCode(errF, syserror.ErrInvalidArgument) {
+			t.Fatalf("expected ErrInvalidArgument for full channel, got %v", errF)
+		}
+		if resF == nil || resF.ChildState != timeout.ChildStateNotStarted {
+			t.Fatalf("expected not_started for full channel, got %+v", resF)
+		}
+		if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
+			t.Fatal("child must not spawn when UnixLaunch channel has no buffer space")
 		}
 	})
 }
