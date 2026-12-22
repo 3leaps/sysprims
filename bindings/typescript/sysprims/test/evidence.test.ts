@@ -636,6 +636,18 @@ test("portable report admission and live OS observation", () => {
 			(err: unknown) => err instanceof EvidenceError,
 		);
 	} else {
+		const overmounted = linuxProcSysKernelIsOvermounted();
+		const fixtureHostScope: Record<string, unknown> = {
+			identifier_ref: "id-host-local",
+			namespace: "urn:3leaps:identity-evidence:host-scope:test-fixture:v0",
+			value: "qualification-fixture-host",
+			derivation: {
+				id: "urn:3leaps:identity-evidence:derivation:caller-supplied-host-scope:v0",
+				revision: `sha256:${"0".repeat(64)}`,
+			},
+			stability: "boot",
+			clone_behavior: "regenerated",
+		};
 		let hostScope: Record<string, unknown>;
 		if (host.composite === null) {
 			if (process.platform === "linux") {
@@ -649,27 +661,29 @@ test("portable report admission and live OS observation", () => {
 						err.code === "contract-violation" &&
 						err.message.includes("host-scope-unavailable"),
 				);
-				hostScope = {
-					identifier_ref: "id-host-local",
-					namespace: "urn:3leaps:identity-evidence:host-scope:test-fixture:v0",
-					value: "qualification-fixture-host",
-					derivation: {
-						id: "urn:3leaps:identity-evidence:derivation:caller-supplied-host-scope:v0",
-						revision: `sha256:${"0".repeat(64)}`,
-					},
-					stability: "boot",
-					clone_behavior: "regenerated",
-				};
+				hostScope = fixtureHostScope;
 			} else {
 				assert.fail("expected established host composite on non-Linux Unix host");
 			}
+		} else if (overmounted) {
+			// Unprivileged OCI containers that have /etc/machine-id (e.g. manylinux2014)
+			// establish host.composite but bind-mount /proc/sys over /proc, so live
+			// process-identifier collection must fail closed on procfs confinement.
+			assert.throws(
+				() => collectProcessIdentifier(process.pid),
+				(err: unknown) =>
+					err instanceof EvidenceError &&
+					err.code === "observation-failed" &&
+					err.message.includes("procfs-confinement-violation"),
+			);
+			hostScope = fixtureHostScope;
 		} else {
 			const proc = collectProcessIdentifier(process.pid);
 			assert.ok(proc.reportDigest.startsWith("sha256:"));
 			assert.equal(proc.uuidV8.length, 36);
 			hostScope = proc.hostScope;
 		}
-		if (linuxProcSysKernelIsOvermounted()) {
+		if (overmounted) {
 			// Unprivileged OCI containers bind-mount /proc/sys over /proc, which must
 			// refuse closed under Class B openat2(RESOLVE_NO_XDEV) confinement.
 			assert.throws(

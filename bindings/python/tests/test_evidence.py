@@ -430,6 +430,18 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
             with self.assertRaises(sysprims.EvidenceError):
                 sysprims.collect_process_identifier(os.getpid())
         else:
+            overmounted = _linux_proc_sys_kernel_is_overmounted()
+            fixture_host_scope = {
+                "identifier_ref": "id-host-local",
+                "namespace": "urn:3leaps:identity-evidence:host-scope:test-fixture:v0",
+                "value": "qualification-fixture-host",
+                "derivation": {
+                    "id": "urn:3leaps:identity-evidence:derivation:caller-supplied-host-scope:v0",
+                    "revision": "sha256:" + "0" * 64,
+                },
+                "stability": "boot",
+                "clone_behavior": "regenerated",
+            }
             if host.composite is None:
                 if sys.platform.startswith("linux"):
                     # Minimal Linux containers without /etc/machine-id must fail closed on
@@ -439,26 +451,25 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
                         sysprims.collect_process_identifier(os.getpid())
                     self.assertEqual(ctx.exception.code, "contract-violation")
                     self.assertIn("host-scope-unavailable", str(ctx.exception))
-                    host_scope = {
-                        "identifier_ref": "id-host-local",
-                        "namespace": "urn:3leaps:identity-evidence:host-scope:test-fixture:v0",
-                        "value": "qualification-fixture-host",
-                        "derivation": {
-                            "id": "urn:3leaps:identity-evidence:derivation:caller-supplied-host-scope:v0",
-                            "revision": "sha256:" + "0" * 64,
-                        },
-                        "stability": "boot",
-                        "clone_behavior": "regenerated",
-                    }
+                    host_scope = fixture_host_scope
                 else:
                     self.fail("expected established host composite on non-Linux Unix host")
+            elif overmounted:
+                # Unprivileged OCI containers that have /etc/machine-id (e.g. manylinux2014)
+                # establish host.composite but bind-mount /proc/sys over /proc, so live
+                # process-identifier collection must fail closed on procfs confinement.
+                with self.assertRaises(sysprims.EvidenceError) as ctx:
+                    sysprims.collect_process_identifier(os.getpid())
+                self.assertEqual(ctx.exception.code, "observation-failed")
+                self.assertIn("procfs-confinement-violation", str(ctx.exception))
+                host_scope = fixture_host_scope
             else:
                 proc = sysprims.collect_process_identifier(os.getpid())
                 self.assertTrue(proc.report_digest.startswith("sha256:"))
                 self.assertEqual(len(proc.uuid_v8), 36)
                 host_scope = proc.host_scope
 
-            if _linux_proc_sys_kernel_is_overmounted():
+            if overmounted:
                 # Unprivileged OCI containers bind-mount /proc/sys over /proc, which must
                 # refuse closed under Class B openat2(RESOLVE_NO_XDEV) confinement.
                 with self.assertRaises(sysprims.EvidenceError) as ctx:
