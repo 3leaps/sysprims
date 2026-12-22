@@ -171,7 +171,7 @@ platform-specific `timeout` wrappers:
 
 - **`proc.ControllingTTY(pid)`** and opt-in
   `proc.ProcessOptions{IncludeControllingTTY: true}` (Linux `/proc/[pid]/stat`,
-  macOS `e_tdev` + `devname_r`; returns `Unsupported` on Windows).
+  macOS `e_tdev` + `/dev` `lstat`; returns `Unsupported` on Windows).
 - **`proc.ProcessCWD(pid)`** with unlinked-directory detection returning
   `syserror.ErrResourceUnavailable` (self-PID on Windows; `ErrNotSupported` for
   external Windows PIDs).

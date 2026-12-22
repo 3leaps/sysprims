@@ -16,7 +16,7 @@ All four languages execute against the same embedded IANA TZDB bundle (`2026e`,
 | Language   | Package / Module                           | Primary APIs                                                                                                                                                   |
 | ---------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Rust       | `sysprims-recurrence`                      | `RecurrenceRule`, `tzdb_version()`, `CONTRACT`                                                                                                                 |
-| Pure Go    | `github.com/3leaps/sysprims/go/recurrence` | `ParseJSON`, `ParseDocument`, `ParseText`, `Expand`, `NextAfter`, `TZDBVersion()`                                                                              |
+| Pure Go    | `github.com/3leaps/sysprims/go/recurrence` | `ParseJSON`, `ParseDocument`, `ParseText`, `(*Rule).Expand`, `(*Rule).NextAfter`, `TZDBVersion()`                                                              |
 | Python     | `sysprims` (`cp310-abi3`)                  | `RecurrenceRule` (`from_json`, `from_document_json`, `from_text`, `expand`, `next_after`), `tzdb_version()`, `RECURRENCE_CONTRACT`, `RECURRENCE_CORPUS_DIGEST` |
 | TypeScript | `@3leaps/sysprims` (Node.js & Bun)         | `RecurrenceRule` (`fromJson`, `fromDocumentJson`, `fromText`, `expand`, `nextAfter`), `tzdbVersion()`, `recurrenceContract()`, `recurrenceCorpusDigest()`      |
 

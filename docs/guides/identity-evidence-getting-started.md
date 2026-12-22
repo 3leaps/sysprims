@@ -1,9 +1,11 @@
 # Getting Started with Identity Evidence
 
-`sysprims` `v0.7.2` provides four-language parity across Rust, pure Go
-(`CGO_ENABLED=0`), Python, and TypeScript/Bun for structured host/process
-identity evidence (`identity-evidence/v0`), request envelopes
-(`identity-evidence-request/v0`), and live OS observation (`procobserve`).
+`sysprims` `v0.7.2` exposes the core host/process identity evidence
+(`identity-evidence/v0`), request envelope (`identity-evidence-request/v0`), and
+live OS observation (`procobserve`) operations listed below across Rust, pure Go
+(`CGO_ENABLED=0`), Python, and TypeScript/Bun. Rust and pure Go also expose
+additional lower-level helpers (such as continuity handles,
+`validate_provenance_dag`, `process_session_fit`, and `derive_*` functions).
 
 Use this guide to understand what these primitives solve, their explicit trust
 boundaries, and which APIs to call in each language.
@@ -16,8 +18,10 @@ cause false rejections or silent replay bugs. `sysprims` solves that with:
 
 - **Consistent canonical framing across four languages**: RFC 8785 canonical JSON
   (JCS) digests, strict UTC timestamp parsing, bounded wire decoding, and
-  identical normative refusal codes across Rust, pure Go, Python, and
-  TypeScript.
+  consistent normative refusal codes across Rust, pure Go, Python, and
+  TypeScript (for the self-referential provenance DAG cycle case, Python and
+  TypeScript enforce inner digest binding first and return
+  `input-report-digest-mismatch`).
 - **Fail-closed request admission**: Enforces size/depth caps, schema and shape
   checks, freshness windows, audience binding, binding-mode honesty, provenance
   DAG checks, and atomic dual-key replay protection (`(issuer, fresh_value)` and
@@ -59,20 +63,21 @@ For architectural placement and derivation invariants, see
 
 ## Key Limits and Constants
 
-These constants are identical across Rust (`sysprims-evidence`), Go
-(`evidence`), Python (`sysprims`), and TypeScript (`@3leaps/sysprims`):
+These limits and domain constants are enforced identically across Rust
+(`sysprims-evidence`), Go (`evidence`), Python (`sysprims`), and TypeScript
+(`@3leaps/sysprims`, via `evidenceConstants()`), except where noted:
 
-| Constant / Limit                  | Value                                                  | Scope                                             |
-| --------------------------------- | ------------------------------------------------------ | ------------------------------------------------- |
-| `MAX_REPORT_BYTES`                | `262144` (256 KiB)                                     | Inner `identity-evidence/v0` report wire budget   |
-| `MAX_JSON_DEPTH`                  | `16`                                                   | Inner report maximum JSON nesting depth           |
-| `MAX_REQUEST_BYTES`               | `327680` (320 KiB)                                     | Outer `identity-evidence-request/v0` wire budget  |
-| `MAX_REQUEST_JSON_DEPTH`          | `18`                                                   | Outer request maximum JSON nesting depth          |
-| `MAX_FRESH_VALUE_SECONDS`         | `300`                                                  | Maximum `expires_at - issued_at` lifetime         |
-| `MAX_FUTURE_SKEW_SECONDS`         | `5`                                                    | Maximum allowed future skew for `issued_at`       |
-| `MAX_INNER_PROVENANCE_RETRIEVALS` | `32`                                                   | Shared retrieval cap across `input_reports`       |
-| `REQUEST_TRANSCRIPT_DOMAIN`       | `3leaps.identity-evidence-request.possession-proof.v0` | Domain tag for possession-proof transcripts       |
-| `PUBLIC_KEY_DIGEST_DOMAIN`        | `3leaps-public-key-digest-v0`                          | Domain prefix for `session_key.public_key_digest` |
+| Constant / Limit                  | Value                                                  | Scope                                                                 |
+| --------------------------------- | ------------------------------------------------------ | --------------------------------------------------------------------- |
+| `MAX_REPORT_BYTES`                | `262144` (256 KiB)                                     | Inner `identity-evidence/v0` report wire budget                       |
+| `MAX_JSON_DEPTH`                  | `16`                                                   | Inner report maximum JSON nesting depth                               |
+| `MAX_REQUEST_BYTES`               | `327680` (320 KiB)                                     | Outer `identity-evidence-request/v0` wire budget                      |
+| `MAX_REQUEST_JSON_DEPTH`          | `18`                                                   | Outer request maximum JSON nesting depth                              |
+| `MAX_FRESH_VALUE_SECONDS`         | `300`                                                  | Maximum `expires_at - issued_at` lifetime                             |
+| `MAX_FUTURE_SKEW_SECONDS`         | `5`                                                    | Maximum allowed future skew for `issued_at`                           |
+| `MAX_INNER_PROVENANCE_RETRIEVALS` | `32`                                                   | Shared retrieval cap across `input_reports` (exported Rust & Go only) |
+| `REQUEST_TRANSCRIPT_DOMAIN`       | `3leaps.identity-evidence-request.possession-proof.v0` | Domain tag for possession-proof transcripts                           |
+| `PUBLIC_KEY_DIGEST_DOMAIN`        | `3leaps-public-key-digest-v0`                          | Domain prefix for `session_key.public_key_digest`                     |
 
 ## Cross-Language API Map
 
@@ -151,6 +156,8 @@ import sysprims
 ok = sysprims.is_valid_fresh_value_token("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8")
 
 # Admit and canonicalize an observation-only report from wire bytes
+# (replace with caller-supplied identity-evidence/v0 JSON bytes)
+raw_report_bytes = b"..."
 admitted = sysprims.admit_report_bytes(raw_report_bytes)
 print(ok, admitted.digest)
 
@@ -170,6 +177,8 @@ import {
 const tokenOk = isValidFreshValueToken(
   "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
 );
+// Replace with caller-supplied identity-evidence/v0 JSON bytes
+declare const rawReportBytes: Uint8Array;
 const admitted = admitReportBytes(rawReportBytes);
 const replayStore = new InMemoryReplayStore();
 console.log(tokenOk, admitted.digest, Boolean(replayStore));
@@ -178,7 +187,8 @@ console.log(tokenOk, admitted.digest, Boolean(replayStore));
 Note on container environments: when Linux `/proc/sys` is masked or
 over-mounted inside an unprivileged container, `boot_id` is recorded as
 `inaccessible` without failing host collection if a valid base-tier source
-(such as `/etc/machine-id`) is readable.
+(such as `/etc/machine-id`) is readable; `collect_process_identifier` fails
+closed with `procfs-confinement-violation` in that environment.
 
 ## Conformance and Differential Verification
 

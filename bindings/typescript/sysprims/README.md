@@ -69,9 +69,10 @@ console.log(result.status, result.tree_kill_reliability);
 ```
 
 On Windows, `runWithTimeout` wraps Rust `sysprims_timeout::run_with_timeout`,
-which still retains legacy `best_effort` degradation if Job creation or
-assignment fails. Use `spawnContained` below when fail-closed Windows Job
-containment is required.
+which reports `unproven` when Job assignment succeeds and degrades to
+`best_effort` on Job failures (never `guaranteed`), with `tree_kill_reliability`
+present on timed-out results only. Use `spawnContained` below when fail-closed
+Windows Job containment is required.
 
 ### Managed Contained Spawn
 

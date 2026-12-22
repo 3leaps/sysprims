@@ -12,9 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.7.2] - 2026-12-22
 
-> **Note:** `v0.7.1` was tagged on 2026-12-21 and superseded prior to registry
-> publication; `v0.7.2` ships all `v0.7.1` features plus the additions and fixes
-> below.
+> **Note:** `v0.7.1` was tagged on 2026-12-21; its Go modules are available from
+> the Go module proxy, while crates.io, npm, PyPI, and GitHub Releases were not
+> published. `v0.7.2` supersedes `v0.7.1` and includes all `v0.7.1` features plus
+> the additions and fixes below.
 
 ### Added
 
@@ -66,7 +67,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   establishes a composite host identifier (fixes `manylinux2014_x86_64` release
   wheel verification).
 
-## 0.7.1 - 2026-12-21 (superseded prior to publication by v0.7.2)
+## 0.7.1 - 2026-12-21 (tagged for Go; not published to crates.io, npm, or PyPI; superseded by v0.7.2)
 
 ### Added
 

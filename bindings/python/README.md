@@ -63,9 +63,10 @@ A source distribution (`sdist`) is also published on PyPI.
   `spawn_contained`, `ContainedProcess`. On Windows, `spawn_contained` uses a
   creation-owned suspended Job Object (`guaranteed`, `kernel_enforced_job`) and
   fails closed on setup errors; `run_with_timeout` wraps Rust
-  `sysprims_timeout::run_with_timeout`, which still retains legacy
-  `best_effort` degradation on Windows Job failures (inspect
-  `tree_kill_reliability`).
+  `sysprims_timeout::run_with_timeout`, which on Windows reports `unproven`
+  when Job assignment succeeds and degrades to `best_effort` on Job failures
+  (never `guaranteed`), with `tree_kill_reliability` present on timed-out
+  results only.
 - **Recurrence (`contract: recurrence/v0`)**: `RecurrenceRule`, `RecurrenceRefusal`,
   `RecurrenceQueryError`, `tzdb_version`, `RECURRENCE_CORPUS_DIGEST`, `RECURRENCE_CONTRACT`.
 - **Identity evidence & live observation (`identity-evidence/v0`, `identity-evidence-request/v0`)**:

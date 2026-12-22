@@ -10,10 +10,11 @@
 
 **Status:** Cross-Language Parity, Windows Suspended-Job Go Timeouts, and Explicit Child Environments
 
-> **Note:** `v0.7.1` was tagged on 2026-12-21 and superseded prior to registry
-> publication; `v0.7.2` is the first published release after `v0.7.0` and
-> includes every `v0.7.1` capability plus the pure-Go `timeout` containment,
-> environment, and launch-observation improvements below.
+> **Note:** `v0.7.1` was tagged on 2026-12-21; its Go modules are available from
+> the Go module proxy, while crates.io, npm, PyPI, and GitHub Releases were not
+> published. `v0.7.2` supersedes `v0.7.1` and includes every `v0.7.1` capability
+> plus the pure-Go `timeout` containment, environment, and launch-observation
+> improvements below.
 
 `v0.7.2` brings Rust, pure Go (`CGO_ENABLED=0`), Python, and TypeScript/Bun
 onto a unified feature and conformance baseline for identity evidence,

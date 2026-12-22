@@ -260,9 +260,10 @@ Numeric PID, process-group, signal, depth, duration, port, and filter inputs
 are validated before JavaScript coercion or native loading and revalidated at
 the N-API boundary. Async `runWithTimeout` wraps Rust
 `sysprims_timeout::run_with_timeout` on the native worker pool so the JS event
-loop stays unblocked; on Windows, inspect `tree_kill_reliability` because that
-Rust runner still retains legacy `best_effort` degradation on Job failures (use
-`spawnContained` for fail-closed Windows Job containment). The five `v0.7.0`
+loop stays unblocked; on Windows, that Rust runner reports `unproven` when Job
+assignment succeeds and degrades to `best_effort` on Job failures (never
+`guaranteed`), and `tree_kill_reliability` is present only on timed-out results
+(use `spawnContained` for fail-closed Windows Job containment). The five `v0.7.0`
 `proc` primitives (`controlling_tty`, `process_cwd`, `host_memory_pressure`,
 `omit_cmdline`, `child_pids`) are currently Rust and pure Go only.
 

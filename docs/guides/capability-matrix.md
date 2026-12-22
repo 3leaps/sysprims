@@ -28,22 +28,22 @@ Status key:
 - **No**: Not yet exposed in this surface.
 - **N/A**: Not applicable to this surface.
 
-| Capability                                                                                                                                                      | Rust | Pure Go | Python | TypeScript  | Notes                                                                                                          |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------- | ------ | ----------- | -------------------------------------------------------------------------------------------------------------- |
-| `timeout` runner (`run_with_timeout` / `RunWithTimeoutContext` / `runWithTimeout`)                                                                              | Yes  | Yes     | Yes    | Yes (async) | See Windows fail-closed vs `best_effort` boundary below                                                        |
-| Owned contained spawn (`spawn_contained_spec` / `SpawnContained` / `spawn_contained` / `spawnContained`)                                                        | Yes  | Yes     | Yes    | Yes         | Unix: `guaranteed` + `cooperative_group`. Windows: `guaranteed` + `kernel_enforced_job`                        |
-| Go `EnvClear`, `TimeoutResult.{ChildState,Identity,Completion}`, `UnixLaunch`                                                                                   | No   | Yes     | No     | No          | Pure-Go `timeout` additions in `v0.7.2`; excluded from schema-bound wire JSON (`json:"-"`)                     |
-| Unix early grace-period exit on empty containment group                                                                                                         | Yes  | No      | Yes    | Yes         | Landed in `sysprims-timeout` (shared by CLI, Python, and TypeScript); reports `escalated: false`               |
-| `signal` dispatch & PID validation (`kill`, `terminate`, `force_kill`, batch ops)                                                                               | Yes  | Yes     | Yes    | Yes         | Shared `signal` conformance vectors; Windows maps TERM/KILL to `TerminateProcess`, INT best-effort             |
-| `SignalManager` & pure policy reducer                                                                                                                           | Yes  | Yes     | Yes    | Yes         | 36 shared `reducer.vectors.json` conformance vectors; policy-driven subscriptions, grace, and double-tap       |
-| Process catalog (`contract: process-catalog/v0`)                                                                                                                | Yes  | Yes     | Yes    | Yes         | Read-only signal and exit-code lookup tables; `sysprims-catalog` is `no_std` with zero dependencies            |
-| `session` (`setsid`, `nohup`, `self_getpgid`, `self_getsid`)                                                                                                    | Yes  | Yes     | Yes    | Yes         | Unix session/group primitives; POSIX-only operations fail with `NotSupported` on Windows                       |
-| `proc` core (`snapshot`/`process_list`, `get_process`, `ancestors`, `descendants`, `kill_descendants`, `guard_step`, `listening_ports`, `list_fds`, `wait_pid`) | Yes  | Yes     | Yes    | Yes         | Opt-in `include_env` and `include_threads`; `lifetime` and `monitor` CPU modes                                 |
-| `proc` `v0.7.0` primitives (`controlling_tty`, `process_cwd`, `host_memory_pressure`, `omit_cmdline`, `child_pids`)                                             | Yes  | Yes     | No     | No          | Available in Rust and pure Go (`CGO_ENABLED=0`) in `v0.7.2`; not yet exposed in Python or TypeScript           |
-| Recurrence rules (`contract: recurrence/v0`)                                                                                                                    | Yes  | Yes     | Yes    | Yes         | Embedded IANA TZDB `2026e` (446 zones); ignores host `TZ`/`ZONEINFO`; see [Recurrence rules](../recurrence.md) |
-| `identity-evidence/v0` admission, validation, and comparison                                                                                                    | Yes  | Yes     | Yes    | Yes         | 194 shared vectors across wire, examples, report shape/semantic/DAG, host compare, and observation compare     |
-| `identity-evidence-request/v0` builder, admission, replay store                                                                                                 | Yes  | Yes     | Yes    | Yes         | 62 admission vectors + derivations + 3 examples; zero bundled asymmetric crypto (caller supplies verifier)     |
-| Live OS observation (`procobserve` / `sysprims-proc::observation`)                                                                                              | Yes  | Yes     | Yes    | Yes         | `collect_host_identifier`, `collect_process_identifier`, `observe_process`, `build_observation_report`         |
+| Capability                                                                                                                                                       | Rust | Pure Go | Python | TypeScript  | Notes                                                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---- | ------- | ------ | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `timeout` runner (`run_with_timeout` / `RunWithTimeoutContext` / `runWithTimeout`)                                                                               | Yes  | Yes     | Yes    | Yes (async) | See Windows fail-closed vs `best_effort` boundary below                                                                                                                                                               |
+| Owned contained spawn (`spawn_contained_spec` / `SpawnContained` / `spawn_contained` / `spawnContained`)                                                         | Yes  | Yes     | Yes    | Yes         | Unix: `guaranteed` + `cooperative_group`. Windows: `guaranteed` + `kernel_enforced_job`                                                                                                                               |
+| Go `timeout` runner `EnvClear`, `TimeoutResult.{ChildState,Identity,Completion}`, `UnixLaunch`                                                                   | No   | Yes     | No     | No          | Go `timeout` runner additions in `v0.7.2` (Rust has `ContainedSpawnSpec.env_clear` for managed spawn); `SpawnContainedConfig.EnvClear`, `TimeoutConfig.UnixLaunch`, and Go-only `TimeoutResult` fields are `json:"-"` |
+| Unix early grace-period exit on empty containment group                                                                                                          | Yes  | No      | Yes    | Yes         | Landed in `sysprims-timeout` (shared by CLI, Python, and TypeScript); reports `escalated: false`                                                                                                                      |
+| `signal` dispatch & PID validation (`kill`, `terminate`, `force_kill`, batch ops)                                                                                | Yes  | Yes     | Yes    | Yes         | Shared `signal` conformance vectors; Windows maps TERM/KILL to `TerminateProcess`, INT best-effort                                                                                                                    |
+| `SignalManager` & pure policy reducer                                                                                                                            | Yes  | Yes     | Yes    | Yes         | 36 shared `reducer.vectors.json` conformance vectors; policy-driven subscriptions, grace, and double-tap                                                                                                              |
+| Process catalog (`contract: process-catalog/v0`)                                                                                                                 | Yes  | Yes     | Yes    | Yes         | Read-only signal and exit-code lookup tables; `sysprims-catalog` is `no_std` with zero dependencies                                                                                                                   |
+| `session` (`setsid`, `nohup`, `self_getpgid`, `self_getsid`)                                                                                                     | Yes  | Yes     | Yes    | Yes         | Unix session/group primitives; POSIX-only operations fail with `NotSupported` on Windows                                                                                                                              |
+| `proc` core (`snapshot`/`process_list`, `get_process`, `ancestors`, `descendants`, `kill_descendants`*, `guard_step`, `listening_ports`, `list_fds`, `wait_pid`) | Yes  | Yes     | Yes    | Yes         | Opt-in `include_env` and `include_threads`; `lifetime` and `monitor` CPU modes (*`kill_descendants` is composed in CLI/bindings rather than exported as a standalone Rust library function)                           |
+| `proc` `v0.7.0` primitives (`controlling_tty`, `process_cwd`, `host_memory_pressure`, `omit_cmdline`, `child_pids`)                                              | Yes  | Yes     | No     | No          | Available in Rust and pure Go (`CGO_ENABLED=0`) in `v0.7.2`; not yet exposed in Python or TypeScript                                                                                                                  |
+| Recurrence rules (`contract: recurrence/v0`)                                                                                                                     | Yes  | Yes     | Yes    | Yes         | Embedded IANA TZDB `2026e` (446 zones); ignores host `TZ`/`ZONEINFO`; see [Recurrence rules](../recurrence.md)                                                                                                        |
+| `identity-evidence/v0` core admission, validation, and comparison                                                                                                | Yes  | Yes     | Yes    | Yes         | Listed core operations in all four languages (194 shared vectors); Rust and Go also expose additional helpers (continuity handles, `validate_provenance_dag`, `process_session_fit`, `derive_*`)                      |
+| `identity-evidence-request/v0` builder, admission, replay store                                                                                                  | Yes  | Yes     | Yes    | Yes         | 62 admission vectors + derivations + 3 examples; zero bundled asymmetric crypto (caller supplies verifier); Rust and Go also expose lower-level helpers                                                               |
+| Live OS observation (`procobserve` / `sysprims-proc::observation`)                                                                                               | Yes  | Yes     | Yes    | Yes         | `collect_host_identifier`, `collect_process_identifier`, `observe_process`, `build_observation_report`                                                                                                                |
 
 ## Key Honest Boundaries and Non-Parity Notes
 
@@ -72,8 +72,11 @@ applies to **pure Go** in `v0.7.2`, not yet to Rust:
     fields as schema-bound output.
 - **Rust `sysprims_timeout::run_with_timeout(GroupByDefault)`** (and Python
   `run_with_timeout` / TypeScript async `runWithTimeout` which call it):
-  - Still retains legacy `best_effort` degradation on Windows when Job creation
-    or assignment fails. Inspect `tree_kill_reliability` in the returned result.
+  - Reports `unproven` on Windows when Job assignment succeeds and degrades to
+    `best_effort` when Job creation or assignment fails (it never reports
+    `guaranteed`). `tree_kill_reliability` is present only on timed-out results
+    (`TimeoutOutcome::Completed` carries no reliability field, so a failed Job
+    assignment on a run that finishes before the deadline is not surfaced).
 - **Managed / owned containment** (`spawn_contained_spec`, `SpawnContained`,
   `spawn_contained`, `spawnContained`):
   - Fails closed on both Unix (`guaranteed` + `cooperative_group`) and Windows
@@ -99,15 +102,15 @@ the full decision matrix.
 
 ### 3. Platform-Specific Behavior for `proc` and `procobserve`
 
-| Feature                                    | Linux                       | macOS                                 | Windows                                      |
-| ------------------------------------------ | --------------------------- | ------------------------------------- | -------------------------------------------- |
-| Controlling TTY (Rust & Go)                | `/proc/[pid]/stat`          | `e_tdev` + `devname_r`                | `Unsupported`                                |
-| Process CWD (Rust & Go)                    | `/proc/[pid]/cwd`           | `PROC_PIDVNODEPATHINFO`               | Self-PID only (`NotSupported` external PIDs) |
-| Host memory pressure (Rust & Go)           | `NotSupported`              | `kern.memorystatus_vm_pressure_level` | `NotSupported`                               |
-| Direct child PIDs (Rust & Go)              | `/proc`                     | `libproc`                             | Toolhelp32                                   |
-| `omit_cmdline` (Rust & Go)                 | Skips `/proc/[pid]/cmdline` | Skips argv reads                      | Skips argv reads                             |
-| Open file descriptors (`list_fds`)         | `/proc/[pid]/fd`            | Best-effort                           | Not supported                                |
-| Host/process ID collection (`procobserve`) | `/etc/machine-id`, `/proc`  | `/usr/sbin/ioreg` (`IOPlatformUUID`)  | Unsupported / reserved                       |
+| Feature                                    | Linux                       | macOS                                          | Windows                                      |
+| ------------------------------------------ | --------------------------- | ---------------------------------------------- | -------------------------------------------- |
+| Controlling TTY (Rust & Go)                | `/proc/[pid]/stat`          | `e_tdev` (Rust `devname_r`; Go `/dev` `lstat`) | `Unsupported`                                |
+| Process CWD (Rust & Go)                    | `/proc/[pid]/cwd`           | `PROC_PIDVNODEPATHINFO`                        | Self-PID only (`NotSupported` external PIDs) |
+| Host memory pressure (Rust & Go)           | `NotSupported`              | `kern.memorystatus_vm_pressure_level`          | `NotSupported`                               |
+| Direct child PIDs (Rust & Go)              | `/proc`                     | Rust `libproc`; Go raw `proc_info`             | Toolhelp32                                   |
+| `omit_cmdline` (Rust & Go)                 | Skips `/proc/[pid]/cmdline` | Skips argv reads                               | Skips argv reads                             |
+| Open file descriptors (`list_fds`)         | `/proc/[pid]/fd`            | Best-effort                                    | Not supported                                |
+| Host/process ID collection (`procobserve`) | `/etc/machine-id`, `/proc`  | `/usr/sbin/ioreg` (`IOPlatformUUID`)           | Unsupported / reserved                       |
 
 Note: combining `omit_cmdline` with `include_env` is rejected on all platforms.
 
@@ -158,9 +161,9 @@ TypeScript (see [Cross-Language Conformance](../standards/cross-language-conform
 
 ## Upgrading from `v0.7.0`
 
-`v0.7.1` was tagged on 2026-12-21 and superseded prior to registry publication
-due to a container test guard issue during wheel verification; `v0.7.2` is the
-first published `0.7.x` release after `v0.7.0`. Key upgrade checks:
+`v0.7.1` was tagged on 2026-12-21; its Go modules are available from the Go
+module proxy, while crates.io, npm, PyPI, and GitHub Releases were not
+published. `v0.7.2` supersedes `v0.7.1`. Key upgrade checks:
 
 - **Go Windows `timeout` callers**: expect fail-closed Job errors, `.exe`-only
   bare program lookup on effective `PATH`, and no implicit `SYSTEMROOT` under

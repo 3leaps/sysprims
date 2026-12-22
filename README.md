@@ -69,17 +69,19 @@ cannot retain that proof and report `best_effort`. A process group is
 cooperative containment: descendants can later leave it, so `guaranteed`
 describes acquisition and group-signaling eligibility rather than OS-enforced
 non-escape. Escape via `setsid` or double-fork is untested; this document does
-not claim those descendants are reaped. On Windows, creation-owned Job assignment before first execution (used by
-`SpawnContained` / `spawn_contained` / `spawnContained` and by pure-Go
-`timeout.RunWithTimeoutContext(GroupByDefault)`) reports `guaranteed` with
-`kernel_enforced_job` (or `ReliabilityGuaranteed` for Go `timeout`) and fails
-closed before user code runs if Job setup, assignment, or `IsProcessInJob`
+not claim those descendants are reaped. On Windows, creation-owned Job
+assignment before first execution (used by Rust `spawn_contained_spec`, Go
+`SpawnContained`, Python `spawn_contained`, TypeScript `spawnContained`, and
+pure-Go `timeout.RunWithTimeoutContext(GroupByDefault)`) reports `guaranteed`
+with `kernel_enforced_job` (or `ReliabilityGuaranteed` for Go `timeout`) and
+fails closed before user code runs if Job setup, assignment, or `IsProcessInJob`
 verification fails. Post-spawn adoption reports unknown boundary strength. Job
 Objects use `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` without either breakaway mode.
 Rust `sysprims_timeout::run_with_timeout` on Windows (and the Python/TypeScript
-`run_with_timeout` / `runWithTimeout` wrappers over it) still retains legacy
-`best_effort` degradation on Job failures; any degradation is exposed in
-structured output so automation can detect it. See
+`run_with_timeout` / `runWithTimeout` wrappers over it) reports `unproven` when
+Job assignment succeeds and degrades to `best_effort` when it fails (it never
+reports `guaranteed`), and `tree_kill_reliability` is present only on timed-out
+results (`TimeoutOutcome::Completed` carries no reliability field). See
 [ADR-0003](docs/decisions/ADR-0003-group-by-default.md) and the
 [Capability Matrix and Evaluation Guide](docs/guides/capability-matrix.md).
 
@@ -323,9 +325,9 @@ attachment and process group membership.
 
 **Graceful shutdown (`SignalManager`):** Available across Rust
 (`sysprims_signal::manager`), pure Go (`signal`), Python, and TypeScript with
-policy-driven subscriptions, optional double-tap force-exit, shutdown grace
-deadlines, and sticky stop that restores prior dispositions (verified against 36
-shared conformance vectors).
+policy-driven subscriptions (policy reducer verified against 36 shared
+conformance vectors), optional double-tap force-exit, shutdown grace deadlines,
+and sticky stop that restores prior dispositions.
 
 **Standalone catalog (`sysprims-catalog`):** Signal and exit-code tables are
 also available standalone in `sysprims-catalog` (`no_std`, zero dependencies,
@@ -461,18 +463,18 @@ For a full four-language by OS breakdown and honest-boundary notes, see the
 
 ### Feature Parity
 
-| Feature              | Linux              | macOS                                 | Windows                            |
-| -------------------- | ------------------ | ------------------------------------- | ---------------------------------- |
-| Process tree kill    | setsid/killpg      | setsid/killpg                         | Job Objects                        |
-| Signal TERM/KILL     | Native             | Native                                | Mapped                             |
-| Signal INT           | Native             | Native                                | Best-effort                        |
-| Signal HUP/USR1/2    | Native             | Native                                | Not supported                      |
-| Process enumeration  | /proc              | libproc                               | Toolhelp32                         |
-| Port enumeration     | /proc/net/\*       | libproc (current user)                | IP Helper API (TCP/UDP)            |
-| Controlling TTY      | `/proc/[pid]/stat` | `e_tdev` + `devname_r`                | `Unsupported`                      |
-| Process CWD          | `/proc/[pid]/cwd`  | `PROC_PIDVNODEPATHINFO`               | Self-PID (`NotSupported` external) |
-| Host memory pressure | `NotSupported`     | `kern.memorystatus_vm_pressure_level` | `NotSupported`                     |
-| Direct child PIDs    | `/proc`            | `libproc`                             | Toolhelp32                         |
+| Feature              | Linux              | macOS                                          | Windows                            |
+| -------------------- | ------------------ | ---------------------------------------------- | ---------------------------------- |
+| Process tree kill    | setsid/killpg      | setsid/killpg                                  | Job Objects                        |
+| Signal TERM/KILL     | Native             | Native                                         | Mapped                             |
+| Signal INT           | Native             | Native                                         | Best-effort                        |
+| Signal HUP/USR1/2    | Native             | Native                                         | Not supported                      |
+| Process enumeration  | /proc              | libproc                                        | Toolhelp32                         |
+| Port enumeration     | /proc/net/\*       | libproc (current user)                         | IP Helper API (TCP/UDP)            |
+| Controlling TTY      | `/proc/[pid]/stat` | `e_tdev` (Rust `devname_r`; Go `/dev` `lstat`) | `Unsupported`                      |
+| Process CWD          | `/proc/[pid]/cwd`  | `PROC_PIDVNODEPATHINFO`                        | Self-PID (`NotSupported` external) |
+| Host memory pressure | `NotSupported`     | `kern.memorystatus_vm_pressure_level`          | `NotSupported`                     |
+| Direct child PIDs    | `/proc`            | Rust `libproc`; Go raw `proc_info`             | Toolhelp32                         |
 
 ## Language Packages and Bindings
 

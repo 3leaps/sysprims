@@ -122,21 +122,22 @@ for _, warning := range outcome.Warnings {
 
 The PID-returning binding API is supported as `best_effort` compatibility on
 Unix. It fails closed on Windows because a PID cannot carry the owned Job
-handle. Rust, Go, Python, and TypeScript supervisors can use `spawn_contained` /
-`SpawnContained` / `spawnContained` for creation-owned containment on Unix
-(`guaranteed`, `cooperative_group`) and Windows (`guaranteed`,
-`kernel_enforced_job` via `CREATE_SUSPENDED` + `IsProcessInJob`). Rust
-supervisors can also use `adopt_contained` when integrating an external spawn
-owner such as a PTY library; post-spawn adoption is explicitly `unproven`.
+handle. For creation-owned containment on Unix (`guaranteed`,
+`cooperative_group`) and Windows (`guaranteed`, `kernel_enforced_job` via
+`CREATE_SUSPENDED` + `IsProcessInJob`), use Rust `spawn_contained_spec` (Rust
+`spawn_contained(Command)` is Unix-only and returns `NotSupported` on Windows),
+Go `SpawnContained`, Python `spawn_contained`, or TypeScript `spawnContained`.
+Rust supervisors can also use `adopt_contained` when integrating an external
+spawn owner such as a PTY library; post-spawn adoption is explicitly `unproven`.
 
 ```go
-config := sysprims.SpawnInGroupConfig{
+config := session.SpawnInGroupConfig{
     Argv: []string{"./worker", "--job-id", jobID},
     Cwd:  workDir,
     Env:  map[string]string{"LOG_LEVEL": "info"},
 }
 
-result, err := sysprims.SpawnInGroup(config)
+result, err := session.SpawnInGroup(config)
 if err != nil {
     return j.legacySpawn(config.Argv)
 }
@@ -233,7 +234,7 @@ grouped spawn fails closed. See
 
 ## References
 
-- [ADR-0003: Group-by-Default](../architecture/adr/0003-group-by-default.md)
-- [ADR-0011: PID Validation Safety](../architecture/adr/0011-pid-validation-safety.md)
+- [ADR-0003: Group-by-Default](../decisions/ADR-0003-group-by-default.md)
+- [ADR-0011: PID Validation Safety](../decisions/ADR-0011-pid-validation-safety.md)
 - [Timeout Spec](../design/sysprims-timeout/timeout-spec.md)
 - [Proc Spec](../design/sysprims-proc/proc-spec.md)
