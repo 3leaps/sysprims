@@ -1,10 +1,24 @@
 # Recurrence rules
 
-`sysprims-recurrence` (Rust) and `go/recurrence` (pure Go) implement
+`sysprims-recurrence` (Rust), `go/recurrence` (pure Go, `CGO_ENABLED=0`),
+Python (`RecurrenceRule`), and TypeScript (`RecurrenceRule` in Node.js and Bun)
+implement
 [`contract: recurrence/v0`](https://github.com/3leaps/crucible/blob/v0.2.0/docs/standards/recurrence-rule-contract.md):
 a frozen subset of RFC 5545 RRULE with one canonical JSON form, a digest, and
 expansion semantics, as published in crucible v0.2.0. The contract is
 normative; this page summarizes it.
+
+## Language Surfaces
+
+All four languages execute against the same embedded IANA TZDB bundle (`2026e`,
+446 zones) and never depend on host `TZ`, `ZONEINFO`, or system zoneinfo:
+
+| Language   | Package / Module                           | Primary APIs                                                                                                                                                   |
+| ---------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Rust       | `sysprims-recurrence`                      | `RecurrenceRule`, `tzdb_version()`, `CONTRACT`                                                                                                                 |
+| Pure Go    | `github.com/3leaps/sysprims/go/recurrence` | `ParseJSON`, `ParseDocument`, `ParseText`, `Expand`, `NextAfter`, `TZDBVersion()`                                                                              |
+| Python     | `sysprims` (`cp310-abi3`)                  | `RecurrenceRule` (`from_json`, `from_document_json`, `from_text`, `expand`, `next_after`), `tzdb_version()`, `RECURRENCE_CONTRACT`, `RECURRENCE_CORPUS_DIGEST` |
+| TypeScript | `@3leaps/sysprims` (Node.js & Bun)         | `RecurrenceRule` (`fromJson`, `fromDocumentJson`, `fromText`, `expand`, `nextAfter`), `tzdbVersion()`, `recurrenceContract()`, `recurrenceCorpusDigest()`      |
 
 ## Supported subset
 
@@ -60,8 +74,8 @@ returned when `COUNT`, `UNTIL` or the end of year 9999 proves it.
 
 ## Conformance
 
-Both implementations pass every accept and reject vector of the recurrence/v0
-corpus for the pair:
+All four implementations (Rust, pure Go, Python, and TypeScript) pass every
+accept and reject vector of the recurrence/v0 corpus:
 
 | Corpus digest                                                             | tzdb    |
 | ------------------------------------------------------------------------- | ------- |

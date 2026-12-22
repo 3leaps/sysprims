@@ -122,10 +122,12 @@ for _, warning := range outcome.Warnings {
 
 The PID-returning binding API is supported as `best_effort` compatibility on
 Unix. It fails closed on Windows because a PID cannot carry the owned Job
-handle. Rust supervisors should use `spawn_contained` on Unix or
-`adopt_contained` when integrating an external spawn owner such as a PTY
-library. Windows adoption is explicitly `unproven` until a create-suspended
-spawn seam is available.
+handle. Rust, Go, Python, and TypeScript supervisors can use `spawn_contained` /
+`SpawnContained` / `spawnContained` for creation-owned containment on Unix
+(`guaranteed`, `cooperative_group`) and Windows (`guaranteed`,
+`kernel_enforced_job` via `CREATE_SUSPENDED` + `IsProcessInJob`). Rust
+supervisors can also use `adopt_contained` when integrating an external spawn
+owner such as a PTY library; post-spawn adoption is explicitly `unproven`.
 
 ```go
 config := sysprims.SpawnInGroupConfig{
@@ -195,7 +197,14 @@ type LegacyAdapter struct{}
 - Nested Job Objects may prevent grouping (common in containers)
 - No true signal semantics; `TerminateProcess` is immediate
 
-**Note:** On Windows, only the Rust owned guard currently retains a stable Job token. PID-only tree kill remains best-effort, and PID-returning grouped spawn fails closed.
+**Note:** On Windows, owned containment (`SpawnContained` / `spawn_contained` /
+`spawnContained` / `spawn_contained_spec`) and pure-Go
+`timeout.RunWithTimeoutContext(GroupByDefault)` use creation-owned suspended
+Jobs and fail closed on Job setup failures. Rust
+`sysprims_timeout::run_with_timeout` on Windows still degrades to
+`best_effort`, PID-only tree kill remains `best_effort`, and PID-returning
+grouped spawn fails closed. See
+[ADR-0003](../decisions/ADR-0003-group-by-default.md).
 
 ### Containers
 

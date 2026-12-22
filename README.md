@@ -69,12 +69,19 @@ cannot retain that proof and report `best_effort`. A process group is
 cooperative containment: descendants can later leave it, so `guaranteed`
 describes acquisition and group-signaling eligibility rather than OS-enforced
 non-escape. Escape via `setsid` or double-fork is untested; this document does
-not claim those descendants are reaped. On Windows, a prepared, exact-process
-Job assignment before first execution can independently report
-`kernel_enforced_job`; post-spawn adoption reports unknown boundary strength.
-Job Objects use `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` without either breakaway
-mode. Any degradation is exposed in structured output so automation can detect
-it.
+not claim those descendants are reaped. On Windows, creation-owned Job assignment before first execution (used by
+`SpawnContained` / `spawn_contained` / `spawnContained` and by pure-Go
+`timeout.RunWithTimeoutContext(GroupByDefault)`) reports `guaranteed` with
+`kernel_enforced_job` (or `ReliabilityGuaranteed` for Go `timeout`) and fails
+closed before user code runs if Job setup, assignment, or `IsProcessInJob`
+verification fails. Post-spawn adoption reports unknown boundary strength. Job
+Objects use `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` without either breakaway mode.
+Rust `sysprims_timeout::run_with_timeout` on Windows (and the Python/TypeScript
+`run_with_timeout` / `runWithTimeout` wrappers over it) still retains legacy
+`best_effort` degradation on Job failures; any degradation is exposed in
+structured output so automation can detect it. See
+[ADR-0003](docs/decisions/ADR-0003-group-by-default.md) and the
+[Capability Matrix and Evaluation Guide](docs/guides/capability-matrix.md).
 
 ## Who Should Use This
 
@@ -317,7 +324,8 @@ attachment and process group membership.
 **Graceful shutdown (`SignalManager`):** Available across Rust
 (`sysprims_signal::manager`), pure Go (`signal`), Python, and TypeScript with
 policy-driven subscriptions, optional double-tap force-exit, shutdown grace
-deadlines, and sticky stop that restores prior dispositions.
+deadlines, and sticky stop that restores prior dispositions (verified against 36
+shared conformance vectors).
 
 **Standalone catalog (`sysprims-catalog`):** Signal and exit-code tables are
 also available standalone in `sysprims-catalog` (`no_std`, zero dependencies,
@@ -413,17 +421,22 @@ sysprims fds --pid 1234 --kind file --json     # Filter by type
 ### sysprims-recurrence
 
 Deterministic RFC 5545 schedule expansion (`contract: recurrence/v0`) backed by
-an embedded IANA TZDB bundle (`2026e`, 446 zones), available identically across
-Rust (`sysprims-recurrence`), pure Go (`go/recurrence`), Python
-(`RecurrenceRule`), and TypeScript (`RecurrenceRule`).
+an embedded IANA TZDB bundle (`2026e`, 446 zones), so schedules expand
+identically without host `TZ`/`ZONEINFO` drift across Rust
+(`sysprims-recurrence`), pure Go (`go/recurrence`), Python (`RecurrenceRule`),
+and TypeScript (`RecurrenceRule`). See [Recurrence rules](docs/recurrence.md).
 
 ### sysprims-evidence & procobserve
 
-Portable `identity-evidence/v0` and `identity-evidence-request/v0` wire/value
-admission, canonical digests, possession-proof transcripts, atomic dual-key
-replay protection, and live OS host/process observation across Rust
-(`sysprims-evidence` + `sysprims-proc::observation`), pure Go (`evidence` +
-`procobserve`), Python, and TypeScript.
+Consistent, fail-closed `identity-evidence/v0` and
+`identity-evidence-request/v0` wire/value admission, canonical digests,
+possession-proof transcripts, atomic dual-key replay protection, and live OS
+host/process observation across Rust (`sysprims-evidence` +
+`sysprims-proc::observation`), pure Go (`evidence` + `procobserve`), Python, and
+TypeScript. Core evidence libraries carry zero asymmetric cryptography
+dependencies; callers supply a verifier callback and durable replay store when
+enabling a proof suite. See
+[Getting Started with Identity Evidence](docs/guides/identity-evidence-getting-started.md).
 
 ## Platform Support
 
@@ -439,7 +452,10 @@ See [Platform Support Matrix](docs/standards/platform-support.md) for the canoni
 | Windows x64         | `x86_64-pc-windows-msvc`     | Supported |
 | Windows arm64       | `aarch64-pc-windows-msvc`    | Supported |
 
-**Not supported**: macOS x64 (Intel Macs) - end-of-life hardware.
+**Not supported**: macOS x64 (Intel Macs) - end-of-life hardware (a legacy CLI archive and PyPI wheel remain published for backward compatibility; no npm platform package is published for `darwin-x64`).
+
+For a full four-language by OS breakdown and honest-boundary notes, see the
+[Capability Matrix and Evaluation Guide](docs/guides/capability-matrix.md).
 
 **Go packages (`CGO_ENABLED=0`)**: All Go packages under `github.com/3leaps/sysprims` (`catalog`, `syserror`, `signal`, `session`, `timeout`, `proc`, `evidence`, `procobserve`, and `go/recurrence`) are pure Go and require no C toolchain or prebuilt static libraries on any platform.
 

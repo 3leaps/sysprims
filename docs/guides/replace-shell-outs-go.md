@@ -1,7 +1,7 @@
 ---
 title: "Replace Your Shell-outs with sysprims (Go)"
 status: "Draft"
-last_updated: "2026-02-24"
+last_updated: "2026-12-22"
 ---
 
 # Replace Your Shell-outs with sysprims (Go)
@@ -163,6 +163,31 @@ With shell-outs, you usually branch on `exit != 0` and parse stderr. With `syspr
 typed (`syserror.ErrNotFound`, `syserror.ErrPermissionDenied`, `syserror.ErrInvalidArgument`, etc.,
 checked with `syserror.IsCode`), so call sites can make reliable decisions without brittle string matching.
 
+## 4) Newer pure-Go `proc` and `timeout` primitives (`v0.7.2`)
+
+In addition to replacing `ps`, `lsof`, and `kill`, pure-Go `sysprims`
+(`CGO_ENABLED=0`) lets you drop shell-outs to `tty`, `pwdx`, `pgrep -P`, and
+platform-specific `timeout` wrappers:
+
+- **`proc.ControllingTTY(pid)`** and opt-in
+  `proc.ProcessOptions{IncludeControllingTTY: true}` (Linux `/proc/[pid]/stat`,
+  macOS `e_tdev` + `devname_r`; returns `Unsupported` on Windows).
+- **`proc.ProcessCWD(pid)`** with unlinked-directory detection returning
+  `syserror.ErrResourceUnavailable` (self-PID on Windows; `ErrNotSupported` for
+  external Windows PIDs).
+- **`proc.ChildPIDs(ppid)`** for direct, sorted, deduplicated child PIDs
+  across Linux, macOS, and Windows.
+- **`proc.HostMemoryPressure()`** on macOS (`kern.memorystatus_vm_pressure_level`;
+  returns `ErrNotSupported` on Linux and Windows).
+- **`proc.ProcessOptions{OmitCmdline: true}`** for metadata-only snapshots with
+  zero argv kernel reads (cannot be combined with `IncludeEnv: true`).
+- **`timeout.RunWithTimeoutContext(GroupByDefault)`** with fail-closed suspended
+  Windows Job Object startup (`ReliabilityGuaranteed`), `EnvClear` for explicit
+  child environments (no implicit `SYSTEMROOT` injection under Windows
+  `GroupByDefault`), diagnostic `TimeoutResult.{ChildState,Identity,Completion}`
+  across errors (check `err != nil` before treating wire fields as schema-bound
+  output), and Unix caller-owned `TimeoutConfig.UnixLaunch` observation.
+
 ## License cleanliness note
 
 Many teams start with shell-outs because they avoid linking decisions. But once process control
@@ -178,4 +203,6 @@ obligations in your runtime integration path.
 4. Add tests around structured fields rather than string output parsing.
 5. Use monitor mode when your intent is active CPU targeting.
 
-For release context and API additions in this cycle, see `docs/releases/v0.1.14.md`.
+For release context, upgrade notes, and API additions, see
+[docs/releases/v0.7.2.md](../releases/v0.7.2.md) and the
+[Capability Matrix and Evaluation Guide](capability-matrix.md).
