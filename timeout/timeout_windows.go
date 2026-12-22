@@ -40,7 +40,18 @@ var (
 	// PROC_THREAD_ATTRIBUTE_HANDLE_LIST, preventing concurrent SpawnContained
 	// calls from exposing handles to sibling spawns.
 	windowsSpawnInheritLock sync.Mutex
+
+	windowsTerminateJobFnForTest atomic.Value // stores func(windows.Handle, uint32) error
 )
+
+func callWindowsTerminateJob(job windows.Handle, exitCode uint32) error {
+	if v := windowsTerminateJobFnForTest.Load(); v != nil {
+		if fn, ok := v.(func(windows.Handle, uint32) error); ok && fn != nil {
+			return fn(job, exitCode)
+		}
+	}
+	return windows.TerminateJobObject(job, exitCode)
+}
 
 func errnoCode(err error) int32 {
 	var errno windows.Errno
@@ -820,12 +831,12 @@ func runWithTimeoutImpl(ctx context.Context, command string, args []string, time
 
 	pipes, err := attachBoundedPipes(cmd, config)
 	if err != nil {
-		return nil, err
+		return &TimeoutResult{ChildState: ChildStateNotStarted}, err
 	}
 
 	if err := cmd.Start(); err != nil {
 		pipes.closeAll()
-		return nil, mapSpawnError(command, err)
+		return &TimeoutResult{ChildState: ChildStateNotStarted}, mapSpawnError(command, err)
 	}
 	pipes.startCollectors(config)
 
@@ -834,7 +845,7 @@ func runWithTimeoutImpl(ctx context.Context, command string, args []string, time
 		_ = cmd.Process.Kill()
 		_, _ = cmd.Process.Wait()
 		pipes.abortCollectors()
-		return nil, syserror.SpawnFailed("child_pid is outside [1, MaxSafePID]")
+		return &TimeoutResult{ChildState: ChildStateStarted}, syserror.SpawnFailed("child_pid is outside [1, MaxSafePID]")
 	}
 	childPID := uint32(rawPID) // #nosec G115 -- validated 1 <= rawPID <= MaxSafePID
 
@@ -853,34 +864,57 @@ func runWithTimeoutImpl(ctx context.Context, command string, args []string, time
 		close(waitDone)
 	}()
 
+	jobOps := func() windowsJobCleanupOps {
+		return windowsJobCleanupOps{
+			terminateJob: func() error {
+				return callWindowsTerminateJob(jobHandle, 1)
+			},
+			observeJob: func() ContainmentCompletion {
+				return observeWindowsJobCompletion(jobHandle)
+			},
+			closeJob: func() error {
+				if !hasJob {
+					return nil
+				}
+				h := jobHandle
+				hasJob = false
+				return windows.CloseHandle(h)
+			},
+			fallbackKill: func() error {
+				return cmd.Process.Kill()
+			},
+		}
+	}
+
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 
 	select {
 	case <-waitDone:
+		var completion *ContainmentCompletion
+		if hasJob {
+			comp := cleanupWindowsJobOnComplete(jobOps())
+			completion = &comp
+		}
 		if waitErr != nil {
 			var exitErr *exec.ExitError
 			if !errors.As(waitErr, &exitErr) {
 				pipes.abortCollectors()
-				return nil, syserror.System("wait failed: "+waitErr.Error(), errnoCode(waitErr))
+				return &TimeoutResult{
+					ChildState: ChildStateStarted,
+					Completion: completion,
+				}, syserror.System("wait failed: "+waitErr.Error(), errnoCode(waitErr))
 			}
 		}
 		code := 0
 		if cmd.ProcessState != nil {
 			code = cmd.ProcessState.ExitCode()
 		}
-		var completion *ContainmentCompletion
-		if hasJob {
-			_ = windows.TerminateJobObject(jobHandle, 1)
-			comp := observeWindowsJobCompletion(jobHandle)
-			_ = windows.CloseHandle(jobHandle)
-			hasJob = false
-			completion = &comp
-		}
 		res := &TimeoutResult{
 			SchemaID:   TimeoutResultSchemaID,
 			Status:     "completed",
 			ExitCode:   &code,
+			ChildState: ChildStateStarted,
 			Completion: completion,
 		}
 		pipes.drainInto(res, config.PipeDrainTimeout)
@@ -892,15 +926,11 @@ func runWithTimeoutImpl(ctx context.Context, command string, args []string, time
 
 	var completion *ContainmentCompletion
 	if hasJob {
-		_ = windows.TerminateJobObject(jobHandle, 1)
-		<-waitDone
-		comp := observeWindowsJobCompletion(jobHandle)
-		_ = windows.CloseHandle(jobHandle)
-		hasJob = false
+		comp := cleanupWindowsJobOnTimeout(waitDone, 2*time.Second, jobOps())
 		completion = &comp
 	} else {
 		_ = cmd.Process.Kill()
-		<-waitDone
+		waitBounded(waitDone, 2*time.Second)
 	}
 
 	sigSent := config.Signal
@@ -911,6 +941,7 @@ func runWithTimeoutImpl(ctx context.Context, command string, args []string, time
 		SignalSent:          &sigSent,
 		Escalated:           &escalated,
 		TreeKillReliability: &reliability,
+		ChildState:          ChildStateStarted,
 		Completion:          completion,
 	}
 	pipes.drainInto(res, config.PipeDrainTimeout)

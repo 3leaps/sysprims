@@ -14,6 +14,7 @@ import (
 
 	"github.com/3leaps/sysprims/syserror"
 	"github.com/3leaps/sysprims/timeout"
+	"golang.org/x/sys/windows"
 )
 
 func TestWindowsSpawnContainedEmptyPathFailsClosed(t *testing.T) {
@@ -208,5 +209,37 @@ func TestWindowsWaitDrainEscapedPipeHolder(t *testing.T) {
 	afterGoroutines := runtime.NumGoroutine()
 	if afterGoroutines > beforeGoroutines {
 		t.Fatalf("goroutine leak after waitDrain return: before=%d after=%d", beforeGoroutines, afterGoroutines)
+	}
+}
+
+func TestWindowsTerminateJobErrorClosesJobFallback(t *testing.T) {
+	timeout.SetWindowsTerminateJobForTest(func(windows.Handle, uint32) error {
+		return windows.ERROR_ACCESS_DENIED
+	})
+	t.Cleanup(func() { timeout.SetWindowsTerminateJobForTest(nil) })
+
+	cfg := timeout.DefaultTimeoutConfig()
+	start := time.Now()
+	res, err := timeout.RunWithTimeout(
+		"ping.exe",
+		[]string{"-n", "30", "127.0.0.1"},
+		150*time.Millisecond,
+		cfg,
+	)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("RunWithTimeout failed unexpectedly: %v", err)
+	}
+	if res == nil || !res.TimedOut() {
+		t.Fatalf("expected timed_out result, got %+v", res)
+	}
+	if elapsed > 5*time.Second {
+		t.Fatalf("RunWithTimeout blocked for %v after TerminateJobObject error (close fallback failed)", elapsed)
+	}
+	if res.ChildState != timeout.ChildStateStarted {
+		t.Fatalf("ChildState = %q, want %q", res.ChildState, timeout.ChildStateStarted)
+	}
+	if res.Completion == nil || res.Completion.Status != "unknown" {
+		t.Fatalf("expected Completion.Status=unknown after TerminateJobObject failure, got %+v", res.Completion)
 	}
 }

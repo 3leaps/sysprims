@@ -2,7 +2,10 @@
 
 package timeout
 
-import "runtime"
+import (
+	"runtime"
+	"time"
+)
 
 // SetNativeCloseForTest overrides the low-level close hook in tests.
 func SetNativeCloseForTest(fn func(uint64) error) {
@@ -46,4 +49,34 @@ func MergeEnvWithCaseForTest(base []string, overrides map[string]string, caseIns
 // BuildCmdEnvForTest exposes buildCmdEnv for unit testing.
 func BuildCmdEnvForTest(envClear bool, overrides map[string]string) []string {
 	return buildCmdEnv(envClear, overrides)
+}
+
+// CleanupWindowsJobOnCompleteForTest exposes cleanupWindowsJobOnComplete for unit testing.
+func CleanupWindowsJobOnCompleteForTest(
+	terminateJob func() error,
+	observeJob func() ContainmentCompletion,
+	closeJob func() error,
+) ContainmentCompletion {
+	return cleanupWindowsJobOnComplete(windowsJobCleanupOps{
+		terminateJob: terminateJob,
+		observeJob:   observeJob,
+		closeJob:     closeJob,
+	})
+}
+
+// CleanupWindowsJobOnTimeoutForTest exposes cleanupWindowsJobOnTimeout for unit testing.
+func CleanupWindowsJobOnTimeoutForTest(
+	waitDone <-chan struct{},
+	killTimeout time.Duration,
+	terminateJob func() error,
+	observeJob func() ContainmentCompletion,
+	closeJob func() error,
+	fallbackKill func() error,
+) ContainmentCompletion {
+	return cleanupWindowsJobOnTimeout(waitDone, killTimeout, windowsJobCleanupOps{
+		terminateJob: terminateJob,
+		observeJob:   observeJob,
+		closeJob:     closeJob,
+		fallbackKill: fallbackKill,
+	})
 }

@@ -81,6 +81,18 @@ const (
 	ObservationMacosLibprocProcessGroup = "macos_libproc_process_group"
 	ObservationWindowsJobProcessIDList  = "windows_job_process_id_list"
 	ObservationUnsupportedPlatform      = "unsupported_platform"
+
+	// Child execution state constants reported on [TimeoutResult.ChildState].
+	//
+	// ChildStateNotStarted means no user command code executed (either no child
+	// process was created, or a Windows suspended child was confirmed terminated
+	// and reaped before ResumeThread; inspect Identity to distinguish).
+	// ChildStateStarted means the child process was started / resumed.
+	// ChildStateIndeterminate means a child was created and pre-resume cleanup or
+	// resume state could not be confirmed.
+	ChildStateNotStarted    = "not_started"
+	ChildStateStarted       = "started"
+	ChildStateIndeterminate = "indeterminate"
 )
 
 // TimeoutConfig configures the behavior of [RunWithTimeout] and [RunWithTimeoutContext].
@@ -103,7 +115,9 @@ type TimeoutConfig struct {
 	// applying Env, rather than inheriting the parent environment. When
 	// EnvClear is true and Env is empty, the child receives an empty
 	// environment (non-nil empty slice) instead of inheriting os.Environ().
-	// On Windows, os/exec still injects SYSTEMROOT when omitted from Env.
+	// On Windows, callers requiring SystemRoot must supply it explicitly in
+	// Env; any automatic SYSTEMROOT injection by os/exec is not a contract
+	// guarantee and is absent on direct CreateProcessW paths.
 	EnvClear bool
 	// MaxStdoutBytes enables bounded stdout capture when > 0.
 	MaxStdoutBytes int
@@ -147,9 +161,27 @@ type TimeoutResult struct {
 	StdoutTruncated bool   `json:"-"`
 	StderrTruncated bool   `json:"-"`
 
+	// ChildState classifies whether user command execution started before
+	// RunWithTimeoutContext returned, including when a non-nil error is returned.
+	// Values are ChildStateNotStarted, ChildStateStarted, or
+	// ChildStateIndeterminate. Callers must check err before treating TimeoutResult
+	// as a schema-bound wire result.
+	// Excluded from schema-bound JSON serialization.
+	ChildState string `json:"-"`
+
+	// Identity records diagnostic spawn evidence (PID, start time, executable path)
+	// when a contained child was created. Nil when no child was created or on
+	// paths without captured containment identity.
+	// Excluded from schema-bound JSON serialization.
+	Identity *ContainmentIdentity `json:"-"`
+
 	// Completion records point-in-time containment membership evidence after
 	// process-group or Job Object cleanup when Grouping is GroupByDefault.
-	// Nil when Grouping is Foreground or when no containment boundary was acquired.
+	// Populated on normal exit (including non-zero exit), timeout, and post-spawn
+	// errors (falling back to status "unknown" when observation fails). Nil when
+	// Grouping is Foreground or when no containment boundary was acquired; a nil
+	// Completion alone never establishes non-creation or emptiness (inspect
+	// ChildState and Completion.Status).
 	// Excluded from schema-bound JSON serialization.
 	Completion *ContainmentCompletion `json:"-"`
 }
@@ -261,43 +293,49 @@ func RunWithTimeout(command string, args []string, timeout time.Duration, config
 // group / Job Object when using [GroupByDefault]) is terminated with configured
 // escalation.
 func RunWithTimeoutContext(ctx context.Context, command string, args []string, timeout time.Duration, config TimeoutConfig) (*TimeoutResult, error) {
+	notStarted := func(err error) (*TimeoutResult, error) {
+		return &TimeoutResult{ChildState: ChildStateNotStarted}, err
+	}
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if command == "" {
-		return nil, syserror.InvalidArgument("command cannot be empty")
+		return notStarted(syserror.InvalidArgument("command cannot be empty"))
 	}
 	if indexByteZero(command) {
-		return nil, syserror.InvalidArgument("command must not contain NUL bytes")
+		return notStarted(syserror.InvalidArgument("command must not contain NUL bytes"))
 	}
 	for i, arg := range args {
 		if indexByteZero(arg) {
-			return nil, syserror.InvalidArgumentf("args[%d] must not contain NUL bytes", i)
+			return notStarted(syserror.InvalidArgumentf("args[%d] must not contain NUL bytes", i))
 		}
 	}
+	if indexByteZero(config.Cwd) {
+		return notStarted(syserror.InvalidArgument("cwd must not contain NUL bytes"))
+	}
 	if timeout <= 0 {
-		return nil, syserror.InvalidArgument("timeout_ms must be > 0")
+		return notStarted(syserror.InvalidArgument("timeout_ms must be > 0"))
 	}
 	if uint64(timeout.Milliseconds()) > MaxDurationMS { // #nosec G115 -- timeout validated > 0 above
-		return nil, syserror.InvalidArgumentf("timeout_ms exceeds maximum of %d", MaxDurationMS)
+		return notStarted(syserror.InvalidArgumentf("timeout_ms exceeds maximum of %d", MaxDurationMS))
 	}
 	if config.KillAfter < 0 {
-		return nil, syserror.InvalidArgument("kill_after_ms must not be negative")
+		return notStarted(syserror.InvalidArgument("kill_after_ms must not be negative"))
 	}
 	if uint64(config.KillAfter.Milliseconds()) > MaxDurationMS { // #nosec G115 -- KillAfter validated >= 0 above
-		return nil, syserror.InvalidArgumentf("kill_after_ms exceeds maximum of %d", MaxDurationMS)
+		return notStarted(syserror.InvalidArgumentf("kill_after_ms exceeds maximum of %d", MaxDurationMS))
 	}
 	if config.Grouping != GroupByDefault && config.Grouping != Foreground {
-		return nil, syserror.InvalidArgumentf("invalid grouping mode %d", config.Grouping)
+		return notStarted(syserror.InvalidArgumentf("invalid grouping mode %d", config.Grouping))
 	}
 	if config.Signal == 0 {
 		config.Signal = signal.SIGTERM
 	}
 	if err := validatePlatformSignal(int32(config.Signal), "signal"); err != nil { // #nosec G115 -- signal number validated by validatePlatformSignal
-		return nil, err
+		return notStarted(err)
 	}
 	if err := validateEnvOverrides(config.Env); err != nil {
-		return nil, err
+		return notStarted(err)
 	}
 	return runWithTimeoutImpl(ctx, command, args, timeout, config)
 }
@@ -623,4 +661,73 @@ func mergeEnvWithCase(base []string, overrides map[string]string, caseInsensitiv
 
 func parentEnv() []string {
 	return os.Environ()
+}
+
+type windowsJobCleanupOps struct {
+	terminateJob func() error
+	observeJob   func() ContainmentCompletion
+	closeJob     func() error
+	fallbackKill func() error
+}
+
+func waitBounded(ch <-chan struct{}, d time.Duration) bool {
+	if ch == nil {
+		return true
+	}
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ch:
+		return true
+	case <-timer.C:
+		return false
+	}
+}
+
+func cleanupWindowsJobOnComplete(ops windowsJobCleanupOps) ContainmentCompletion {
+	if err := ops.terminateJob(); err != nil {
+		_ = ops.closeJob()
+		return unknownCompletion(ObservationWindowsJobProcessIDList)
+	}
+	comp := ops.observeJob()
+	_ = ops.closeJob()
+	return comp
+}
+
+func cleanupWindowsJobOnTimeout(waitDone <-chan struct{}, killTimeout time.Duration, ops windowsJobCleanupOps) ContainmentCompletion {
+	if killTimeout <= 0 {
+		killTimeout = 2 * time.Second
+	}
+	if err := ops.terminateJob(); err != nil {
+		// TerminateJobObject failed: close the KILL_ON_JOB_CLOSE Job BEFORE
+		// waiting on waitDone so the kernel close fallback can terminate the tree.
+		_ = ops.closeJob()
+		if !waitBounded(waitDone, killTimeout) && ops.fallbackKill != nil {
+			_ = ops.fallbackKill()
+			fallbackWait := killTimeout
+			if fallbackWait > 500*time.Millisecond {
+				fallbackWait = 500 * time.Millisecond
+			}
+			waitBounded(waitDone, fallbackWait)
+		}
+		return unknownCompletion(ObservationWindowsJobProcessIDList)
+	}
+
+	exited := waitBounded(waitDone, killTimeout)
+	comp := ops.observeJob()
+	_ = ops.closeJob()
+	if !exited {
+		fallbackWait := killTimeout
+		if fallbackWait > 500*time.Millisecond {
+			fallbackWait = 500 * time.Millisecond
+		}
+		if !waitBounded(waitDone, fallbackWait) && ops.fallbackKill != nil {
+			_ = ops.fallbackKill()
+			waitBounded(waitDone, fallbackWait)
+		}
+		if comp.Status == "empty" {
+			return unknownCompletion(ObservationWindowsJobProcessIDList)
+		}
+	}
+	return comp
 }

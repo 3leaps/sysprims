@@ -689,7 +689,7 @@ func TestRunWithTimeoutEnvClear(t *testing.T) {
 		t.Fatalf("expected explicit var in cleared env, got:\n%s", outExplicit)
 	}
 
-	// 3. EnvClear=true with empty/nil Env: must pass non-nil empty slice so parent sentinel is stripped.
+	// 3. EnvClear=true with nil Env: must pass non-nil empty slice so parent sentinel is stripped.
 	cfgEmpty := timeout.DefaultTimeoutConfig()
 	cfgEmpty.EnvClear = true
 	cfgEmpty.MaxStdoutBytes = 65536
@@ -699,6 +699,19 @@ func TestRunWithTimeoutEnvClear(t *testing.T) {
 	}
 	if strings.Contains(string(resEmpty.Stdout), sentinelKey) {
 		t.Fatalf("parent sentinel leaked with EnvClear=true and nil Env:\n%s", string(resEmpty.Stdout))
+	}
+
+	// 4. EnvClear=true with explicit empty map: must also strip parent sentinel.
+	cfgExplicitEmpty := timeout.DefaultTimeoutConfig()
+	cfgExplicitEmpty.EnvClear = true
+	cfgExplicitEmpty.Env = map[string]string{}
+	cfgExplicitEmpty.MaxStdoutBytes = 65536
+	resExplicitEmpty, err := timeout.RunWithTimeout(shell, args, 5*time.Second, cfgExplicitEmpty)
+	if err != nil || !resExplicitEmpty.Completed() {
+		t.Fatalf("env-clear explicit empty map run failed: res=%+v err=%v", resExplicitEmpty, err)
+	}
+	if strings.Contains(string(resExplicitEmpty.Stdout), sentinelKey) {
+		t.Fatalf("parent sentinel leaked with EnvClear=true and explicit empty map:\n%s", string(resExplicitEmpty.Stdout))
 	}
 }
 
@@ -765,12 +778,15 @@ func TestSpawnContainedEnvClear(t *testing.T) {
 }
 
 func TestRunWithTimeoutCompletion(t *testing.T) {
-	// 1. GroupByDefault natural completion populates Completion and omits it from JSON.
+	// 1. GroupByDefault natural completion populates ChildState + Completion and omits them from JSON.
 	argv := fastExitArgv()
 	cfg := timeout.DefaultTimeoutConfig()
 	res, err := timeout.RunWithTimeout(argv[0], argv[1:], 5*time.Second, cfg)
 	if err != nil || !res.Completed() {
 		t.Fatalf("fast run failed: res=%+v err=%v", res, err)
+	}
+	if res.ChildState != timeout.ChildStateStarted {
+		t.Fatalf("ChildState = %q, want %q", res.ChildState, timeout.ChildStateStarted)
 	}
 	if res.Completion == nil {
 		t.Fatalf("expected non-nil Completion for GroupByDefault natural completion")
@@ -786,20 +802,46 @@ func TestRunWithTimeoutCompletion(t *testing.T) {
 	if err := json.Unmarshal(rawJSON, &resMap); err != nil {
 		t.Fatalf("unmarshal TimeoutResult JSON: %v", err)
 	}
-	if _, hasLower := resMap["completion"]; hasLower {
-		t.Fatalf("TimeoutResult JSON must exclude completion, got %s", string(rawJSON))
-	}
-	if _, hasUpper := resMap["Completion"]; hasUpper {
-		t.Fatalf("TimeoutResult JSON must exclude Completion, got %s", string(rawJSON))
+	for _, forbidden := range []string{"completion", "Completion", "child_state", "ChildState", "identity", "Identity"} {
+		if _, found := resMap[forbidden]; found {
+			t.Fatalf("TimeoutResult JSON must exclude %q, got %s", forbidden, string(rawJSON))
+		}
 	}
 
-	// 2. GroupByDefault timeout populates Completion.
+	// 2. Non-zero exit preserves ExitCode, ChildState=started, and Completion.
+	var nzCmd string
+	var nzArgs []string
+	if runtime.GOOS == "windows" {
+		nzCmd = "cmd.exe"
+		nzArgs = []string{"/C", "exit", "42"}
+	} else {
+		nzCmd = "/bin/sh"
+		nzArgs = []string{"-c", "exit 42"}
+	}
+	resNZ, err := timeout.RunWithTimeout(nzCmd, nzArgs, 5*time.Second, timeout.DefaultTimeoutConfig())
+	if err != nil || !resNZ.Completed() {
+		t.Fatalf("nonzero run failed: res=%+v err=%v", resNZ, err)
+	}
+	if resNZ.ExitCode == nil || *resNZ.ExitCode != 42 {
+		t.Fatalf("nonzero exit code = %+v, want 42", resNZ.ExitCode)
+	}
+	if resNZ.ChildState != timeout.ChildStateStarted {
+		t.Fatalf("nonzero ChildState = %q, want %q", resNZ.ChildState, timeout.ChildStateStarted)
+	}
+	if resNZ.Completion == nil || (resNZ.Completion.Status != "empty" && resNZ.Completion.Status != "unknown") {
+		t.Fatalf("nonzero Completion = %+v, want empty or unknown", resNZ.Completion)
+	}
+
+	// 3. GroupByDefault timeout populates ChildState=started and Completion.
 	sleepArgv := longSleepArgv()
 	cfgTO := timeout.DefaultTimeoutConfig()
 	cfgTO.KillAfter = 100 * time.Millisecond
 	resTO, err := timeout.RunWithTimeout(sleepArgv[0], sleepArgv[1:], 150*time.Millisecond, cfgTO)
 	if err != nil || !resTO.TimedOut() {
 		t.Fatalf("timeout run failed: res=%+v err=%v", resTO, err)
+	}
+	if resTO.ChildState != timeout.ChildStateStarted {
+		t.Fatalf("timeout ChildState = %q, want %q", resTO.ChildState, timeout.ChildStateStarted)
 	}
 	if resTO.Completion == nil {
 		t.Fatalf("expected non-nil Completion for GroupByDefault timeout")
@@ -808,14 +850,167 @@ func TestRunWithTimeoutCompletion(t *testing.T) {
 		t.Fatalf("unexpected Completion status on timeout: %+v", resTO.Completion)
 	}
 
-	// 3. Foreground leaves Completion nil.
+	// 4. Foreground sets ChildState=started and leaves Completion nil.
 	cfgFG := timeout.DefaultTimeoutConfig()
 	cfgFG.Grouping = timeout.Foreground
 	resFG, err := timeout.RunWithTimeout(argv[0], argv[1:], 5*time.Second, cfgFG)
 	if err != nil || !resFG.Completed() {
 		t.Fatalf("foreground run failed: res=%+v err=%v", resFG, err)
 	}
+	if resFG.ChildState != timeout.ChildStateStarted {
+		t.Fatalf("foreground ChildState = %q, want %q", resFG.ChildState, timeout.ChildStateStarted)
+	}
 	if resFG.Completion != nil {
 		t.Fatalf("expected nil Completion for Foreground mode, got %+v", resFG.Completion)
 	}
+
+	// 5. Known pre-spawn failures (missing executable & invalid cwd/env) return ChildState=not_started and nil Completion.
+	resMissing, err := timeout.RunWithTimeout("/nonexistent/sysprims-missing-binary", nil, time.Second, timeout.DefaultTimeoutConfig())
+	if err == nil {
+		t.Fatal("expected error for missing binary")
+	}
+	if resMissing == nil || resMissing.ChildState != timeout.ChildStateNotStarted {
+		t.Fatalf("missing binary result = %+v, want ChildState=%q", resMissing, timeout.ChildStateNotStarted)
+	}
+	if resMissing.Completion != nil || resMissing.Identity != nil {
+		t.Fatalf("missing binary must have nil Completion and Identity, got %+v", resMissing)
+	}
+
+	cfgBadCwd := timeout.DefaultTimeoutConfig()
+	cfgBadCwd.Cwd = "bad\x00cwd"
+	resBadCwd, err := timeout.RunWithTimeout(argv[0], argv[1:], time.Second, cfgBadCwd)
+	if !syserror.IsCode(err, syserror.ErrInvalidArgument) {
+		t.Fatalf("cwd NUL err = %v, want ErrInvalidArgument", err)
+	}
+	if resBadCwd == nil || resBadCwd.ChildState != timeout.ChildStateNotStarted {
+		t.Fatalf("cwd NUL result = %+v, want ChildState=%q", resBadCwd, timeout.ChildStateNotStarted)
+	}
+}
+
+func TestWindowsJobCleanupFailureOrdering(t *testing.T) {
+	// 1. TerminateJobObject error closes the KILL_ON_JOB_CLOSE Job BEFORE waiting
+	// on waitDone so the kernel close fallback can unblock the child exit wait.
+	t.Run("terminate_error_closes_before_wait", func(t *testing.T) {
+		waitDone := make(chan struct{})
+		events := make([]string, 0, 3)
+		observed := false
+		fallbackCalled := false
+
+		comp := timeout.CleanupWindowsJobOnTimeoutForTest(
+			waitDone,
+			500*time.Millisecond,
+			func() error {
+				events = append(events, "terminate_err")
+				return syserror.System("injected TerminateJobObject failure", 5)
+			},
+			func() timeout.ContainmentCompletion {
+				observed = true
+				return timeout.ContainmentCompletion{Status: "empty", Observation: timeout.ObservationWindowsJobProcessIDList}
+			},
+			func() error {
+				events = append(events, "close_job")
+				close(waitDone)
+				return nil
+			},
+			func() error {
+				fallbackCalled = true
+				return nil
+			},
+		)
+
+		if comp.Status != "unknown" || comp.Observation != timeout.ObservationWindowsJobProcessIDList {
+			t.Fatalf("comp = %+v, want unknown/%s", comp, timeout.ObservationWindowsJobProcessIDList)
+		}
+		if observed {
+			t.Fatal("observeJob must not run after TerminateJobObject error closed the Job")
+		}
+		if fallbackCalled {
+			t.Fatal("fallbackKill should not run when closeJob unblocked waitDone")
+		}
+		if !slices.Equal(events, []string{"terminate_err", "close_job"}) {
+			t.Fatalf("events = %v, want [terminate_err close_job]", events)
+		}
+	})
+
+	// 2. TerminateJobObject error + wedged waitDone still returns boundedly and invokes fallbackKill.
+	t.Run("terminate_error_wedged_wait_bounded", func(t *testing.T) {
+		waitDone := make(chan struct{})
+		fallbackCalled := false
+		start := time.Now()
+		comp := timeout.CleanupWindowsJobOnTimeoutForTest(
+			waitDone,
+			40*time.Millisecond,
+			func() error { return syserror.System("injected failure", 5) },
+			func() timeout.ContainmentCompletion {
+				return timeout.ContainmentCompletion{Status: "empty", Observation: timeout.ObservationWindowsJobProcessIDList}
+			},
+			func() error { return nil },
+			func() error {
+				fallbackCalled = true
+				close(waitDone)
+				return nil
+			},
+		)
+		if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+			t.Fatalf("bounded cleanup took too long: %v", elapsed)
+		}
+		if !fallbackCalled {
+			t.Fatal("expected fallbackKill when waitDone remained blocked after closeJob")
+		}
+		if comp.Status != "unknown" {
+			t.Fatalf("comp.Status = %q, want unknown", comp.Status)
+		}
+	})
+
+	// 3. TerminateJobObject succeeds but waitDone stalls: observe runs before close,
+	// close runs as fallback, and optimistic "empty" is downgraded to "unknown".
+	t.Run("stalled_wait_observes_then_closes_and_refuses_optimistic_empty", func(t *testing.T) {
+		waitDone := make(chan struct{})
+		events := make([]string, 0, 4)
+		comp := timeout.CleanupWindowsJobOnTimeoutForTest(
+			waitDone,
+			30*time.Millisecond,
+			func() error {
+				events = append(events, "terminate_ok")
+				return nil
+			},
+			func() timeout.ContainmentCompletion {
+				events = append(events, "observe")
+				return timeout.ContainmentCompletion{Status: "empty", Observation: timeout.ObservationWindowsJobProcessIDList}
+			},
+			func() error {
+				events = append(events, "close_job")
+				close(waitDone)
+				return nil
+			},
+			nil,
+		)
+		if !slices.Equal(events, []string{"terminate_ok", "observe", "close_job"}) {
+			t.Fatalf("events = %v, want [terminate_ok observe close_job]", events)
+		}
+		if comp.Status != "unknown" {
+			t.Fatalf("comp.Status = %q, want unknown when leader had not exited before close fallback", comp.Status)
+		}
+	})
+
+	// 4. Natural completion path: TerminateJobObject error closes Job and returns unknown.
+	t.Run("complete_terminate_error_closes_and_unknown", func(t *testing.T) {
+		closed := false
+		comp := timeout.CleanupWindowsJobOnCompleteForTest(
+			func() error { return syserror.System("injected failure", 5) },
+			func() timeout.ContainmentCompletion {
+				return timeout.ContainmentCompletion{Status: "empty", Observation: timeout.ObservationWindowsJobProcessIDList}
+			},
+			func() error {
+				closed = true
+				return nil
+			},
+		)
+		if !closed {
+			t.Fatal("expected closeJob on complete TerminateJobObject failure")
+		}
+		if comp.Status != "unknown" {
+			t.Fatalf("comp.Status = %q, want unknown", comp.Status)
+		}
+	})
 }
