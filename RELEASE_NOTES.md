@@ -38,7 +38,8 @@ standalone Bun binaries.
     `TimeoutResult` across normal exits, nonzero exits, timeouts, and
     post-spawn errors.
   - Caller-owned `TimeoutConfig.UnixLaunch chan<- UnixLaunchInfo` (`json:"-"`)
-    for nonblocking post-spawn Unix `GroupByDefault` launch observation.
+    for nonblocking post-spawn Unix `GroupByDefault` launch observation,
+    preserving kernel `StartTimeUnixMS` for already-exited unreaped zombies.
 - **Build, admit, and replay-protect identity evidence the same way in all four languages**:
   - Full `identity-evidence-request/v0` builder, wire/value admission, digest
     and transcript derivations, `InMemoryReplayStore`, and custom replay store /

@@ -57,6 +57,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Pure-Go `timeout` on Unix: preserve `ContainmentIdentity.StartTimeUnixMS` for
+  fast-exiting `GroupByDefault` children that are already unreaped zombies
+  (`Z`/`X`/`x` on Linux, `SZOMB` on macOS) after `waitid(WNOWAIT)` ownership
+  verification, while regular identity and liveness probes keep treating zombies
+  as absent.
 - Pure-Go `timeout` on Windows: handle `TerminateJobObject` errors by closing
   the `KILL_ON_JOB_CLOSE` Job handle before waiting on child exit, bound
   cleanup waits, preserve high-bit Windows DWORD exit codes without `int32`
