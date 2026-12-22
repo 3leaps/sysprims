@@ -112,6 +112,32 @@ func observeProcessIdentity(pid uint32) (uint64, string, bool, error) {
 	return startMS, exePath, true, nil
 }
 
+// observeOwnedZombieStartTimeMS reads the kernel start time for an owned,
+// unreaped child process that has already transitioned to SZOMB. Callers must
+// have already verified unreaped ownership via verifyOwnedChildSlot so pid
+// cannot be recycled before this read completes. Returns 0 if unavailable.
+func observeOwnedZombieStartTimeMS(pid uint32) uint64 {
+	raw, err := unix.SysctlRaw("kern.proc.pid", int(pid))
+	if err != nil || len(raw) < darwinKinfoProcSize {
+		return 0
+	}
+	pStat := raw[36]
+	pPID := int32(binary.LittleEndian.Uint32(raw[40:44])) // #nosec G115 -- pid_t is int32
+	if pPID != int32(pid) || pStat != darwinSZOMB {       // #nosec G115 -- pid <= MaxSafePID
+		return 0
+	}
+	tvSec := binary.LittleEndian.Uint64(raw[0:8])
+	if tvSec == 0 {
+		return 0
+	}
+	tvUsec := int32(binary.LittleEndian.Uint32(raw[8:12])) // #nosec G115 -- suseconds_t
+	var usec uint64
+	if tvUsec > 0 {
+		usec = uint64(tvUsec)
+	}
+	return tvSec*1000 + usec/1000
+}
+
 func readDarwinExePath(pid uint32) string {
 	raw, err := unix.SysctlRaw("kern.procargs2", int(pid))
 	if err != nil || len(raw) < 5 {

@@ -134,7 +134,7 @@ func newUnixContainmentGuard(cmd *exec.Cmd, receipt *session.UnixSessionReceipt)
 		if childWasExited || exitedUnreaped {
 			id = ContainmentIdentity{
 				PID:             pid,
-				StartTimeUnixMS: 0,
+				StartTimeUnixMS: observeOwnedZombieStartTimeMS(pid),
 				ExePath:         "",
 			}
 		} else {
