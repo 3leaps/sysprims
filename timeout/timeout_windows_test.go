@@ -243,3 +243,28 @@ func TestWindowsTerminateJobErrorClosesJobFallback(t *testing.T) {
 		t.Fatalf("expected Completion.Status=unknown after TerminateJobObject failure, got %+v", res.Completion)
 	}
 }
+
+func TestWindowsUnixLaunchChannelRefusedBeforeSpawn(t *testing.T) {
+	dir := t.TempDir()
+	marker := filepath.Join(dir, "should_not_exist.txt")
+	ch := make(chan timeout.UnixLaunchInfo, 1)
+	cfg := timeout.DefaultTimeoutConfig()
+	cfg.Cwd = dir
+	cfg.UnixLaunch = ch
+
+	res, err := timeout.RunWithTimeout("cmd.exe", []string{"/C", "echo>should_not_exist.txt"}, 5*time.Second, cfg)
+	if !syserror.IsCode(err, syserror.ErrNotSupported) {
+		t.Fatalf("expected ErrNotSupported for UnixLaunch on Windows, got %v", err)
+	}
+	if res == nil || res.ChildState != timeout.ChildStateNotStarted {
+		t.Fatalf("expected ChildState=not_started, got %+v", res)
+	}
+	if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
+		t.Fatal("child must not spawn when UnixLaunch is refused on Windows")
+	}
+	select {
+	case info, ok := <-ch:
+		t.Fatalf("expected no send and channel open on Windows refusal, got info=%+v ok=%v", info, ok)
+	default:
+	}
+}

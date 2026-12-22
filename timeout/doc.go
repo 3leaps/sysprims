@@ -126,6 +126,38 @@ type TimeoutConfig struct {
 	// PipeDrainTimeout bounds post-exit pipe draining when output capture is enabled
 	// (defaults to 200ms when 0).
 	PipeDrainTimeout time.Duration
+
+	// UnixLaunch, when non-nil, receives a single nonblocking post-spawn launch
+	// observation on Unix when Grouping is GroupByDefault, after session/group
+	// containment, output collectors, and timeout accounting have started and
+	// before waiting for exit.
+	//
+	// Callers must pass one fresh, empty, dedicated buffered channel per
+	// invocation (for example make(chan UnixLaunchInfo, 1)) with no competing
+	// senders and must not close it until RunWithTimeoutContext returns. An
+	// unbuffered or non-empty/full channel is rejected before spawning with
+	// ErrInvalidArgument. Setting UnixLaunch on Foreground or non-Unix platforms
+	// (including Windows) fails closed before spawning with ErrNotSupported.
+	//
+	// On Unix, the child may already be executing or may have exited by the time
+	// the observation is sent, and Identity.StartTimeUnixMS may be zero on fast
+	// exit. Because delivery is nonblocking, callers must handle both return
+	// without notification (for example on pre-spawn or guard-init failure) and a
+	// buffered observation racing completion. RunWithTimeoutContext never closes
+	// UnixLaunch; returning guarantees no further send will occur.
+	// Excluded from JSON serialization.
+	UnixLaunch chan<- UnixLaunchInfo `json:"-"`
+}
+
+// UnixLaunchInfo carries point-in-time post-spawn Unix containment identity
+// delivered once via [TimeoutConfig.UnixLaunch] before waiting for exit.
+//
+// No live guard or process handle is exposed; callers bind the observation to
+// their own attempt.
+type UnixLaunchInfo struct {
+	Identity  ContainmentIdentity
+	PGID      uint32
+	SessionID uint32
 }
 
 // DefaultTimeoutConfig returns sensible defaults for timeout execution.
@@ -295,6 +327,17 @@ func RunWithTimeout(command string, args []string, timeout time.Duration, config
 func RunWithTimeoutContext(ctx context.Context, command string, args []string, timeout time.Duration, config TimeoutConfig) (*TimeoutResult, error) {
 	notStarted := func(err error) (*TimeoutResult, error) {
 		return &TimeoutResult{ChildState: ChildStateNotStarted}, err
+	}
+	if config.UnixLaunch != nil {
+		if !unixLaunchSupported() {
+			return notStarted(syserror.NotSupported("UnixLaunch", runtime.GOOS))
+		}
+		if config.Grouping != GroupByDefault {
+			return notStarted(syserror.NotSupported("UnixLaunch", "foreground"))
+		}
+		if cap(config.UnixLaunch) == 0 || len(config.UnixLaunch) > 0 {
+			return notStarted(syserror.InvalidArgument("UnixLaunch channel must be buffered and empty"))
+		}
 	}
 	if ctx == nil {
 		ctx = context.Background()

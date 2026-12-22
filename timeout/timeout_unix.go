@@ -44,6 +44,8 @@ func callObserveContainmentCompletion(pgid, sessionID uint32) ContainmentComplet
 	return observeContainmentCompletion(pgid, sessionID)
 }
 
+func unixLaunchSupported() bool { return true }
+
 func errnoCode(err error) int32 {
 	var errno syscall.Errno
 	if errors.As(err, &errno) {
@@ -652,6 +654,16 @@ func runContainedWithTimeout(ctx context.Context, cmd *exec.Cmd, program string,
 
 	idCopy := guard.identity()
 	start := time.Now()
+	if config.UnixLaunch != nil {
+		select {
+		case config.UnixLaunch <- UnixLaunchInfo{
+			Identity:  idCopy,
+			PGID:      guard.pgid,
+			SessionID: guard.sessionID,
+		}:
+		default:
+		}
+	}
 	for {
 		outcome, cErr := guard.tryComplete(termination)
 		if cErr != nil {

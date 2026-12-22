@@ -53,6 +53,8 @@ func callWindowsTerminateJob(job windows.Handle, exitCode uint32) error {
 	return windows.TerminateJobObject(job, exitCode)
 }
 
+func unixLaunchSupported() bool { return false }
+
 func errnoCode(err error) int32 {
 	var errno windows.Errno
 	if errors.As(err, &errno) {
