@@ -723,18 +723,23 @@ func TestSpawnContainedEnvClear(t *testing.T) {
 	outFile := filepath.Join(dir, "env.txt")
 
 	var argv []string
+	var cwd *string
 	if runtime.GOOS == "windows" {
 		comspec := os.Getenv("COMSPEC")
 		if comspec == "" {
 			comspec = filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
 		}
-		argv = []string{comspec, "/C", "set > \"" + outFile + "\""}
+		// Keep the /C argument free of spaces and quotes so MSVCRT quoting
+		// passes "set>env.txt" verbatim to cmd.exe in Cwd.
+		cwd = &dir
+		argv = []string{comspec, "/C", "set>env.txt"}
 	} else {
 		argv = []string{"/bin/sh", "-c", "env > \"$1\"", "sh", outFile}
 	}
 
 	cfg := timeout.SpawnContainedConfig{
 		Argv:     argv,
+		Cwd:      cwd,
 		EnvClear: true,
 		Env:      map[string]string{"SYSPRIMS_SPAWN_EXPLICIT": "present"},
 	}
