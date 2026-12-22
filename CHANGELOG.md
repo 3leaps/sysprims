@@ -66,7 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   establishes a composite host identifier (fixes `manylinux2014_x86_64` release
   wheel verification).
 
-## [0.7.1] - 2026-12-21 (superseded prior to publication by v0.7.2)
+## 0.7.1 - 2026-12-21 (superseded prior to publication by v0.7.2)
 
 ### Added
 
@@ -1384,8 +1384,7 @@ TypeScript bindings parity release for proc/ports/signals. Node.js developers no
   - Eliminates flakiness from arbitrary PIDs that may exist on CI runners
 
 [Unreleased]: https://github.com/3leaps/sysprims/compare/v0.7.2...HEAD
-[0.7.2]: https://github.com/3leaps/sysprims/compare/v0.7.1...v0.7.2
-[0.7.1]: https://github.com/3leaps/sysprims/compare/v0.7.0...v0.7.1
+[0.7.2]: https://github.com/3leaps/sysprims/compare/v0.7.0...v0.7.2
 [0.7.0]: https://github.com/3leaps/sysprims/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/3leaps/sysprims/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/3leaps/sysprims/compare/v0.5.3...v0.6.0
