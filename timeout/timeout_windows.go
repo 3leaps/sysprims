@@ -786,14 +786,16 @@ func spawnWindowsSuspendedInJob(ctx context.Context, req windowsSuspendedSpawnRe
 		_ = windows.CloseHandle(job)
 		if reapErr != nil {
 			unknown := unknownCompletion(ObservationWindowsJobProcessIDList)
-			return nil, &TimeoutResult{
+			res := &TimeoutResult{
 				ChildState: ChildStateIndeterminate,
 				Identity:   id,
 				Completion: &unknown,
-			}, syserror.System(
+			}
+			sysErr := syserror.System(
 				fmt.Sprintf("%v (suspended child cleanup unconfirmed: %v)", cause, reapErr),
 				errnoCode(reapErr),
 			)
+			return nil, res, sysErr
 		}
 		return nil, &TimeoutResult{
 			ChildState: ChildStateNotStarted,
@@ -852,14 +854,16 @@ func spawnWindowsSuspendedInJob(ctx context.Context, req windowsSuspendedSpawnRe
 				}
 				_ = windows.CloseHandle(pi.Thread)
 				_ = windows.CloseHandle(pi.Process)
-				return nil, &TimeoutResult{
+				res := &TimeoutResult{
 					ChildState: ChildStateIndeterminate,
 					Identity:   &idCopy,
 					Completion: &comp,
-				}, syserror.System(
+				}
+				sysErr := syserror.System(
 					fmt.Sprintf("unexpected suspend count %d when resuming contained child (cleanup unconfirmed)", prevSuspend),
 					errnoCode(wErr),
 				)
+				return nil, res, sysErr
 			}
 		}
 		_ = windows.CloseHandle(pi.Thread)
