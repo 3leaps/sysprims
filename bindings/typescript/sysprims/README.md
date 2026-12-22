@@ -9,11 +9,11 @@ binaries), backed by a lazy-loaded Rust Node-API (N-API) native addon.
 ## Installation
 
 ```bash
-npm install @3leaps/sysprims@0.7.1
+npm install @3leaps/sysprims@0.7.2
 ```
 
 The package and its platform-specific native packages are published from the
-verified `v0.7.1` repository tag.
+verified `v0.7.2` repository tag.
 
 ## Platform Support
 
@@ -58,6 +58,22 @@ escalation on the native async worker pool (never blocks the JS event loop):
 
 - `runWithTimeout(command, args, options)` -- returns `Promise<TimeoutResult>`
 
+```typescript
+import { runWithTimeout } from "@3leaps/sysprims";
+
+const result = await runWithTimeout("sleep", ["10"], {
+  timeoutMs: 200,
+  killAfterMs: 500,
+});
+console.log(result.status, result.tree_kill_reliability);
+```
+
+On Windows, `runWithTimeout` wraps Rust `sysprims_timeout::run_with_timeout`,
+which reports `unproven` when Job assignment succeeds and degrades to
+`best_effort` on Job failures (never `guaranteed`), with `tree_kill_reliability`
+present on timed-out results only. Use `spawnContained` below when fail-closed
+Windows Job containment is required.
+
 ### Managed Contained Spawn
 
 `spawnContained(argv, options?)` returns a `ContainedProcess` with async
@@ -85,9 +101,12 @@ try {
 Unix success reports `guaranteed` race-free acquisition and retained
 group-signaling eligibility with `cooperative_group` boundary strength. This is
 a cooperative process group; descendants that leave it are outside the
-boundary, so `guaranteed` does not mean OS-enforced non-escape. Windows rejects
-managed spawn before argv runs. The handle owns native lifecycle authority; its
-PID fields are diagnostic only.
+boundary, so `guaranteed` does not mean OS-enforced non-escape. Windows uses
+creation-owned suspended Job Object startup (`CREATE_SUSPENDED`,
+`AssignProcessToJobObject`, `IsProcessInJob`, `ResumeThread`) and reports
+`guaranteed` with `kernel_enforced_job` boundary strength, failing closed
+before user code runs if Job setup or verification fails. The handle owns
+native lifecycle authority; its PID fields are diagnostic only.
 
 The execution deadline runs natively without polling. A bounded wait returns an
 active/running snapshot on timeout, including while another caller cleans up;
@@ -136,6 +155,12 @@ observation:
   `admitIdentityEvidenceRequestValue`, `InMemoryReplayStore`,
   `evidenceConstants`, `EvidenceError`
 
+Core evidence helpers carry zero asymmetric cryptography dependencies (callers
+supply a verifier callback and durable replay store when enabling a proof
+suite; `InMemoryReplayStore` is single-process only). Observation-only host and
+process identifiers are not secrets or authentication. See
+[Getting Started with Identity Evidence](https://github.com/3leaps/sysprims/blob/main/docs/guides/identity-evidence-getting-started.md).
+
 ### Process Inspection
 
 - `procGet(pid, options?)`
@@ -145,6 +170,11 @@ observation:
 - `listFds(pid, filter?)`
 - `listeningPorts(filter?)`
 - `waitPID(pid, timeoutMs)`
+
+Note: the five `v0.7.0` process-inspection primitives (controlling TTY, live
+CWD, direct child PIDs, host memory pressure, and `omit_cmdline`) are currently
+Rust and pure Go only. See the
+[Capability Matrix and Evaluation Guide](https://github.com/3leaps/sysprims/blob/main/docs/guides/capability-matrix.md).
 
 `descendants(pid, options?)` collects environment and thread details only when
 `includeEnv` or `includeThreads` is explicitly enabled. These options are off by

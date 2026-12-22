@@ -1,24 +1,45 @@
 # Release Notes
 
-> **Note:** This file aggregates the latest 3 releases in reverse chronological order.
-> For the complete release history, see `CHANGELOG.md`.
+> **Note:** This file aggregates the latest 3 published releases in reverse
+> chronological order. For the complete release history, see `CHANGELOG.md`.
 > For detailed release documentation, see `docs/releases/`.
 
 ---
 
-## v0.7.1 - 2026-12-21
+## v0.7.2 - 2026-12-22
 
-**Status:** Cross-Language Parity Across Rust, Pure Go, Python, and TypeScript/Bun
+**Status:** Cross-Language Parity, Windows Suspended-Job Go Timeouts, and Explicit Child Environments
 
-`v0.7.1` brings Rust, pure Go (`CGO_ENABLED=0`), Python, and TypeScript/Bun
+> **Note:** `v0.7.1` was tagged on 2026-12-21; its Go modules are available from
+> the Go module proxy, while crates.io, npm, PyPI, and GitHub Releases were not
+> published. `v0.7.2` supersedes `v0.7.1` and includes every `v0.7.1` capability
+> plus the pure-Go `timeout` containment, environment, and launch-observation
+> improvements below.
+
+`v0.7.2` brings Rust, pure Go (`CGO_ENABLED=0`), Python, and TypeScript/Bun
 onto a unified feature and conformance baseline for identity evidence,
-graceful signal handling, RFC 5545 recurrence, and timeouts, brings pure Go
-level with Rust for `v0.7.0` process inspection, and expands prebuilt
-deployment targets for Alpine Linux, Windows ARM64, and standalone Bun
-binaries.
+graceful signal handling, RFC 5545 recurrence, and timeouts; brings pure Go
+level with Rust for `v0.7.0` process inspection; upgrades pure-Go `timeout`
+with `EnvClear`, startup/completion evidence across errors, Unix post-spawn
+launch observation, and fail-closed Windows suspended-Job containment; and
+expands prebuilt deployment targets for Alpine Linux, Windows ARM64, and
+standalone Bun binaries.
 
 ### Highlights
 
+- **Pure-Go `timeout` containment, explicit child environments, and launch observation**:
+  - Windows `RunWithTimeoutContext(GroupByDefault)` now spawns children
+    suspended inside a prepared non-breakaway `KILL_ON_JOB_CLOSE` Job Object
+    with a single-owner finite-wait loop (`ReliabilityGuaranteed`) and fails
+    closed on Job setup/assignment failures (`Foreground` opts out).
+  - `EnvClear bool` on `TimeoutConfig` and `SpawnContainedConfig`, Windows
+    case-insensitive `mergeEnv`, and upfront `Env`/`Cwd` validation.
+  - Go-only (`json:"-"`) `ChildState`, `Identity`, and `Completion` on
+    `TimeoutResult` across normal exits, nonzero exits, timeouts, and
+    post-spawn errors.
+  - Caller-owned `TimeoutConfig.UnixLaunch chan<- UnixLaunchInfo` (`json:"-"`)
+    for nonblocking post-spawn Unix `GroupByDefault` launch observation,
+    preserving kernel `StartTimeUnixMS` for already-exited unreaped zombies.
 - **Build, admit, and replay-protect identity evidence the same way in all four languages**:
   - Full `identity-evidence-request/v0` builder, wire/value admission, digest
     and transcript derivations, `InMemoryReplayStore`, and custom replay store /
@@ -52,18 +73,22 @@ binaries.
 
 ### Upgrade Notes
 
-- **Unix `sysprims-timeout` exit status and `escalated` flag**: A timed-out
+- **Go Windows `RunWithTimeoutContext(GroupByDefault)`**: fails closed on Job
+  creation/assignment/membership errors (`Foreground` opts out; Rust
+  `run_with_timeout` on Windows still degrades to `best_effort`), resolves bare
+  names as `.exe` on effective `PATH`, and passes the exact caller environment
+  under `EnvClear` without implicit `SYSTEMROOT` injection.
+- **Go `RunWithTimeoutContext` non-nil result on error**: callers must check
+  `err != nil` before treating `TimeoutResult` as a schema-bound wire result.
+- **Unix `sysprims-timeout` exit status and `escalated` flag**: a timed-out
   Unix child exiting on the initial signal during the grace period now reports
   `escalated: false` and `sysprims timeout --preserve-status` returns the
   initial signal's status (for example `143` for `SIGTERM`) where `v0.7.0`
   reported `escalated: true` and `137`.
-- **Go (`proc` struct fields)**: `proc.ProcessOptions` and `proc.ProcessInfo`
-  add new fields (`IncludeControllingTTY`, `OmitCmdline`, `ControllingTTY`);
-  callers using keyed struct literals are unaffected.
-- **Language parity scope (`proc`)**: Controlling TTY, live CWD, direct child
+- **Language parity scope (`proc`)**: controlling TTY, live CWD, direct child
   PIDs, host memory pressure, and `omit_cmdline` are available in Rust and pure
-  Go in `v0.7.1`; they are not yet exposed in Python or TypeScript.
-- See `docs/releases/v0.7.1.md` for full conformance records, coordinates, and
+  Go in `v0.7.2`; they are not yet exposed in Python or TypeScript.
+- See `docs/releases/v0.7.2.md` for full conformance records, coordinates, and
   verification details.
 
 ---

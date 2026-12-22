@@ -69,12 +69,21 @@ cannot retain that proof and report `best_effort`. A process group is
 cooperative containment: descendants can later leave it, so `guaranteed`
 describes acquisition and group-signaling eligibility rather than OS-enforced
 non-escape. Escape via `setsid` or double-fork is untested; this document does
-not claim those descendants are reaped. On Windows, a prepared, exact-process
-Job assignment before first execution can independently report
-`kernel_enforced_job`; post-spawn adoption reports unknown boundary strength.
-Job Objects use `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` without either breakaway
-mode. Any degradation is exposed in structured output so automation can detect
-it.
+not claim those descendants are reaped. On Windows, creation-owned Job
+assignment before first execution (used by Rust `spawn_contained_spec`, Go
+`SpawnContained`, Python `spawn_contained`, TypeScript `spawnContained`, and
+pure-Go `timeout.RunWithTimeoutContext(GroupByDefault)`) reports `guaranteed`
+with `kernel_enforced_job` (or `ReliabilityGuaranteed` for Go `timeout`) and
+fails closed before user code runs if Job setup, assignment, or `IsProcessInJob`
+verification fails. Post-spawn adoption reports unknown boundary strength. Job
+Objects use `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` without either breakaway mode.
+Rust `sysprims_timeout::run_with_timeout` on Windows (and the Python/TypeScript
+`run_with_timeout` / `runWithTimeout` wrappers over it) reports `unproven` when
+Job assignment succeeds and degrades to `best_effort` when it fails (it never
+reports `guaranteed`), and `tree_kill_reliability` is present only on timed-out
+results (`TimeoutOutcome::Completed` carries no reliability field). See
+[ADR-0003](docs/decisions/ADR-0003-group-by-default.md) and the
+[Capability Matrix and Evaluation Guide](docs/guides/capability-matrix.md).
 
 ## Who Should Use This
 
@@ -88,23 +97,23 @@ it.
 
 ## Quick Start
 
-### v0.7.1 Release Coordinates
+### v0.7.2 Release Coordinates
 
-The core release and its language packages share version `0.7.1`, but each
+The core release and its language packages share version `0.7.2`, but each
 ecosystem resolves that version through its own coordinate. Publication
 workflows run from the verified core tag.
 
 | Surface                              | Pin                                                                                                                                                                        |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rust crates                          | `sysprims-catalog`, `sysprims-core`, `sysprims-evidence`, `sysprims-signal`, `sysprims-session`, `sysprims-proc`, `sysprims-timeout`, and `sysprims-recurrence` at `0.7.1` |
-| Rust workspace                       | Repository tag `v0.7.1`                                                                                                                                                    |
-| Go module (pure Go, `CGO_ENABLED=0`) | `github.com/3leaps/sysprims/{catalog,syserror,signal,session,timeout,proc,evidence,procobserve}@v0.7.1`                                                                    |
-| Go recurrence module                 | `github.com/3leaps/sysprims/go/recurrence@v0.7.1`                                                                                                                          |
-| Python                               | `pip install sysprims==0.7.1`                                                                                                                                              |
-| TypeScript                           | `npm install @3leaps/sysprims@0.7.1`                                                                                                                                       |
+| Rust crates                          | `sysprims-catalog`, `sysprims-core`, `sysprims-evidence`, `sysprims-signal`, `sysprims-session`, `sysprims-proc`, `sysprims-timeout`, and `sysprims-recurrence` at `0.7.2` |
+| Rust workspace                       | Repository tag `v0.7.2`                                                                                                                                                    |
+| Go module (pure Go, `CGO_ENABLED=0`) | `github.com/3leaps/sysprims/{catalog,syserror,signal,session,timeout,proc,evidence,procobserve}@v0.7.2`                                                                    |
+| Go recurrence module                 | `github.com/3leaps/sysprims/go/recurrence@v0.7.2`                                                                                                                          |
+| Python                               | `pip install sysprims==0.7.2`                                                                                                                                              |
+| TypeScript                           | `npm install @3leaps/sysprims@0.7.2`                                                                                                                                       |
 | PTY adapter                          | A separate [`sysprims-pty`](https://github.com/3leaps/sysprims-pty) release; use the core revision recorded by that companion release                                      |
 
-The canonical `v0.7.1` and path-prefixed `go/recurrence/v0.7.1` tags identify the same
+The canonical `v0.7.2` and path-prefixed `go/recurrence/v0.7.2` tags identify the same
 core commit. `sysprims-pty` has an independent version and tag lifecycle; it is
 not included in the core tag. Only the eight Rust library crates are published
 to crates.io; the CLI, TypeScript N-API crate, and Python `PyO3`
@@ -117,9 +126,9 @@ Managed contained spawn is available in Go as `SpawnContained`, in Python as
 
 ```toml
 [dependencies]
-sysprims-timeout = "0.7.1"
-sysprims-signal = "0.7.1"
-sysprims-proc = "0.7.1"
+sysprims-timeout = "0.7.2"
+sysprims-signal = "0.7.2"
+sysprims-proc = "0.7.2"
 ```
 
 ```rust
@@ -316,8 +325,9 @@ attachment and process group membership.
 
 **Graceful shutdown (`SignalManager`):** Available across Rust
 (`sysprims_signal::manager`), pure Go (`signal`), Python, and TypeScript with
-policy-driven subscriptions, optional double-tap force-exit, shutdown grace
-deadlines, and sticky stop that restores prior dispositions.
+policy-driven subscriptions (policy reducer verified against 36 shared
+conformance vectors), optional double-tap force-exit, shutdown grace deadlines,
+and sticky stop that restores prior dispositions.
 
 **Standalone catalog (`sysprims-catalog`):** Signal and exit-code tables are
 also available standalone in `sysprims-catalog` (`no_std`, zero dependencies,
@@ -413,17 +423,22 @@ sysprims fds --pid 1234 --kind file --json     # Filter by type
 ### sysprims-recurrence
 
 Deterministic RFC 5545 schedule expansion (`contract: recurrence/v0`) backed by
-an embedded IANA TZDB bundle (`2026e`, 446 zones), available identically across
-Rust (`sysprims-recurrence`), pure Go (`go/recurrence`), Python
-(`RecurrenceRule`), and TypeScript (`RecurrenceRule`).
+an embedded IANA TZDB bundle (`2026e`, 446 zones), so schedules expand
+identically without host `TZ`/`ZONEINFO` drift across Rust
+(`sysprims-recurrence`), pure Go (`go/recurrence`), Python (`RecurrenceRule`),
+and TypeScript (`RecurrenceRule`). See [Recurrence rules](docs/recurrence.md).
 
 ### sysprims-evidence & procobserve
 
-Portable `identity-evidence/v0` and `identity-evidence-request/v0` wire/value
-admission, canonical digests, possession-proof transcripts, atomic dual-key
-replay protection, and live OS host/process observation across Rust
-(`sysprims-evidence` + `sysprims-proc::observation`), pure Go (`evidence` +
-`procobserve`), Python, and TypeScript.
+Consistent, fail-closed `identity-evidence/v0` and
+`identity-evidence-request/v0` wire/value admission, canonical digests,
+possession-proof transcripts, atomic dual-key replay protection, and live OS
+host/process observation across Rust (`sysprims-evidence` +
+`sysprims-proc::observation`), pure Go (`evidence` + `procobserve`), Python, and
+TypeScript. Core evidence libraries carry zero asymmetric cryptography
+dependencies; callers supply a verifier callback and durable replay store when
+enabling a proof suite. See
+[Getting Started with Identity Evidence](docs/guides/identity-evidence-getting-started.md).
 
 ## Platform Support
 
@@ -439,32 +454,35 @@ See [Platform Support Matrix](docs/standards/platform-support.md) for the canoni
 | Windows x64         | `x86_64-pc-windows-msvc`     | Supported |
 | Windows arm64       | `aarch64-pc-windows-msvc`    | Supported |
 
-**Not supported**: macOS x64 (Intel Macs) - end-of-life hardware.
+**Not supported**: macOS x64 (Intel Macs) - end-of-life hardware (a legacy CLI archive and PyPI wheel remain published for backward compatibility; no npm platform package is published for `darwin-x64`).
+
+For a full four-language by OS breakdown and honest-boundary notes, see the
+[Capability Matrix and Evaluation Guide](docs/guides/capability-matrix.md).
 
 **Go packages (`CGO_ENABLED=0`)**: All Go packages under `github.com/3leaps/sysprims` (`catalog`, `syserror`, `signal`, `session`, `timeout`, `proc`, `evidence`, `procobserve`, and `go/recurrence`) are pure Go and require no C toolchain or prebuilt static libraries on any platform.
 
 ### Feature Parity
 
-| Feature              | Linux              | macOS                                 | Windows                            |
-| -------------------- | ------------------ | ------------------------------------- | ---------------------------------- |
-| Process tree kill    | setsid/killpg      | setsid/killpg                         | Job Objects                        |
-| Signal TERM/KILL     | Native             | Native                                | Mapped                             |
-| Signal INT           | Native             | Native                                | Best-effort                        |
-| Signal HUP/USR1/2    | Native             | Native                                | Not supported                      |
-| Process enumeration  | /proc              | libproc                               | Toolhelp32                         |
-| Port enumeration     | /proc/net/\*       | libproc (current user)                | IP Helper API (TCP/UDP)            |
-| Controlling TTY      | `/proc/[pid]/stat` | `e_tdev` + `devname_r`                | `Unsupported`                      |
-| Process CWD          | `/proc/[pid]/cwd`  | `PROC_PIDVNODEPATHINFO`               | Self-PID (`NotSupported` external) |
-| Host memory pressure | `NotSupported`     | `kern.memorystatus_vm_pressure_level` | `NotSupported`                     |
-| Direct child PIDs    | `/proc`            | `libproc`                             | Toolhelp32                         |
+| Feature              | Linux              | macOS                                          | Windows                            |
+| -------------------- | ------------------ | ---------------------------------------------- | ---------------------------------- |
+| Process tree kill    | setsid/killpg      | setsid/killpg                                  | Job Objects                        |
+| Signal TERM/KILL     | Native             | Native                                         | Mapped                             |
+| Signal INT           | Native             | Native                                         | Best-effort                        |
+| Signal HUP/USR1/2    | Native             | Native                                         | Not supported                      |
+| Process enumeration  | /proc              | libproc                                        | Toolhelp32                         |
+| Port enumeration     | /proc/net/\*       | libproc (current user)                         | IP Helper API (TCP/UDP)            |
+| Controlling TTY      | `/proc/[pid]/stat` | `e_tdev` (Rust `devname_r`; Go `/dev` `lstat`) | `Unsupported`                      |
+| Process CWD          | `/proc/[pid]/cwd`  | `PROC_PIDVNODEPATHINFO`                        | Self-PID (`NotSupported` external) |
+| Host memory pressure | `NotSupported`     | `kern.memorystatus_vm_pressure_level`          | `NotSupported`                     |
+| Direct child PIDs    | `/proc`            | Rust `libproc`; Go raw `proc_info`             | Toolhelp32                         |
 
 ## Language Packages and Bindings
 
 | Language   | Implementation             | Package                                                                                                 |
 | ---------- | -------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Go         | Pure Go (`CGO_ENABLED=0`)  | `github.com/3leaps/sysprims/{catalog,syserror,signal,session,timeout,proc,evidence,procobserve}@v0.7.1` |
-| Python     | Native PyO3 (`cp310-abi3`) | `pip install sysprims==0.7.1`                                                                           |
-| TypeScript | Native N-API (`napi-rs`)   | `npm install @3leaps/sysprims@0.7.1`                                                                    |
+| Go         | Pure Go (`CGO_ENABLED=0`)  | `github.com/3leaps/sysprims/{catalog,syserror,signal,session,timeout,proc,evidence,procobserve}@v0.7.2` |
+| Python     | Native PyO3 (`cp310-abi3`) | `pip install sysprims==0.7.2`                                                                           |
+| TypeScript | Native N-API (`napi-rs`)   | `npm install @3leaps/sysprims@0.7.2`                                                                    |
 
 ### As a Go Library
 

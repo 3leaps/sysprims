@@ -7,8 +7,8 @@ This guide covers building and using sysprims language bindings and packages (Go
 sysprims exposes its primitives to three languages beyond Rust:
 
 - **Go**: pure-Go (`CGO_ENABLED=0`) packages in the root module
-  `github.com/3leaps/sysprims` (`syserror`, `signal`, `session`, `timeout`,
-  `proc`, `evidence`, `procobserve`), plus the separate
+  `github.com/3leaps/sysprims` (`catalog`, `syserror`, `signal`, `session`,
+  `timeout`, `proc`, `evidence`, `procobserve`), plus the separate
   `github.com/3leaps/sysprims/go/recurrence` module. No C toolchain or native
   libraries are required.
 - **Python**: `sysprims` on PyPI, a PyO3 `cp310-abi3` extension module built
@@ -17,8 +17,13 @@ sysprims exposes its primitives to three languages beyond Rust:
   with napi-rs (`bindings/typescript/sysprims`).
 
 Python and TypeScript link the Rust crates directly. Rust, Go, Python, and
-TypeScript share conformance vectors under `testdata/conformance/` (`signal`,
-`session`, `timeout`, `proc`).
+TypeScript share all 9 conformance corpora (`proc`, `signal`, `signal-manager`,
+`session`, `timeout`, `process-catalog/v0`, `recurrence/v0`,
+`identity-evidence/v0`, and `identity-evidence-request/v0`). See the
+[Capability Matrix and Evaluation Guide](capability-matrix.md) for a complete
+feature-by-language comparison and
+[Cross-Language Conformance](../standards/cross-language-conformance.md) for
+verification details.
 
 ## Platform Matrix
 
@@ -43,17 +48,20 @@ and arm64. Python wheel coverage is listed in the
 
 ## Managed contained spawn
 
-Go `SpawnContained` and TypeScript `spawnContained` are the only binding
-constructors that return owned containment. They always spawn contained;
-there is no foreground mode. The handle is a generation-checked native
-token, not a PID. Close/dispose is deterministic. Existing `RunWithTimeout`,
-`TerminateTree` / `terminateTree`, and `SpawnInGroup` / `spawnInGroup` stay
-as they are.
+Go `SpawnContained`, Python `spawn_contained`, and TypeScript `spawnContained`
+return owned containment backed by a generation-checked native token (not a
+PID). They always spawn contained; there is no foreground mode. Close/dispose is
+deterministic. Existing `RunWithTimeout` / `run_with_timeout` / `runWithTimeout`,
+`TerminateTree` / `terminate_tree` / `terminateTree`, and `SpawnInGroup` /
+`spawn_in_group` / `spawnInGroup` remain separate APIs.
 
 Unix success reports `guaranteed` race-free acquisition and retained
 group-signaling eligibility with a `cooperative_group` boundary. Descendants
 that leave the group are outside that boundary, so `guaranteed` does not mean
-OS-enforced non-escape. Windows rejects this constructor before executing argv.
+OS-enforced non-escape. Windows uses creation-owned suspended Job Object startup
+(`CREATE_SUSPENDED`, `AssignProcessToJobObject`, `IsProcessInJob`,
+`ResumeThread`) and reports `guaranteed` with a `kernel_enforced_job` boundary,
+failing closed before user code executes if Job setup or verification fails.
 The same handle provides identity, poll, wait, terminate, and close methods;
 PID fields are diagnostic evidence, never a transferable ownership capability.
 
@@ -128,6 +136,25 @@ Releases through v0.4.0 also published a cgo module at `bindings/go/sysprims`
 with `bindings/go/sysprims/vX.Y.Z` tags. That module was retired in v0.5.0
 (ADR-0019); its existing tags remain resolvable for existing pins.
 
+## Python Bindings
+
+Python bindings ship on PyPI as `sysprims` (a PyO3 `cp310-abi3` extension module
+for Python >= 3.10) with prebuilt wheels for 7 supported targets (`manylinux2014`
+and `musllinux_1_2` on x64 and arm64, `macosx_11_0_arm64`, `win_amd64`, and
+`win_arm64`), a legacy `macosx_11_0_x86_64` wheel (officially unsupported), and
+a source distribution (`sdist`).
+
+The Python surface covers the process catalog, process inspection and trees,
+session helpers, signals and `SignalManager`, `run_with_timeout` and
+`spawn_contained`, RFC 5545 `RecurrenceRule`, `identity-evidence/v0`,
+`identity-evidence-request/v0`, and live OS `procobserve` collectors. The five
+`v0.7.0` process-inspection primitives (`controlling_tty`, `process_cwd`,
+`host_memory_pressure`, `omit_cmdline`, `child_pids`) are currently Rust and pure
+Go only.
+
+See [bindings/python/README.md](../../bindings/python/README.md) for install
+instructions and the full exported symbol list.
+
 ## TypeScript Bindings
 
 TypeScript bindings use a Node-API (N-API) native addon (napi-rs).
@@ -160,7 +187,7 @@ module import.
 
 ### Installation
 
-**From git checkout / local path (current):**
+**From git checkout / local path:**
 
 When installing from a git checkout or local path, the addon is built from source:
 
@@ -195,37 +222,50 @@ and the generated [public API reference](../../bindings/typescript/sysprims/docs
 CI checks emitted declarations, N-API exports, and generated documentation for
 drift.
 
-| Function                                  | Description                                                        |
-| ----------------------------------------- | ------------------------------------------------------------------ |
-| `procGet(pid, options?)`                  | Get process info by PID with opt-in details                        |
-| `processList(filter?, options?)`          | List processes with filtering and opt-in details                   |
-| `ancestors(pid, options?)`                | Walk process ancestry                                              |
-| `descendants(pid, options?)`              | Walk descendants with default-off environment/thread enrichment    |
-| `listFds(pid, filter?)`                   | List process file descriptors                                      |
-| `listeningPorts(filter?)`                 | Map listening ports to processes                                   |
-| `waitPID(pid, timeoutMs)`                 | Wait for process exit with timeout                                 |
-| `guardStep(config)`                       | Run one guard observation/remediation step                         |
-| `killDescendants(pid, signal?, options?)` | Signal matching descendants with per-target results                |
-| `terminateTree(pid, config?)`             | Graceful-then-kill tree termination                                |
-| `signalSend(pid, signal)`                 | Send a signal to a process                                         |
-| `signalSendGroup(pgid, signal)`           | Send a signal to a process group on Unix                           |
-| `terminate(pid)`                          | Graceful termination                                               |
-| `forceKill(pid)`                          | Immediate kill                                                     |
-| `killMany(pids, signal)`                  | Signal multiple processes with per-PID results                     |
-| `terminateMany(pids)`                     | Gracefully terminate multiple processes                            |
-| `forceKillMany(pids)`                     | Force-kill multiple processes                                      |
-| `spawnContained(argv, options?)`          | Spawn an owned contained process with native deadline and disposal |
-| `spawnInGroup(config)`                    | Spawn in a new Unix process group; unsupported on Windows          |
-| `runSetsid(config)`                       | Spawn a command in a new POSIX session                             |
-| `runNohup(config)`                        | Spawn a SIGHUP-ignoring command on Unix                            |
-| `selfPGID()`                              | Get the current process group ID on Unix                           |
-| `selfSID()`                               | Get the current session ID on Unix                                 |
+| Function                                                                                                                                                                                                                                                                                                                    | Description                                                               |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `procGet(pid, options?)`                                                                                                                                                                                                                                                                                                    | Get process info by PID with opt-in details                               |
+| `processList(filter?, options?)`                                                                                                                                                                                                                                                                                            | List processes with filtering and opt-in details                          |
+| `ancestors(pid, options?)`                                                                                                                                                                                                                                                                                                  | Walk process ancestry                                                     |
+| `descendants(pid, options?)`                                                                                                                                                                                                                                                                                                | Walk descendants with default-off environment/thread enrichment           |
+| `listFds(pid, filter?)`                                                                                                                                                                                                                                                                                                     | List process file descriptors                                             |
+| `listeningPorts(filter?)`                                                                                                                                                                                                                                                                                                   | Map listening ports to processes                                          |
+| `waitPID(pid, timeoutMs)`                                                                                                                                                                                                                                                                                                   | Wait for process exit with timeout                                        |
+| `guardStep(config)`                                                                                                                                                                                                                                                                                                         | Run one guard observation/remediation step                                |
+| `killDescendants(pid, signal?, options?)`                                                                                                                                                                                                                                                                                   | Signal matching descendants with per-target results                       |
+| `terminateTree(pid, config?)`                                                                                                                                                                                                                                                                                               | Graceful-then-kill tree termination                                       |
+| `signalSend(pid, signal)`                                                                                                                                                                                                                                                                                                   | Send a signal to a process                                                |
+| `signalSendGroup(pgid, signal)`                                                                                                                                                                                                                                                                                             | Send a signal to a process group on Unix                                  |
+| `terminate(pid)`                                                                                                                                                                                                                                                                                                            | Graceful termination                                                      |
+| `forceKill(pid)`                                                                                                                                                                                                                                                                                                            | Immediate kill                                                            |
+| `killMany(pids, signal)`                                                                                                                                                                                                                                                                                                    | Signal multiple processes with per-PID results                            |
+| `terminateMany(pids)`                                                                                                                                                                                                                                                                                                       | Gracefully terminate multiple processes                                   |
+| `forceKillMany(pids)`                                                                                                                                                                                                                                                                                                       | Force-kill multiple processes                                             |
+| `runWithTimeout(command, args, options)`                                                                                                                                                                                                                                                                                    | Non-blocking async deadline execution on the native worker pool           |
+| `spawnContained(argv, options?)`                                                                                                                                                                                                                                                                                            | Spawn an owned contained process with native deadline and disposal        |
+| `spawnInGroup(config)`                                                                                                                                                                                                                                                                                                      | Spawn in a new Unix process group; unsupported on Windows                 |
+| `runSetsid(config)`                                                                                                                                                                                                                                                                                                         | Spawn a command in a new POSIX session                                    |
+| `runNohup(config)`                                                                                                                                                                                                                                                                                                          | Spawn a SIGHUP-ignoring command on Unix                                   |
+| `selfPGID()`                                                                                                                                                                                                                                                                                                                | Get the current process group ID on Unix                                  |
+| `selfSID()`                                                                                                                                                                                                                                                                                                                 | Get the current session ID on Unix                                        |
+| `openProcessHandle(pid, options?)` / `openProcessHandleVerified(...)`                                                                                                                                                                                                                                                       | Open a process-bound signal and exit-watch handle                         |
+| `SignalManager`, `SignalManagerReducer`, `SignalManagerError`, `signalManagerDoubleTapDefaults`                                                                                                                                                                                                                             | Policy-driven graceful shutdown and pure reducer                          |
+| `RecurrenceRule`, `RecurrenceRefusal`, `RecurrenceQueryError`, `tzdbVersion`, `recurrenceContract`, `recurrenceCorpusDigest`                                                                                                                                                                                                | Deterministic RFC 5545 schedule expansion (`contract: recurrence/v0`)     |
+| `admitReportBytes`, `admitAndValidateReport`, `compareHostIdentifiers`, `compareNativeObservations`                                                                                                                                                                                                                         | Portable `identity-evidence/v0` admission and comparison                  |
+| `collectHostIdentifier`, `collectProcessIdentifier`, `observeProcess`, `buildObservationReport`                                                                                                                                                                                                                             | Live OS host and process observation (`procobserve`)                      |
+| `admitRequestBytes`, `validateRequestShape`, `isValidFreshValueToken`, `computePublicKeyDigest`, `computeRequestDigest`, `buildPossessionProofTranscript`, `buildIdentityEvidenceRequest`, `admitIdentityEvidenceRequest`, `admitIdentityEvidenceRequestValue`, `InMemoryReplayStore`, `evidenceConstants`, `EvidenceError` | `identity-evidence-request/v0` building, admission, and replay protection |
+| `catalogSource`, `listCatalogSignals`, `shellPresentation`, `resolveSignal`, `resolveSignalNumber`, `exitCodeInfo`, `mapBsdToFulmen`, `mapFulmenToBsd`, `compareProfileCode`, `shellSignalExitCode`, `interpretObservedExit`                                                                                                | Read-only `process-catalog/v0` lookup helpers                             |
 
 Numeric PID, process-group, signal, depth, duration, port, and filter inputs
 are validated before JavaScript coercion or native loading and revalidated at
-the N-API boundary. Owned containment is available through `spawnContained`,
-including its native execution deadline. TypeScript does not project the legacy
-Rust timeout runner or adopt lifecycle ownership from a PID.
+the N-API boundary. Async `runWithTimeout` wraps Rust
+`sysprims_timeout::run_with_timeout` on the native worker pool so the JS event
+loop stays unblocked; on Windows, that Rust runner reports `unproven` when Job
+assignment succeeds and degrades to `best_effort` on Job failures (never
+`guaranteed`), and `tree_kill_reliability` is present only on timed-out results
+(use `spawnContained` for fail-closed Windows Job containment). The five `v0.7.0`
+`proc` primitives (`controlling_tty`, `process_cwd`, `host_memory_pressure`,
+`omit_cmdline`, `child_pids`) are currently Rust and pure Go only.
 
 ### Filter Conventions
 
@@ -335,7 +375,8 @@ When adding a new primitive:
 
 1. **Rust**: Implement it in the owning crate under `crates/`.
 2. **Go**: Add the pure-Go twin to the matching root-module package
-   (`signal`, `session`, `timeout`, `proc`, ...).
+   (`catalog`, `signal`, `session`, `timeout`, `proc`, `evidence`,
+   `procobserve`, ...) or `go/recurrence`.
 3. **Python / TypeScript**: Expose it in `bindings/python/src/` and
    `bindings/typescript/sysprims/native/src/` (plus the TypeScript wrapper in
    `bindings/typescript/sysprims/src/`).

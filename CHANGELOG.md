@@ -10,7 +10,69 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.7.1] - 2026-12-21
+## [0.7.2] - 2026-12-22
+
+> **Note:** `v0.7.1` was tagged on 2026-12-21; its Go modules are available from
+> the Go module proxy, while crates.io, npm, PyPI, and GitHub Releases were not
+> published. `v0.7.2` supersedes `v0.7.1` and includes all `v0.7.1` features plus
+> the additions and fixes below.
+
+### Added
+
+- Pure-Go `timeout`:
+  - `EnvClear bool` on `TimeoutConfig` and `SpawnContainedConfig` (`json:"-"` on
+    `SpawnContainedConfig`) for explicit child environments without parent
+    inheritance, plus validation of `Env` keys/values and `Cwd` against NUL
+    bytes, empty keys, and `=`.
+  - Go-only (`json:"-"`) `ChildState` (`not_started`, `started`,
+    `indeterminate`), `Identity`, and `Completion` fields on `TimeoutResult`,
+    preserving startup state and containment completion observations across
+    normal exits, nonzero exits, timeouts, and post-spawn errors on Unix and
+    Windows.
+  - Caller-owned `TimeoutConfig.UnixLaunch chan<- UnixLaunchInfo` (`json:"-"`)
+    for one-shot, nonblocking post-spawn Unix `GroupByDefault` launch
+    observation (`Identity`, `PGID`, `SessionID`) after containment, output
+    collectors, and timeout accounting start (fails closed before spawn on
+    `Foreground`, Windows, or unbuffered/non-empty channels).
+  - Shared Windows suspended-Job spawn path (`CREATE_SUSPENDED`, non-breakaway
+    `KILL_ON_JOB_CLOSE` Job, `PROC_THREAD_ATTRIBUTE_HANDLE_LIST` explicit stdio,
+    `AssignProcessToJobObject`, `IsProcessInJob`, `ResumeThread` verification)
+    and single-owner finite-wait loop (`windows_loop.go`) for
+    `RunWithTimeoutContext(GroupByDefault)` with `ReliabilityGuaranteed`.
+
+### Changed
+
+- Pure-Go `timeout` on Windows (`GroupByDefault`): fails closed before user
+  code executes if Job creation, assignment, or `IsProcessInJob` fails (instead
+  of degrading to `best_effort`), resolves bare names as `.exe` against
+  explicit effective `PATH`, and passes the exact caller environment under
+  `EnvClear` without implicit `SYSTEMROOT` injection. `Grouping: Foreground`
+  retains `os/exec` opt-out behavior. Amended
+  `docs/decisions/ADR-0003-group-by-default.md` with the per-language
+  fail-closed matrix (Rust `run_with_timeout` on Windows remains `best_effort`
+  for now).
+- Pure-Go `timeout` on Windows: `mergeEnv` now folds variable names
+  case-insensitively while preserving per-drive (`=C:=...`) entries and
+  deterministic sorted override resolution.
+
+### Fixed
+
+- Pure-Go `timeout` on Unix: preserve `ContainmentIdentity.StartTimeUnixMS` for
+  fast-exiting `GroupByDefault` children that are already unreaped zombies
+  (`Z`/`X`/`x` on Linux, `SZOMB` on macOS) after `waitid(WNOWAIT)` ownership
+  verification, while regular identity and liveness probes keep treating zombies
+  as absent.
+- Pure-Go `timeout` on Windows: handle `TerminateJobObject` errors by closing
+  the `KILL_ON_JOB_CLOSE` Job handle before waiting on child exit, bound
+  cleanup waits, preserve high-bit Windows DWORD exit codes without `int32`
+  sign-extension, and report `unknown` completion when termination fails or
+  cleanup wait expires.
+- Python and TypeScript live-evidence tests: guard `collect_process_identifier`
+  assertions when Linux `/proc/sys` is over-mounted even when `/etc/machine-id`
+  establishes a composite host identifier (fixes `manylinux2014_x86_64` release
+  wheel verification).
+
+## 0.7.1 - 2026-12-21 (tagged for Go; not published to crates.io, npm, or PyPI; superseded by v0.7.2)
 
 ### Added
 
@@ -1327,8 +1389,8 @@ TypeScript bindings parity release for proc/ports/signals. Node.js developers no
   - Signal tests now use deterministic patterns: reject pid=0, spawn-and-kill for terminate/forceKill
   - Eliminates flakiness from arbitrary PIDs that may exist on CI runners
 
-[Unreleased]: https://github.com/3leaps/sysprims/compare/v0.7.1...HEAD
-[0.7.1]: https://github.com/3leaps/sysprims/compare/v0.7.0...v0.7.1
+[Unreleased]: https://github.com/3leaps/sysprims/compare/v0.7.2...HEAD
+[0.7.2]: https://github.com/3leaps/sysprims/compare/v0.7.0...v0.7.2
 [0.7.0]: https://github.com/3leaps/sysprims/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/3leaps/sysprims/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/3leaps/sysprims/compare/v0.5.3...v0.6.0
