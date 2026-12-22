@@ -2,7 +2,7 @@
 
 > **Status**: Accepted  
 > **Date**: 2025-12-31  
-> **Amended**: 2026-11-01
+> **Amended**: 2026-12-22
 > **Authors**: Architecture Council
 
 ## Context
@@ -110,7 +110,15 @@ a bounded attempt to reap the child on Unix and Windows.
 
 ### Fallback Behavior
 
-Legacy timeout operations may still degrade when group/job creation fails. They:
+Fail-closed vs best-effort degradation differs by API surface and language twin:
+
+| Operation | Unix | Windows |
+| --- | --- | --- |
+| Managed / owned containment (`SpawnContained` in Go, `spawn_contained_spec` in Rust) | Fails closed if session acquisition fails | Fails closed before `ResumeThread` if Job creation, assignment, or `IsProcessInJob` fails |
+| Pure-Go `timeout.RunWithTimeoutContext` (`GroupByDefault`) | Fails closed if `setsid` session receipt fails | Fails closed before `ResumeThread` via `CREATE_SUSPENDED` + `AssignProcessToJobObject` + `IsProcessInJob` (`guaranteed`); `GroupingMode::Foreground` is the explicit opt-out |
+| Rust `sysprims_timeout::run_with_timeout` (`GroupByDefault`) | Fails closed on pre-exec group setup failure | Retains legacy `best_effort` degradation when Job creation/assignment fails (tracked separately; no cross-language parity claimed until aligned) |
+
+Where legacy timeout operations still degrade when group/job creation fails, they:
 
 1. Log warning
 2. Proceed with direct child process only
@@ -202,9 +210,13 @@ Create unified abstraction hiding all platform differences.
 
 If Windows Job Object creation fails, fail the entire operation.
 
-**Partially adopted for owned guards**: APIs that promise an owned containment
-capability fail closed if they cannot establish one. Legacy timeout operations
-retain best-effort behavior with observable reliability.
+**Adopted for owned guards and pure-Go `GroupByDefault`**: APIs that promise an
+owned containment capability — and pure-Go `timeout.RunWithTimeoutContext` in
+`GroupByDefault` mode on both Unix and Windows — fail closed if containment
+cannot be established before user code executes (`Foreground` is the explicit
+opt-out). Rust `run_with_timeout` on Windows currently retains legacy
+`best_effort` degradation with observable reliability until aligned in a
+dedicated follow-up.
 
 ## References
 

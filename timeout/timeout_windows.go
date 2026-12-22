@@ -41,8 +41,49 @@ var (
 	// calls from exposing handles to sibling spawns.
 	windowsSpawnInheritLock sync.Mutex
 
-	windowsTerminateJobFnForTest atomic.Value // stores func(windows.Handle, uint32) error
+	windowsCreateJobFnForTest          atomic.Value // stores func() (windows.Handle, error)
+	windowsAssignJobFnForTest          atomic.Value // stores func(windows.Handle, windows.Handle) error
+	windowsIsProcessInJobFnForTest     atomic.Value // stores func(windows.Handle, windows.Handle) (bool, error)
+	windowsResumeThreadFnForTest       atomic.Value // stores func(windows.Handle) (uint32, error)
+	windowsTerminateJobFnForTest       atomic.Value // stores func(windows.Handle, uint32) error
+	windowsTerminateSuspendedFnForTest atomic.Value // stores func(windows.Handle) error
 )
+
+func callWindowsCreateJob() (windows.Handle, error) {
+	if v := windowsCreateJobFnForTest.Load(); v != nil {
+		if fn, ok := v.(func() (windows.Handle, error)); ok && fn != nil {
+			return fn()
+		}
+	}
+	return createKillOnCloseJob()
+}
+
+func callWindowsAssignProcessToJob(job, proc windows.Handle) error {
+	if v := windowsAssignJobFnForTest.Load(); v != nil {
+		if fn, ok := v.(func(windows.Handle, windows.Handle) error); ok && fn != nil {
+			return fn(job, proc)
+		}
+	}
+	return windows.AssignProcessToJobObject(job, proc)
+}
+
+func callWindowsIsProcessInJob(proc, job windows.Handle) (bool, error) {
+	if v := windowsIsProcessInJobFnForTest.Load(); v != nil {
+		if fn, ok := v.(func(windows.Handle, windows.Handle) (bool, error)); ok && fn != nil {
+			return fn(proc, job)
+		}
+	}
+	return isProcessInJob(proc, job)
+}
+
+func callWindowsResumeThread(thread windows.Handle) (uint32, error) {
+	if v := windowsResumeThreadFnForTest.Load(); v != nil {
+		if fn, ok := v.(func(windows.Handle) (uint32, error)); ok && fn != nil {
+			return fn(thread)
+		}
+	}
+	return windows.ResumeThread(thread)
+}
 
 func callWindowsTerminateJob(job windows.Handle, exitCode uint32) error {
 	if v := windowsTerminateJobFnForTest.Load(); v != nil {
@@ -51,6 +92,15 @@ func callWindowsTerminateJob(job windows.Handle, exitCode uint32) error {
 		}
 	}
 	return windows.TerminateJobObject(job, exitCode)
+}
+
+func callTerminateAndReapSuspended(proc windows.Handle) error {
+	if v := windowsTerminateSuspendedFnForTest.Load(); v != nil {
+		if fn, ok := v.(func(windows.Handle) error); ok && fn != nil {
+			return fn(proc)
+		}
+	}
+	return terminateAndReapSuspended(proc)
 }
 
 func unixLaunchSupported() bool { return false }
@@ -506,48 +556,107 @@ func (g *windowsContainmentGuard) dropGuard() {
 	g.closeHandles()
 }
 
-func managedSpawn(req SpawnContainedConfig) (uint64, error) {
-	terminateCfg, err := validateSpawnRequest(req)
+func prepareWindowsStdioHandle(pipeWriter *os.File, forRead bool) (windows.Handle, error) {
+	if pipeWriter == nil {
+		return openInheritableNul(forRead)
+	}
+	var dup windows.Handle
+	cur := windows.CurrentProcess()
+	err := windows.DuplicateHandle(
+		cur,
+		windows.Handle(pipeWriter.Fd()),
+		cur,
+		&dup,
+		0,
+		true, // bInheritHandle = TRUE on duplicate only
+		windows.DUPLICATE_SAME_ACCESS,
+	)
+	runtime.KeepAlive(pipeWriter)
+	// Close the caller's pipe writer immediately so only the inheritable
+	// duplicate (closed right after CreateProcessW) and the child hold write ends.
+	_ = pipeWriter.Close()
 	if err != nil {
 		return 0, err
 	}
+	return dup, nil
+}
 
-	slotIndex, generation, err := allocateSlot()
-	if err != nil {
-		return 0, err
+type windowsSuspendedSpawnReq struct {
+	program  string
+	args     []string
+	cwd      string
+	envClear bool
+	env      map[string]string
+	stdoutW  *os.File
+	stderrW  *os.File
+}
+
+type windowsSuspendedSpawnResult struct {
+	process windows.Handle
+	job     windows.Handle
+	id      ContainmentIdentity
+}
+
+// spawnWindowsSuspendedInJob creates a Windows child process suspended, assigns
+// it to a prepared non-breakaway KILL_ON_JOB_CLOSE Job Object, verifies
+// membership via IsProcessInJob, captures ContainmentIdentity, checks context
+// cancellation immediately before resuming, and resumes the primary thread once.
+//
+// Note: CreateProcessW(CREATE_SUSPENDED) followed by AssignProcessToJobObject
+// is not crash-atomic if the parent dies between the two calls.
+//
+// On error, it always closes all temporary handles (including req.stdoutW /
+// req.stderrW if provided) and returns a non-nil *TimeoutResult carrying exact
+// ChildState (not_started or indeterminate), Identity (when a child was created),
+// and Completion (when indeterminate).
+func spawnWindowsSuspendedInJob(ctx context.Context, req windowsSuspendedSpawnReq) (*windowsSuspendedSpawnResult, *TimeoutResult, error) {
+	closeWriters := func() {
+		if req.stdoutW != nil {
+			_ = req.stdoutW.Close()
+			req.stdoutW = nil
+		}
+		if req.stderrW != nil {
+			_ = req.stderrW.Close()
+			req.stderrW = nil
+		}
 	}
-	token := packToken(slotIndex, generation)
+	notStarted := func(id *ContainmentIdentity, err error) (*windowsSuspendedSpawnResult, *TimeoutResult, error) {
+		closeWriters()
+		return nil, &TimeoutResult{
+			ChildState: ChildStateNotStarted,
+			Identity:   id,
+		}, err
+	}
 
-	var cwdStr string
+	if ctx != nil && ctx.Err() != nil {
+		return notStarted(nil, ctx.Err())
+	}
+
 	var cwdNul []uint16
-	if req.Cwd != nil && *req.Cwd != "" {
-		cwdStr = *req.Cwd
-		cwdNul, err = encodeUTF16Nul(cwdStr)
+	var err error
+	if req.cwd != "" {
+		cwdNul, err = encodeUTF16Nul(req.cwd)
 		if err != nil {
-			recycleUnusedSlot(slotIndex, generation)
-			return 0, err
+			return notStarted(nil, err)
 		}
 	}
 
 	var baseEnv [][2]string
-	if !req.EnvClear {
+	if !req.envClear {
 		baseEnv = parentEnvPairsWindows()
 	}
-	envBlock, effectivePath, err := buildWindowsEnvBlockUTF16(baseEnv, req.Env)
+	envBlock, effectivePath, err := buildWindowsEnvBlockUTF16(baseEnv, req.env)
 	if err != nil {
-		recycleUnusedSlot(slotIndex, generation)
-		return 0, err
+		return notStarted(nil, err)
 	}
 
-	program := req.Argv[0]
-	resolvedProg, err := resolveWindowsProgram(program, cwdStr, effectivePath)
+	resolvedProg, err := resolveWindowsProgram(req.program, req.cwd, effectivePath)
 	if err != nil {
-		recycleUnusedSlot(slotIndex, generation)
-		return 0, err
+		return notStarted(nil, err)
 	}
 
-	argsUTF16 := make([][]uint16, 0, len(req.Argv)-1)
-	for _, arg := range req.Argv[1:] {
+	argsUTF16 := make([][]uint16, 0, len(req.args))
+	for _, arg := range req.args {
 		argsUTF16 = append(argsUTF16, encodeUTF16(arg))
 	}
 
@@ -556,29 +665,25 @@ func managedSpawn(req SpawnContainedConfig) (uint64, error) {
 	if isBatchFileUTF16(resolvedProg) {
 		cmdExe, cmdErr := resolveCmdExe()
 		if cmdErr != nil {
-			recycleUnusedSlot(slotIndex, generation)
-			return 0, cmdErr
+			return notStarted(nil, cmdErr)
 		}
 		cmdLine, err = buildWindowsBatCommandLineUTF16(cmdExe, resolvedProg, argsUTF16)
 		if err != nil {
-			recycleUnusedSlot(slotIndex, generation)
-			return 0, err
+			return notStarted(nil, err)
 		}
 		appNameNul = append(append([]uint16(nil), cmdExe...), 0)
 	} else {
 		cmdLine, err = buildWindowsCommandLineUTF16(resolvedProg, argsUTF16)
 		if err != nil {
-			recycleUnusedSlot(slotIndex, generation)
-			return 0, err
+			return notStarted(nil, err)
 		}
 		appNameNul = append(append([]uint16(nil), resolvedProg...), 0)
 	}
 
 	// Prepare non-breakaway KILL_ON_JOB_CLOSE Job BEFORE creating the process.
-	job, err := createKillOnCloseJob()
+	job, err := callWindowsCreateJob()
 	if err != nil {
-		recycleUnusedSlot(slotIndex, generation)
-		return 0, err
+		return notStarted(nil, err)
 	}
 
 	// Serialize temporary inheritable stdio handle creation and CreateProcessW
@@ -594,13 +699,17 @@ func managedSpawn(req SpawnContainedConfig) (uint64, error) {
 		}
 		defer func() { _ = windows.CloseHandle(stdinH) }()
 
-		stdoutH, sErr := openInheritableNul(false)
+		outW := req.stdoutW
+		req.stdoutW = nil
+		stdoutH, sErr := prepareWindowsStdioHandle(outW, false)
 		if sErr != nil {
 			return syserror.SpawnFailed("stdout setup failed: " + sErr.Error())
 		}
 		defer func() { _ = windows.CloseHandle(stdoutH) }()
 
-		stderrH, sErr := openInheritableNul(false)
+		errW := req.stderrW
+		req.stderrW = nil
+		stderrH, sErr := prepareWindowsStdioHandle(errW, false)
 		if sErr != nil {
 			return syserror.SpawnFailed("stderr setup failed: " + sErr.Error())
 		}
@@ -657,80 +766,147 @@ func managedSpawn(req SpawnContainedConfig) (uint64, error) {
 		runtime.KeepAlive(appNameNul)
 		runtime.KeepAlive(cmdLine)
 		if cpErr != nil {
-			return mapSpawnError(program, cpErr)
+			return mapSpawnError(req.program, cpErr)
 		}
 		return nil
 	}()
 	if createErr != nil {
 		_ = windows.CloseHandle(job)
-		recycleUnusedSlot(slotIndex, generation)
-		return 0, createErr
+		return notStarted(nil, createErr)
 	}
 
-	cleanupSuspended := func(cause error) error {
-		reapErr := terminateAndReapSuspended(pi.Process)
+	cleanupSuspended := func(cause error, id *ContainmentIdentity) (*windowsSuspendedSpawnResult, *TimeoutResult, error) {
+		reapErr := callTerminateAndReapSuspended(pi.Process)
 		_ = windows.CloseHandle(pi.Thread)
 		_ = windows.CloseHandle(pi.Process)
 		_ = windows.CloseHandle(job)
-		recycleUnusedSlot(slotIndex, generation)
 		if reapErr != nil {
-			return syserror.System(
+			unknown := unknownCompletion(ObservationWindowsJobProcessIDList)
+			return nil, &TimeoutResult{
+				ChildState: ChildStateIndeterminate,
+				Identity:   id,
+				Completion: &unknown,
+			}, syserror.System(
 				fmt.Sprintf("%v (suspended child cleanup unconfirmed: %v)", cause, reapErr),
 				errnoCode(reapErr),
 			)
 		}
-		return cause
+		return nil, &TimeoutResult{
+			ChildState: ChildStateNotStarted,
+			Identity:   id,
+		}, cause
 	}
 
 	if pi.ProcessId == 0 || pi.ProcessId > MaxSafePID {
-		return 0, cleanupSuspended(syserror.SpawnFailed("child_pid is outside [1, MaxSafePID]"))
+		return cleanupSuspended(syserror.SpawnFailed("child_pid is outside [1, MaxSafePID]"), nil)
 	}
+
+	// Capture diagnostic identity while still suspended so even a pre-resume abort
+	// preserves evidence that a suspended process was created and reaped.
+	id := captureWindowsContainmentIdentity(pi.Process, pi.ProcessId)
+	idCopy := id
 
 	// Assign suspended process to the prepared Job and verify membership
 	// before resuming the primary thread.
-	if err := windows.AssignProcessToJobObject(job, pi.Process); err != nil {
-		return 0, cleanupSuspended(syserror.GroupCreationFailed("AssignProcessToJobObject failed: " + err.Error()))
+	if err := callWindowsAssignProcessToJob(job, pi.Process); err != nil {
+		return cleanupSuspended(syserror.GroupCreationFailed("AssignProcessToJobObject failed: "+err.Error()), &idCopy)
 	}
-	inJob, err := isProcessInJob(pi.Process, job)
+	inJob, err := callWindowsIsProcessInJob(pi.Process, job)
 	if err != nil {
-		return 0, cleanupSuspended(syserror.GroupCreationFailed("IsProcessInJob failed: " + err.Error()))
+		return cleanupSuspended(syserror.GroupCreationFailed("IsProcessInJob failed: "+err.Error()), &idCopy)
 	}
 	if !inJob {
-		return 0, cleanupSuspended(syserror.GroupCreationFailed("exact suspended child is not a member of the prepared Job"))
+		return cleanupSuspended(syserror.GroupCreationFailed("exact suspended child is not a member of the prepared Job"), &idCopy)
 	}
 
-	id := captureWindowsContainmentIdentity(pi.Process, pi.ProcessId)
+	// Re-check caller cancellation immediately before resuming user execution.
+	if ctx != nil && ctx.Err() != nil {
+		return cleanupSuspended(ctx.Err(), &idCopy)
+	}
 
 	// Resume the primary thread exactly once now that containment is verified.
-	prevSuspend, err := windows.ResumeThread(pi.Thread)
+	prevSuspend, err := callWindowsResumeThread(pi.Thread)
 	if err != nil || prevSuspend == winSuspendCountError {
 		cause := syserror.System("ResumeThread failed for suspended child", errnoCode(err))
 		if err != nil {
 			cause = syserror.System("ResumeThread failed for suspended child: "+err.Error(), errnoCode(err))
 		}
-		return 0, cleanupSuspended(cause)
+		return cleanupSuspended(cause, &idCopy)
 	}
 	if prevSuspend != 1 {
-		_ = windows.TerminateJobObject(job, 1)
-		ev, wErr := windows.WaitForSingleObject(pi.Process, suspendedCleanupWaitMS)
+		var comp ContainmentCompletion
+		if tErr := callWindowsTerminateJob(job, 1); tErr != nil {
+			_ = windows.CloseHandle(job)
+			comp = unknownCompletion(ObservationWindowsJobProcessIDList)
+		} else {
+			ev, wErr := windows.WaitForSingleObject(pi.Process, suspendedCleanupWaitMS)
+			comp = observeWindowsJobCompletion(job)
+			_ = windows.CloseHandle(job)
+			if wErr != nil || ev != windows.WAIT_OBJECT_0 {
+				if comp.Status == "empty" {
+					comp = unknownCompletion(ObservationWindowsJobProcessIDList)
+				}
+				_ = windows.CloseHandle(pi.Thread)
+				_ = windows.CloseHandle(pi.Process)
+				return nil, &TimeoutResult{
+					ChildState: ChildStateIndeterminate,
+					Identity:   &idCopy,
+					Completion: &comp,
+				}, syserror.System(
+					fmt.Sprintf("unexpected suspend count %d when resuming contained child (cleanup unconfirmed)", prevSuspend),
+					errnoCode(wErr),
+				)
+			}
+		}
 		_ = windows.CloseHandle(pi.Thread)
 		_ = windows.CloseHandle(pi.Process)
-		_ = windows.CloseHandle(job)
-		recycleUnusedSlot(slotIndex, generation)
-		if wErr != nil || ev != windows.WAIT_OBJECT_0 {
-			return 0, syserror.System(
-				fmt.Sprintf("unexpected suspend count %d when resuming contained child (cleanup unconfirmed)", prevSuspend),
-				errnoCode(wErr),
-			)
-		}
-		return 0, syserror.System(fmt.Sprintf("unexpected suspend count %d when resuming contained child", prevSuspend), 0)
+		return nil, &TimeoutResult{
+			ChildState: ChildStateIndeterminate,
+			Identity:   &idCopy,
+			Completion: &comp,
+		}, syserror.System(fmt.Sprintf("unexpected suspend count %d when resuming contained child", prevSuspend), 0)
 	}
 	_ = windows.CloseHandle(pi.Thread)
 
+	return &windowsSuspendedSpawnResult{
+		process: pi.Process,
+		job:     job,
+		id:      id,
+	}, nil, nil
+}
+
+func managedSpawn(req SpawnContainedConfig) (uint64, error) {
+	terminateCfg, err := validateSpawnRequest(req)
+	if err != nil {
+		return 0, err
+	}
+
+	slotIndex, generation, err := allocateSlot()
+	if err != nil {
+		return 0, err
+	}
+	token := packToken(slotIndex, generation)
+
+	var cwdStr string
+	if req.Cwd != nil {
+		cwdStr = *req.Cwd
+	}
+	spawned, _, err := spawnWindowsSuspendedInJob(nil, windowsSuspendedSpawnReq{
+		program:  req.Argv[0],
+		args:     req.Argv[1:],
+		cwd:      cwdStr,
+		envClear: req.EnvClear,
+		env:      req.Env,
+	})
+	if err != nil {
+		recycleUnusedSlot(slotIndex, generation)
+		return 0, err
+	}
+
 	guard := &windowsContainmentGuard{
-		process:     pi.Process,
-		job:         job,
-		id:          id,
+		process:     spawned.process,
+		job:         spawned.job,
+		id:          spawned.id,
 		reliability: ReliabilityGuaranteed,
 		boundary:    BoundaryKernelEnforcedJob,
 	}
@@ -791,38 +967,83 @@ func createKillOnCloseJob() (windows.Handle, error) {
 	return job, nil
 }
 
-func assignProcessToJob(job windows.Handle, pid uint32) error {
-	const access = windows.PROCESS_SET_QUOTA | windows.PROCESS_TERMINATE
-	proc, err := windows.OpenProcess(access, false, pid)
-	if err != nil {
-		return err
+func runWithTimeoutImpl(ctx context.Context, command string, args []string, timeout time.Duration, config TimeoutConfig) (*TimeoutResult, error) {
+	if config.Grouping == GroupByDefault {
+		return runWindowsContainedWithTimeout(ctx, command, args, timeout, config)
 	}
-	defer func() { _ = windows.CloseHandle(proc) }()
-	return windows.AssignProcessToJobObject(job, proc)
+	return runWindowsForegroundWithTimeout(ctx, command, args, timeout, config)
 }
 
-func runWithTimeoutImpl(ctx context.Context, command string, args []string, timeout time.Duration, config TimeoutConfig) (*TimeoutResult, error) {
-	useJobObject := config.Grouping == GroupByDefault
-	reliability := ReliabilityUnproven
-	var jobHandle windows.Handle
-	hasJob := false
-
-	if useJobObject {
-		if job, err := createKillOnCloseJob(); err == nil {
-			jobHandle = job
-			hasJob = true
-		} else {
-			reliability = ReliabilityBestEffort
-		}
-	} else {
-		reliability = ReliabilityBestEffort
+func runWindowsContainedWithTimeout(ctx context.Context, command string, args []string, timeout time.Duration, config TimeoutConfig) (*TimeoutResult, error) {
+	pipes, err := createBoundedPipes(config)
+	if err != nil {
+		return &TimeoutResult{ChildState: ChildStateNotStarted}, err
 	}
-	defer func() {
-		if hasJob {
-			_ = windows.CloseHandle(jobHandle)
-		}
-	}()
 
+	outW := pipes.stdoutW
+	errW := pipes.stderrW
+	pipes.stdoutW = nil
+	pipes.stderrW = nil
+
+	spawned, errRes, err := spawnWindowsSuspendedInJob(ctx, windowsSuspendedSpawnReq{
+		program:  command,
+		args:     args,
+		cwd:      config.Cwd,
+		envClear: config.EnvClear,
+		env:      config.Env,
+		stdoutW:  outW,
+		stderrW:  errW,
+	})
+	if err != nil {
+		pipes.closeAll()
+		return errRes, err
+	}
+
+	pipes.startCollectors(config)
+
+	ops := windowsContainedLoopOps{
+		waitProcess: func(timeoutMS uint32) (winWaitOutcome, error) {
+			ev, wErr := windows.WaitForSingleObject(spawned.process, timeoutMS)
+			if wErr != nil {
+				return winWaitError, syserror.System("WaitForSingleObject failed: "+wErr.Error(), errnoCode(wErr))
+			}
+			switch ev {
+			case windows.WAIT_OBJECT_0:
+				return winWaitSignaled, nil
+			case uint32(windows.WAIT_TIMEOUT):
+				return winWaitTimeout, nil
+			default:
+				return winWaitError, syserror.System(fmt.Sprintf("WaitForSingleObject returned unexpected status %d", ev), 0)
+			}
+		},
+		getExitCode: func() (uint32, error) {
+			var code uint32
+			if gErr := windows.GetExitCodeProcess(spawned.process, &code); gErr != nil {
+				return 0, syserror.System("GetExitCodeProcess failed: "+gErr.Error(), errnoCode(gErr))
+			}
+			return code, nil
+		},
+		terminateJob: func() error {
+			return callWindowsTerminateJob(spawned.job, 1)
+		},
+		observeJob: func() ContainmentCompletion {
+			return observeWindowsJobCompletion(spawned.job)
+		},
+		closeJob: func() error {
+			return windows.CloseHandle(spawned.job)
+		},
+		terminateProcess: func() error {
+			return windows.TerminateProcess(spawned.process, 1)
+		},
+		closeProcess: func() error {
+			return windows.CloseHandle(spawned.process)
+		},
+	}
+
+	return runWindowsContainedLoop(ctx, timeout, 2*time.Second, config, spawned.id, pipes, ops)
+}
+
+func runWindowsForegroundWithTimeout(ctx context.Context, command string, args []string, timeout time.Duration, config TimeoutConfig) (*TimeoutResult, error) {
 	cmd := exec.Command(command, args...) // #nosec G204 -- timeout runner intentionally executes caller-supplied command and args without a shell
 	if config.Cwd != "" {
 		cmd.Dir = config.Cwd
@@ -849,15 +1070,6 @@ func runWithTimeoutImpl(ctx context.Context, command string, args []string, time
 		pipes.abortCollectors()
 		return &TimeoutResult{ChildState: ChildStateStarted}, syserror.SpawnFailed("child_pid is outside [1, MaxSafePID]")
 	}
-	childPID := uint32(rawPID) // #nosec G115 -- validated 1 <= rawPID <= MaxSafePID
-
-	if hasJob {
-		if err := assignProcessToJob(jobHandle, childPID); err != nil {
-			reliability = ReliabilityBestEffort
-			_ = windows.CloseHandle(jobHandle)
-			hasJob = false
-		}
-	}
 
 	waitDone := make(chan struct{})
 	var waitErr error
@@ -866,46 +1078,16 @@ func runWithTimeoutImpl(ctx context.Context, command string, args []string, time
 		close(waitDone)
 	}()
 
-	jobOps := func() windowsJobCleanupOps {
-		return windowsJobCleanupOps{
-			terminateJob: func() error {
-				return callWindowsTerminateJob(jobHandle, 1)
-			},
-			observeJob: func() ContainmentCompletion {
-				return observeWindowsJobCompletion(jobHandle)
-			},
-			closeJob: func() error {
-				if !hasJob {
-					return nil
-				}
-				h := jobHandle
-				hasJob = false
-				return windows.CloseHandle(h)
-			},
-			fallbackKill: func() error {
-				return cmd.Process.Kill()
-			},
-		}
-	}
-
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 
 	select {
 	case <-waitDone:
-		var completion *ContainmentCompletion
-		if hasJob {
-			comp := cleanupWindowsJobOnComplete(jobOps())
-			completion = &comp
-		}
 		if waitErr != nil {
 			var exitErr *exec.ExitError
 			if !errors.As(waitErr, &exitErr) {
 				pipes.abortCollectors()
-				return &TimeoutResult{
-					ChildState: ChildStateStarted,
-					Completion: completion,
-				}, syserror.System("wait failed: "+waitErr.Error(), errnoCode(waitErr))
+				return &TimeoutResult{ChildState: ChildStateStarted}, syserror.System("wait failed: "+waitErr.Error(), errnoCode(waitErr))
 			}
 		}
 		code := 0
@@ -917,7 +1099,6 @@ func runWithTimeoutImpl(ctx context.Context, command string, args []string, time
 			Status:     "completed",
 			ExitCode:   &code,
 			ChildState: ChildStateStarted,
-			Completion: completion,
 		}
 		pipes.drainInto(res, config.PipeDrainTimeout)
 		return res, nil
@@ -926,17 +1107,12 @@ func runWithTimeoutImpl(ctx context.Context, command string, args []string, time
 	case <-ctx.Done():
 	}
 
-	var completion *ContainmentCompletion
-	if hasJob {
-		comp := cleanupWindowsJobOnTimeout(waitDone, 2*time.Second, jobOps())
-		completion = &comp
-	} else {
-		_ = cmd.Process.Kill()
-		waitBounded(waitDone, 2*time.Second)
-	}
+	_ = cmd.Process.Kill()
+	waitBounded(waitDone, 2*time.Second)
 
 	sigSent := config.Signal
 	escalated := false
+	reliability := ReliabilityBestEffort
 	res := &TimeoutResult{
 		SchemaID:            TimeoutResultSchemaID,
 		Status:              "timed_out",
@@ -944,7 +1120,6 @@ func runWithTimeoutImpl(ctx context.Context, command string, args []string, time
 		Escalated:           &escalated,
 		TreeKillReliability: &reliability,
 		ChildState:          ChildStateStarted,
-		Completion:          completion,
 	}
 	pipes.drainInto(res, config.PipeDrainTimeout)
 	return res, nil

@@ -837,7 +837,7 @@ type boundedPipes struct {
 	errCol  *boundedCollector
 }
 
-func attachBoundedPipes(cmd *exec.Cmd, config TimeoutConfig) (*boundedPipes, error) {
+func createBoundedPipes(config TimeoutConfig) (*boundedPipes, error) {
 	p := &boundedPipes{}
 	if config.MaxStdoutBytes > 0 {
 		r, w, err := os.Pipe()
@@ -846,7 +846,6 @@ func attachBoundedPipes(cmd *exec.Cmd, config TimeoutConfig) (*boundedPipes, err
 		}
 		p.stdoutR = r
 		p.stdoutW = w
-		cmd.Stdout = w
 	}
 	if config.MaxStderrBytes > 0 {
 		r, w, err := os.Pipe()
@@ -861,7 +860,20 @@ func attachBoundedPipes(cmd *exec.Cmd, config TimeoutConfig) (*boundedPipes, err
 		}
 		p.stderrR = r
 		p.stderrW = w
-		cmd.Stderr = w
+	}
+	return p, nil
+}
+
+func attachBoundedPipes(cmd *exec.Cmd, config TimeoutConfig) (*boundedPipes, error) {
+	p, err := createBoundedPipes(config)
+	if err != nil {
+		return nil, err
+	}
+	if p.stdoutW != nil {
+		cmd.Stdout = p.stdoutW
+	}
+	if p.stderrW != nil {
+		cmd.Stderr = p.stderrW
 	}
 	return p, nil
 }
