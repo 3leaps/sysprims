@@ -112,11 +112,11 @@ a bounded attempt to reap the child on Unix and Windows.
 
 Fail-closed vs best-effort degradation differs by API surface and language twin:
 
-| Operation | Unix | Windows |
-| --- | --- | --- |
-| Managed / owned containment (`SpawnContained` in Go, `spawn_contained_spec` in Rust) | Fails closed if session acquisition fails | Fails closed before `ResumeThread` if Job creation, assignment, or `IsProcessInJob` fails |
-| Pure-Go `timeout.RunWithTimeoutContext` (`GroupByDefault`) | Fails closed if `setsid` session receipt fails | Fails closed before `ResumeThread` via `CREATE_SUSPENDED` + `AssignProcessToJobObject` + `IsProcessInJob` (`guaranteed`); `GroupingMode::Foreground` is the explicit opt-out |
-| Rust `sysprims_timeout::run_with_timeout` (`GroupByDefault`) | Fails closed on pre-exec group setup failure | Retains legacy `best_effort` degradation when Job creation/assignment fails (tracked separately; no cross-language parity claimed until aligned) |
+| Operation                                                                            | Unix                                           | Windows                                                                                                                                                                      |
+| ------------------------------------------------------------------------------------ | ---------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Managed / owned containment (`SpawnContained` in Go, `spawn_contained_spec` in Rust) | Fails closed if session acquisition fails      | Fails closed before `ResumeThread` if Job creation, assignment, or `IsProcessInJob` fails                                                                                    |
+| Pure-Go `timeout.RunWithTimeoutContext` (`GroupByDefault`)                           | Fails closed if `setsid` session receipt fails | Fails closed before `ResumeThread` via `CREATE_SUSPENDED` + `AssignProcessToJobObject` + `IsProcessInJob` (`guaranteed`); `GroupingMode::Foreground` is the explicit opt-out |
+| Rust `sysprims_timeout::run_with_timeout` (`GroupByDefault`)                         | Fails closed on pre-exec group setup failure   | Retains legacy `best_effort` degradation when Job creation/assignment fails (tracked separately; no cross-language parity claimed until aligned)                             |
 
 Where legacy timeout operations still degrade when group/job creation fails, they:
 
