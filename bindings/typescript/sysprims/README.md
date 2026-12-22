@@ -9,11 +9,11 @@ binaries), backed by a lazy-loaded Rust Node-API (N-API) native addon.
 ## Installation
 
 ```bash
-npm install @3leaps/sysprims@0.7.1
+npm install @3leaps/sysprims@0.7.2
 ```
 
 The package and its platform-specific native packages are published from the
-verified `v0.7.1` repository tag.
+verified `v0.7.2` repository tag.
 
 ## Platform Support
 

@@ -88,23 +88,23 @@ it.
 
 ## Quick Start
 
-### v0.7.1 Release Coordinates
+### v0.7.2 Release Coordinates
 
-The core release and its language packages share version `0.7.1`, but each
+The core release and its language packages share version `0.7.2`, but each
 ecosystem resolves that version through its own coordinate. Publication
 workflows run from the verified core tag.
 
 | Surface                              | Pin                                                                                                                                                                        |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rust crates                          | `sysprims-catalog`, `sysprims-core`, `sysprims-evidence`, `sysprims-signal`, `sysprims-session`, `sysprims-proc`, `sysprims-timeout`, and `sysprims-recurrence` at `0.7.1` |
-| Rust workspace                       | Repository tag `v0.7.1`                                                                                                                                                    |
-| Go module (pure Go, `CGO_ENABLED=0`) | `github.com/3leaps/sysprims/{catalog,syserror,signal,session,timeout,proc,evidence,procobserve}@v0.7.1`                                                                    |
-| Go recurrence module                 | `github.com/3leaps/sysprims/go/recurrence@v0.7.1`                                                                                                                          |
-| Python                               | `pip install sysprims==0.7.1`                                                                                                                                              |
-| TypeScript                           | `npm install @3leaps/sysprims@0.7.1`                                                                                                                                       |
+| Rust crates                          | `sysprims-catalog`, `sysprims-core`, `sysprims-evidence`, `sysprims-signal`, `sysprims-session`, `sysprims-proc`, `sysprims-timeout`, and `sysprims-recurrence` at `0.7.2` |
+| Rust workspace                       | Repository tag `v0.7.2`                                                                                                                                                    |
+| Go module (pure Go, `CGO_ENABLED=0`) | `github.com/3leaps/sysprims/{catalog,syserror,signal,session,timeout,proc,evidence,procobserve}@v0.7.2`                                                                    |
+| Go recurrence module                 | `github.com/3leaps/sysprims/go/recurrence@v0.7.2`                                                                                                                          |
+| Python                               | `pip install sysprims==0.7.2`                                                                                                                                              |
+| TypeScript                           | `npm install @3leaps/sysprims@0.7.2`                                                                                                                                       |
 | PTY adapter                          | A separate [`sysprims-pty`](https://github.com/3leaps/sysprims-pty) release; use the core revision recorded by that companion release                                      |
 
-The canonical `v0.7.1` and path-prefixed `go/recurrence/v0.7.1` tags identify the same
+The canonical `v0.7.2` and path-prefixed `go/recurrence/v0.7.2` tags identify the same
 core commit. `sysprims-pty` has an independent version and tag lifecycle; it is
 not included in the core tag. Only the eight Rust library crates are published
 to crates.io; the CLI, TypeScript N-API crate, and Python `PyO3`
@@ -117,9 +117,9 @@ Managed contained spawn is available in Go as `SpawnContained`, in Python as
 
 ```toml
 [dependencies]
-sysprims-timeout = "0.7.1"
-sysprims-signal = "0.7.1"
-sysprims-proc = "0.7.1"
+sysprims-timeout = "0.7.2"
+sysprims-signal = "0.7.2"
+sysprims-proc = "0.7.2"
 ```
 
 ```rust
@@ -462,9 +462,9 @@ See [Platform Support Matrix](docs/standards/platform-support.md) for the canoni
 
 | Language   | Implementation             | Package                                                                                                 |
 | ---------- | -------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Go         | Pure Go (`CGO_ENABLED=0`)  | `github.com/3leaps/sysprims/{catalog,syserror,signal,session,timeout,proc,evidence,procobserve}@v0.7.1` |
-| Python     | Native PyO3 (`cp310-abi3`) | `pip install sysprims==0.7.1`                                                                           |
-| TypeScript | Native N-API (`napi-rs`)   | `npm install @3leaps/sysprims@0.7.1`                                                                    |
+| Go         | Pure Go (`CGO_ENABLED=0`)  | `github.com/3leaps/sysprims/{catalog,syserror,signal,session,timeout,proc,evidence,procobserve}@v0.7.2` |
+| Python     | Native PyO3 (`cp310-abi3`) | `pip install sysprims==0.7.2`                                                                           |
+| TypeScript | Native N-API (`napi-rs`)   | `npm install @3leaps/sysprims@0.7.2`                                                                    |
 
 ### As a Go Library
 

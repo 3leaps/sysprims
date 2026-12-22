@@ -8,7 +8,7 @@ observation backed by Rust via a prebuilt `cp310-abi3` extension module.
 ## Installation
 
 ```bash
-pip install sysprims==0.7.1
+pip install sysprims==0.7.2
 ```
 
 ## Quick Start
