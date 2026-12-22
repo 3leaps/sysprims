@@ -5,7 +5,9 @@
 package timeout_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -366,6 +368,24 @@ func TestUnixLaunchChannel(t *testing.T) {
 		}
 		if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
 			t.Fatal("child must not spawn when UnixLaunch channel has no buffer space")
+		}
+	})
+
+	// 6. TimeoutConfig remains JSON-serializable with default (nil) and populated UnixLaunch.
+	t.Run("timeout_config_json_marshal_compatibility", func(t *testing.T) {
+		defaultCfg := timeout.DefaultTimeoutConfig()
+		defaultJSON, err := json.Marshal(defaultCfg)
+		if err != nil {
+			t.Fatalf("json.Marshal(DefaultTimeoutConfig()) failed: %v", err)
+		}
+		populatedCfg := timeout.DefaultTimeoutConfig()
+		populatedCfg.UnixLaunch = make(chan timeout.UnixLaunchInfo, 1)
+		populatedJSON, err := json.Marshal(populatedCfg)
+		if err != nil {
+			t.Fatalf("json.Marshal(TimeoutConfig{UnixLaunch: ch}) failed: %v", err)
+		}
+		if !bytes.Equal(defaultJSON, populatedJSON) {
+			t.Fatalf("TimeoutConfig JSON differed with UnixLaunch populated:\ndefault:   %s\npopulated: %s", defaultJSON, populatedJSON)
 		}
 	})
 }

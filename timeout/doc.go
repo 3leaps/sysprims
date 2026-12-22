@@ -132,17 +132,21 @@ type TimeoutConfig struct {
 	// containment, output collectors, and timeout accounting have started and
 	// before waiting for exit.
 	//
-	// Callers own the channel and must provide a buffered channel with available
-	// capacity (for example make(chan UnixLaunchInfo, 1)); an unbuffered or full
-	// channel is rejected before spawning with ErrInvalidArgument. Setting
-	// UnixLaunch on Foreground or non-Unix platforms (including Windows) fails
-	// closed before spawning with ErrNotSupported.
+	// Callers must pass one fresh, empty, dedicated buffered channel per
+	// invocation (for example make(chan UnixLaunchInfo, 1)) with no competing
+	// senders and must not close it until RunWithTimeoutContext returns. An
+	// unbuffered or non-empty/full channel is rejected before spawning with
+	// ErrInvalidArgument. Setting UnixLaunch on Foreground or non-Unix platforms
+	// (including Windows) fails closed before spawning with ErrNotSupported.
 	//
 	// On Unix, the child may already be executing or may have exited by the time
 	// the observation is sent, and Identity.StartTimeUnixMS may be zero on fast
-	// exit. RunWithTimeoutContext never closes UnixLaunch; returning from
-	// RunWithTimeoutContext guarantees no further send will occur.
-	UnixLaunch chan<- UnixLaunchInfo
+	// exit. Because delivery is nonblocking, callers must handle both return
+	// without notification (for example on pre-spawn or guard-init failure) and a
+	// buffered observation racing completion. RunWithTimeoutContext never closes
+	// UnixLaunch; returning guarantees no further send will occur.
+	// Excluded from JSON serialization.
+	UnixLaunch chan<- UnixLaunchInfo `json:"-"`
 }
 
 // UnixLaunchInfo carries point-in-time post-spawn Unix containment identity
@@ -331,8 +335,8 @@ func RunWithTimeoutContext(ctx context.Context, command string, args []string, t
 		if config.Grouping != GroupByDefault {
 			return notStarted(syserror.NotSupported("UnixLaunch", "foreground"))
 		}
-		if cap(config.UnixLaunch) == 0 || len(config.UnixLaunch) >= cap(config.UnixLaunch) {
-			return notStarted(syserror.InvalidArgument("UnixLaunch channel must be buffered with available capacity"))
+		if cap(config.UnixLaunch) == 0 || len(config.UnixLaunch) > 0 {
+			return notStarted(syserror.InvalidArgument("UnixLaunch channel must be buffered and empty"))
 		}
 	}
 	if ctx == nil {
