@@ -61,9 +61,18 @@ type GroupingMode int32
 const (
 	// GroupByDefault creates a new session/process group (Unix) or Job Object
 	// (Windows) to enable tree-kill on timeout. This is the recommended default.
+	//
+	// On both Unix and Windows, GroupByDefault fails closed if containment cannot
+	// be established before execution (including Windows Job creation, assignment,
+	// or membership verification failures). On Windows, GroupByDefault spawns
+	// via direct CreateProcessW(CREATE_SUSPENDED) with explicit effective-PATH
+	// .exe lookup for bare names and no implicit SYSTEMROOT injection. Use
+	// Foreground to opt out of containment and retain os/exec behavior.
 	GroupByDefault GroupingMode = 0
-	// Foreground runs without creating a new process group.
+	// Foreground runs without creating a new process group or Windows Job Object.
 	// Only the direct child is killed on timeout; grandchildren may survive.
+	// On Windows, Foreground uses os/exec (honoring PATHEXT and os/exec's
+	// SYSTEMROOT handling) and leaves TimeoutResult.Completion nil.
 	Foreground GroupingMode = 1
 )
 
@@ -115,9 +124,12 @@ type TimeoutConfig struct {
 	// applying Env, rather than inheriting the parent environment. When
 	// EnvClear is true and Env is empty, the child receives an empty
 	// environment (non-nil empty slice) instead of inheriting os.Environ().
-	// On Windows, callers requiring SystemRoot must supply it explicitly in
-	// Env; any automatic SYSTEMROOT injection by os/exec is not a contract
-	// guarantee and is absent on direct CreateProcessW paths.
+	// On Windows under GroupByDefault (direct CreateProcessW), the child
+	// receives the exact caller environment with no hidden SYSTEMROOT injection;
+	// callers requiring SystemRoot or bare-name executable lookup must supply
+	// SystemRoot / PATH explicitly or pass an absolute executable path. Under
+	// Foreground (os/exec), automatic SYSTEMROOT injection is not a contract
+	// guarantee.
 	EnvClear bool
 	// MaxStdoutBytes enables bounded stdout capture when > 0.
 	MaxStdoutBytes int
@@ -706,13 +718,6 @@ func parentEnv() []string {
 	return os.Environ()
 }
 
-type windowsJobCleanupOps struct {
-	terminateJob func() error
-	observeJob   func() ContainmentCompletion
-	closeJob     func() error
-	fallbackKill func() error
-}
-
 func waitBounded(ch <-chan struct{}, d time.Duration) bool {
 	if ch == nil {
 		return true
@@ -725,52 +730,4 @@ func waitBounded(ch <-chan struct{}, d time.Duration) bool {
 	case <-timer.C:
 		return false
 	}
-}
-
-func cleanupWindowsJobOnComplete(ops windowsJobCleanupOps) ContainmentCompletion {
-	if err := ops.terminateJob(); err != nil {
-		_ = ops.closeJob()
-		return unknownCompletion(ObservationWindowsJobProcessIDList)
-	}
-	comp := ops.observeJob()
-	_ = ops.closeJob()
-	return comp
-}
-
-func cleanupWindowsJobOnTimeout(waitDone <-chan struct{}, killTimeout time.Duration, ops windowsJobCleanupOps) ContainmentCompletion {
-	if killTimeout <= 0 {
-		killTimeout = 2 * time.Second
-	}
-	if err := ops.terminateJob(); err != nil {
-		// TerminateJobObject failed: close the KILL_ON_JOB_CLOSE Job BEFORE
-		// waiting on waitDone so the kernel close fallback can terminate the tree.
-		_ = ops.closeJob()
-		if !waitBounded(waitDone, killTimeout) && ops.fallbackKill != nil {
-			_ = ops.fallbackKill()
-			fallbackWait := killTimeout
-			if fallbackWait > 500*time.Millisecond {
-				fallbackWait = 500 * time.Millisecond
-			}
-			waitBounded(waitDone, fallbackWait)
-		}
-		return unknownCompletion(ObservationWindowsJobProcessIDList)
-	}
-
-	exited := waitBounded(waitDone, killTimeout)
-	comp := ops.observeJob()
-	_ = ops.closeJob()
-	if !exited {
-		fallbackWait := killTimeout
-		if fallbackWait > 500*time.Millisecond {
-			fallbackWait = 500 * time.Millisecond
-		}
-		if !waitBounded(waitDone, fallbackWait) && ops.fallbackKill != nil {
-			_ = ops.fallbackKill()
-			waitBounded(waitDone, fallbackWait)
-		}
-		if comp.Status == "empty" {
-			return unknownCompletion(ObservationWindowsJobProcessIDList)
-		}
-	}
-	return comp
 }

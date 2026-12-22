@@ -3,6 +3,7 @@
 package timeout
 
 import (
+	"context"
 	"runtime"
 	"time"
 )
@@ -51,32 +52,42 @@ func BuildCmdEnvForTest(envClear bool, overrides map[string]string) []string {
 	return buildCmdEnv(envClear, overrides)
 }
 
-// CleanupWindowsJobOnCompleteForTest exposes cleanupWindowsJobOnComplete for unit testing.
-func CleanupWindowsJobOnCompleteForTest(
-	terminateJob func() error,
-	observeJob func() ContainmentCompletion,
-	closeJob func() error,
-) ContainmentCompletion {
-	return cleanupWindowsJobOnComplete(windowsJobCleanupOps{
-		terminateJob: terminateJob,
-		observeJob:   observeJob,
-		closeJob:     closeJob,
-	})
+// WinWaitOutcomeForTest mirrors winWaitOutcome for cross-platform loop tests.
+type WinWaitOutcomeForTest = winWaitOutcome
+
+const (
+	WinWaitSignaledForTest = winWaitSignaled
+	WinWaitTimeoutForTest  = winWaitTimeout
+	WinWaitErrorForTest    = winWaitError
+)
+
+// WindowsContainedLoopOpsForTest mirrors windowsContainedLoopOps for cross-platform tests.
+type WindowsContainedLoopOpsForTest struct {
+	WaitProcess      func(timeoutMS uint32) (WinWaitOutcomeForTest, error)
+	GetExitCode      func() (uint32, error)
+	TerminateJob     func() error
+	ObserveJob       func() ContainmentCompletion
+	CloseJob         func() error
+	TerminateProcess func() error
+	CloseProcess     func() error
 }
 
-// CleanupWindowsJobOnTimeoutForTest exposes cleanupWindowsJobOnTimeout for unit testing.
-func CleanupWindowsJobOnTimeoutForTest(
-	waitDone <-chan struct{},
+// RunWindowsContainedLoopForTest exposes runWindowsContainedLoop for unit testing.
+func RunWindowsContainedLoopForTest(
+	ctx context.Context,
+	execTimeout time.Duration,
 	killTimeout time.Duration,
-	terminateJob func() error,
-	observeJob func() ContainmentCompletion,
-	closeJob func() error,
-	fallbackKill func() error,
-) ContainmentCompletion {
-	return cleanupWindowsJobOnTimeout(waitDone, killTimeout, windowsJobCleanupOps{
-		terminateJob: terminateJob,
-		observeJob:   observeJob,
-		closeJob:     closeJob,
-		fallbackKill: fallbackKill,
+	config TimeoutConfig,
+	id ContainmentIdentity,
+	ops WindowsContainedLoopOpsForTest,
+) (*TimeoutResult, error) {
+	return runWindowsContainedLoop(ctx, execTimeout, killTimeout, config, id, nil, windowsContainedLoopOps{
+		waitProcess:      ops.WaitProcess,
+		getExitCode:      ops.GetExitCode,
+		terminateJob:     ops.TerminateJob,
+		observeJob:       ops.ObserveJob,
+		closeJob:         ops.CloseJob,
+		terminateProcess: ops.TerminateProcess,
+		closeProcess:     ops.CloseProcess,
 	})
 }
