@@ -152,9 +152,11 @@ type TimeoutConfig struct {
 	// (including Windows) fails closed before spawning with ErrNotSupported.
 	//
 	// On Unix, the child may already be executing or may have exited by the time
-	// the observation is sent, and Identity.StartTimeUnixMS may be zero on fast
-	// exit. Because delivery is nonblocking, callers must handle both return
-	// without notification (for example on pre-spawn or guard-init failure) and a
+	// the observation is sent. When an owned child has already exited unreaped,
+	// Identity.StartTimeUnixMS is populated from the unreaped zombie's kernel
+	// start time when available (and may still be zero if unavailable). Because
+	// delivery is nonblocking, callers must handle both return without
+	// notification (for example on pre-spawn or guard-init failure) and a
 	// buffered observation racing completion. RunWithTimeoutContext never closes
 	// UnixLaunch; returning guarantees no further send will occur.
 	// Excluded from JSON serialization.

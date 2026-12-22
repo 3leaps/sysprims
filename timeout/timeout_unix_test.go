@@ -294,23 +294,32 @@ func TestUnixLaunchChannel(t *testing.T) {
 		}
 	})
 
-	// 3. Fast exit delivers launch observation cleanly (zero StartTimeUnixMS allowed).
+	// 3. Fast exit delivers launch observation cleanly with non-zero StartTimeUnixMS
+	// even when the child has already transitioned to an unreaped zombie.
 	t.Run("fast_exit", func(t *testing.T) {
-		ch := make(chan timeout.UnixLaunchInfo, 1)
-		cfg := timeout.DefaultTimeoutConfig()
-		cfg.UnixLaunch = ch
+		for i := 0; i < 50; i++ {
+			ch := make(chan timeout.UnixLaunchInfo, 1)
+			cfg := timeout.DefaultTimeoutConfig()
+			cfg.UnixLaunch = ch
 
-		res, err := timeout.RunWithTimeout("/bin/sh", []string{"-c", "exit 0"}, 5*time.Second, cfg)
-		if err != nil || res == nil || !res.Completed() {
-			t.Fatalf("fast exit failed: res=%+v err=%v", res, err)
-		}
-		select {
-		case info := <-ch:
-			if info.Identity.PID == 0 || info.PGID != info.Identity.PID || info.SessionID != info.Identity.PID {
-				t.Fatalf("unexpected fast-exit launch info: %+v", info)
+			res, err := timeout.RunWithTimeout("/bin/sh", []string{"-c", "exit 3"}, 5*time.Second, cfg)
+			if err != nil || res == nil || !res.Completed() {
+				t.Fatalf("iter %d: fast exit failed: res=%+v err=%v", i, res, err)
 			}
-		default:
-			t.Fatal("expected launch info on fast exit")
+			select {
+			case info := <-ch:
+				if info.Identity.PID == 0 || info.PGID != info.Identity.PID || info.SessionID != info.Identity.PID {
+					t.Fatalf("iter %d: unexpected fast-exit launch info: %+v", i, info)
+				}
+				if info.Identity.StartTimeUnixMS == 0 {
+					t.Fatalf("iter %d: expected non-zero StartTimeUnixMS on fast exit, got %+v", i, info)
+				}
+				if res.Identity == nil || res.Identity.StartTimeUnixMS != info.Identity.StartTimeUnixMS {
+					t.Fatalf("iter %d: expected res.Identity.StartTimeUnixMS=%d, got %+v", i, info.Identity.StartTimeUnixMS, res.Identity)
+				}
+			default:
+				t.Fatalf("iter %d: expected launch info on fast exit", i)
+			}
 		}
 	})
 

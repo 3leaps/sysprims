@@ -125,6 +125,28 @@ func observeProcessIdentity(pid uint32) (uint64, string, bool, error) {
 	return startMS, exePath, true, nil
 }
 
+// observeOwnedZombieStartTimeMS reads the kernel start time for an owned,
+// unreaped child process that has already exited (Z/X/x). Callers must have
+// already verified unreaped ownership via verifyOwnedChildSlot so pid cannot be
+// recycled before this read completes. Returns 0 if unavailable.
+func observeOwnedZombieStartTimeMS(pid uint32) uint64 {
+	statPath := fmt.Sprintf("/proc/%d/stat", pid)
+	data, err := os.ReadFile(statPath) // #nosec G304 -- reading kernel procfs entry for validated uint32 PID
+	if err != nil {
+		return 0
+	}
+	state, startTicks, ok := parseLinuxStatStartTicks(data)
+	if !ok || (state != 'Z' && state != 'X' && state != 'x') {
+		return 0
+	}
+	bootSecs := getLinuxBootTimeSecs()
+	if bootSecs == 0 {
+		return 0
+	}
+	const clockTicks = 100
+	return bootSecs*1000 + (startTicks*1000)/clockTicks
+}
+
 func isProcessLive(pid uint32) (bool, error) {
 	if pid == 0 || pid > MaxSafePID {
 		return false, syserror.InvalidArgument("pid must be in 1..=2147483647")
