@@ -20,6 +20,30 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+var (
+	verifyOwnedChildSlotFnForTest atomic.Value // stores func(uint32) (bool, error)
+	reapContainedChildFnForTest   atomic.Value // stores func() error
+	observeCompletionFnForTest    atomic.Value // stores func(uint32, uint32) ContainmentCompletion
+)
+
+func callVerifyOwnedChildSlot(pid uint32) (bool, error) {
+	if v := verifyOwnedChildSlotFnForTest.Load(); v != nil {
+		if fn, ok := v.(func(uint32) (bool, error)); ok && fn != nil {
+			return fn(pid)
+		}
+	}
+	return verifyOwnedChildSlot(pid)
+}
+
+func callObserveContainmentCompletion(pgid, sessionID uint32) ContainmentCompletion {
+	if v := observeCompletionFnForTest.Load(); v != nil {
+		if fn, ok := v.(func(uint32, uint32) ContainmentCompletion); ok && fn != nil {
+			return fn(pgid, sessionID)
+		}
+	}
+	return observeContainmentCompletion(pgid, sessionID)
+}
+
 func errnoCode(err error) int32 {
 	var errno syscall.Errno
 	if errors.As(err, &errno) {
@@ -95,7 +119,7 @@ func newUnixContainmentGuard(cmd *exec.Cmd, receipt *session.UnixSessionReceipt)
 		return nil, syserror.InvalidArgument("session acquisition receipt does not match the owned child")
 	}
 
-	childWasExited, err := verifyOwnedChildSlot(pid)
+	childWasExited, err := callVerifyOwnedChildSlot(pid)
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +169,7 @@ func newUnixContainmentGuard(cmd *exec.Cmd, receipt *session.UnixSessionReceipt)
 
 func ownedChildIsExitedUnreaped(pid uint32) (bool, error) {
 	for attempt := 0; attempt <= 5; attempt++ {
-		exited, err := verifyOwnedChildSlot(pid)
+		exited, err := callVerifyOwnedChildSlot(pid)
 		if err != nil {
 			return false, err
 		}
@@ -176,7 +200,7 @@ func (g *unixContainmentGuard) validateBeforeSignal() (bool, error) {
 
 	var ownedChildExited bool
 	if g.receipt != nil {
-		exited, err := verifyOwnedChildSlot(g.id.PID)
+		exited, err := callVerifyOwnedChildSlot(g.id.PID)
 		if err != nil {
 			return false, err
 		}
@@ -304,7 +328,13 @@ func (g *unixContainmentGuard) terminate(cfg resolvedTerminateConfig) (*containm
 
 	identityMetadataVerified, err := g.validateBeforeSignal()
 	if err != nil {
-		return nil, err
+		comp := callObserveContainmentCompletion(g.pgid, g.sessionID)
+		return &containmentOutcome{
+			identity:            g.id,
+			treeKillReliability: g.reliability,
+			boundaryStrength:    g.boundary,
+			completion:          comp,
+		}, err
 	}
 
 	warnings := make([]string, 0)
@@ -322,11 +352,18 @@ func (g *unixContainmentGuard) terminate(cfg resolvedTerminateConfig) (*containm
 	} else {
 		warn, rErr := reconcileGroupSignalFailure(
 			kErr,
-			func() ContainmentCompletion { return observeContainmentCompletion(g.pgid, g.sessionID) },
+			func() ContainmentCompletion { return callObserveContainmentCompletion(g.pgid, g.sessionID) },
 			"Process group became empty before cleanup signal; proceeding to reap",
 		)
 		if rErr != nil {
-			return nil, rErr
+			comp := callObserveContainmentCompletion(g.pgid, g.sessionID)
+			return &containmentOutcome{
+				identity:            g.id,
+				treeKillReliability: g.reliability,
+				boundaryStrength:    g.boundary,
+				completion:          comp,
+				warnings:            warnings,
+			}, rErr
 		}
 		warnings = append(warnings, warn)
 	}
@@ -338,28 +375,65 @@ func (g *unixContainmentGuard) terminate(cfg resolvedTerminateConfig) (*containm
 	escalated := false
 	if gracefulSent {
 		if _, vErr := g.validateBeforeSignal(); vErr != nil {
-			return nil, vErr
+			comp := callObserveContainmentCompletion(g.pgid, g.sessionID)
+			return &containmentOutcome{
+				identity:            g.id,
+				treeKillReliability: g.reliability,
+				boundaryStrength:    g.boundary,
+				completion:          comp,
+				warnings:            warnings,
+			}, vErr
 		}
 		if kErr := signal.KillGroup(g.pgid, int(cfg.killSignal)); kErr == nil {
 			escalated = true
 		} else {
 			warn, rErr := reconcileGroupSignalFailure(
 				kErr,
-				func() ContainmentCompletion { return observeContainmentCompletion(g.pgid, g.sessionID) },
+				func() ContainmentCompletion { return callObserveContainmentCompletion(g.pgid, g.sessionID) },
 				"Process group became empty before escalation; proceeding to reap",
 			)
 			if rErr != nil {
-				return nil, rErr
+				comp := callObserveContainmentCompletion(g.pgid, g.sessionID)
+				return &containmentOutcome{
+					identity:            g.id,
+					treeKillReliability: g.reliability,
+					boundaryStrength:    g.boundary,
+					completion:          comp,
+					warnings:            warnings,
+				}, rErr
 			}
 			warnings = append(warnings, warn)
 		}
 	}
 
 	_ = waitForContainedChildExit(g.id.PID, time.Duration(cfg.killTimeoutMS)*time.Millisecond) // #nosec G115 -- killTimeoutMS bounded by MaxDurationMS
-	completion := observeContainmentCompletion(g.pgid, g.sessionID)
+	completion := callObserveContainmentCompletion(g.pgid, g.sessionID)
 	exited, rErr := g.reapContainedChild()
 	if rErr != nil {
-		return nil, rErr
+		pgid := g.pgid
+		var sigSent *int32
+		if gracefulSent {
+			s := cfg.signal
+			sigSent = &s
+		}
+		var killSig *int32
+		if escalated {
+			k := cfg.killSignal
+			killSig = &k
+		}
+		return &containmentOutcome{
+			identity:            g.id,
+			pgid:                &pgid,
+			signalSent:          sigSent,
+			killSignal:          killSig,
+			escalated:           escalated,
+			exited:              false,
+			timedOut:            true,
+			treeKillReliability: g.reliability,
+			boundaryStrength:    g.boundary,
+			completion:          completion,
+			warnings:            warnings,
+		}, rErr
 	}
 	if !exited {
 		warnings = append(warnings, "Timed out waiting to reap contained child")
@@ -397,6 +471,13 @@ func (g *unixContainmentGuard) terminate(cfg resolvedTerminateConfig) (*containm
 func (g *unixContainmentGuard) reapContainedChild() (bool, error) {
 	if g.reaped {
 		return true, nil
+	}
+	if v := reapContainedChildFnForTest.Load(); v != nil {
+		if fn, ok := v.(func() error); ok && fn != nil {
+			if err := fn(); err != nil {
+				return false, err
+			}
+		}
 	}
 	live, err := isProcessLive(g.id.PID)
 	if err != nil && !syserror.IsCode(err, syserror.ErrNotFound) {
@@ -466,8 +547,8 @@ func managedSpawn(req SpawnContainedConfig) (uint64, error) {
 	if req.Cwd != nil && *req.Cwd != "" {
 		cmd.Dir = *req.Cwd
 	}
-	if len(req.Env) > 0 {
-		cmd.Env = mergeEnv(parentEnv(), req.Env)
+	if env := buildCmdEnv(req.EnvClear, req.Env); env != nil {
+		cmd.Env = env
 	}
 
 	receipt, err := session.SpawnWithSessionReceipt(cmd)
@@ -521,8 +602,8 @@ func runWithTimeoutImpl(ctx context.Context, command string, args []string, time
 	if config.Cwd != "" {
 		cmd.Dir = config.Cwd
 	}
-	if len(config.Env) > 0 {
-		cmd.Env = mergeEnv(parentEnv(), config.Env)
+	if env := buildCmdEnv(config.EnvClear, config.Env); env != nil {
+		cmd.Env = env
 	}
 
 	if config.Grouping == GroupByDefault {
@@ -534,13 +615,13 @@ func runWithTimeoutImpl(ctx context.Context, command string, args []string, time
 func runContainedWithTimeout(ctx context.Context, cmd *exec.Cmd, program string, timeout time.Duration, config TimeoutConfig) (*TimeoutResult, error) {
 	pipes, err := attachBoundedPipes(cmd, config)
 	if err != nil {
-		return nil, err
+		return &TimeoutResult{ChildState: ChildStateNotStarted}, err
 	}
 
 	receipt, err := session.SpawnWithSessionReceipt(cmd)
 	if err != nil {
 		pipes.closeAll()
-		return nil, err
+		return &TimeoutResult{ChildState: ChildStateNotStarted}, err
 	}
 	pipes.startCollectors(config)
 
@@ -548,7 +629,13 @@ func runContainedWithTimeout(ctx context.Context, cmd *exec.Cmd, program string,
 	if err != nil {
 		cleanupFailedSpawnChild(cmd)
 		pipes.abortCollectors()
-		return nil, err
+		comp := callObserveContainmentCompletion(receipt.ProcessGroupID(), receipt.SessionID())
+		id := ContainmentIdentity{PID: receipt.ChildPID()}
+		return &TimeoutResult{
+			ChildState: ChildStateStarted,
+			Identity:   &id,
+			Completion: &comp,
+		}, err
 	}
 	defer guard.dropGuard()
 
@@ -563,12 +650,24 @@ func runContainedWithTimeout(ctx context.Context, cmd *exec.Cmd, program string,
 		killSignal:     int32(signal.SIGKILL),
 	}
 
+	idCopy := guard.identity()
 	start := time.Now()
 	for {
 		outcome, cErr := guard.tryComplete(termination)
 		if cErr != nil {
 			pipes.abortCollectors()
-			return nil, cErr
+			var comp ContainmentCompletion
+			if outcome != nil {
+				comp = outcome.completion
+			} else {
+				guard.dropGuard()
+				comp = callObserveContainmentCompletion(guard.pgid, guard.sessionID)
+			}
+			return &TimeoutResult{
+				ChildState: ChildStateStarted,
+				Identity:   &idCopy,
+				Completion: &comp,
+			}, cErr
 		}
 		if outcome != nil {
 			code := 0
@@ -580,10 +679,14 @@ func runContainedWithTimeout(ctx context.Context, cmd *exec.Cmd, program string,
 					code = guard.exitState.ExitCode()
 				}
 			}
+			comp := outcome.completion
 			res := &TimeoutResult{
-				SchemaID: TimeoutResultSchemaID,
-				Status:   "completed",
-				ExitCode: &code,
+				SchemaID:   TimeoutResultSchemaID,
+				Status:     "completed",
+				ExitCode:   &code,
+				ChildState: ChildStateStarted,
+				Identity:   &idCopy,
+				Completion: &comp,
 			}
 			pipes.drainInto(res, config.PipeDrainTimeout)
 			return res, nil
@@ -601,17 +704,32 @@ func runContainedWithTimeout(ctx context.Context, cmd *exec.Cmd, program string,
 			outcome, tErr := guard.terminate(termination)
 			if tErr != nil {
 				pipes.abortCollectors()
-				return nil, tErr
+				var comp ContainmentCompletion
+				if outcome != nil {
+					comp = outcome.completion
+				} else {
+					guard.dropGuard()
+					comp = callObserveContainmentCompletion(guard.pgid, guard.sessionID)
+				}
+				return &TimeoutResult{
+					ChildState: ChildStateStarted,
+					Identity:   &idCopy,
+					Completion: &comp,
+				}, tErr
 			}
 			escalated := outcome.escalated || outcome.signalSent != nil
 			sigSent := config.Signal
 			rel := outcome.treeKillReliability
+			comp := outcome.completion
 			res := &TimeoutResult{
 				SchemaID:            TimeoutResultSchemaID,
 				Status:              "timed_out",
 				SignalSent:          &sigSent,
 				Escalated:           &escalated,
 				TreeKillReliability: &rel,
+				ChildState:          ChildStateStarted,
+				Identity:            &idCopy,
+				Completion:          &comp,
 			}
 			pipes.drainInto(res, config.PipeDrainTimeout)
 			return res, nil
@@ -624,11 +742,11 @@ func runContainedWithTimeout(ctx context.Context, cmd *exec.Cmd, program string,
 func runForegroundWithTimeout(ctx context.Context, cmd *exec.Cmd, program string, timeout time.Duration, config TimeoutConfig) (*TimeoutResult, error) {
 	pipes, err := attachBoundedPipes(cmd, config)
 	if err != nil {
-		return nil, err
+		return &TimeoutResult{ChildState: ChildStateNotStarted}, err
 	}
 	if err := cmd.Start(); err != nil {
 		pipes.closeAll()
-		return nil, mapSpawnError(program, err)
+		return &TimeoutResult{ChildState: ChildStateNotStarted}, mapSpawnError(program, err)
 	}
 	pipes.startCollectors(config)
 
@@ -637,7 +755,7 @@ func runForegroundWithTimeout(ctx context.Context, cmd *exec.Cmd, program string
 		_ = cmd.Process.Kill()
 		_, _ = cmd.Process.Wait()
 		pipes.abortCollectors()
-		return nil, syserror.SpawnFailed("foreground child_pid is outside [1, MaxSafePID]")
+		return &TimeoutResult{ChildState: ChildStateStarted}, syserror.SpawnFailed("foreground child_pid is outside [1, MaxSafePID]")
 	}
 	childPID := uint32(rawPID) // #nosec G115 -- validated 1 <= rawPID <= MaxSafePID
 
@@ -657,7 +775,7 @@ func runForegroundWithTimeout(ctx context.Context, cmd *exec.Cmd, program string
 			var exitErr *exec.ExitError
 			if !errors.As(waitErr, &exitErr) {
 				pipes.abortCollectors()
-				return nil, syserror.System("wait failed: "+waitErr.Error(), errnoCode(waitErr))
+				return &TimeoutResult{ChildState: ChildStateStarted}, syserror.System("wait failed: "+waitErr.Error(), errnoCode(waitErr))
 			}
 		}
 		code := 0
@@ -665,9 +783,10 @@ func runForegroundWithTimeout(ctx context.Context, cmd *exec.Cmd, program string
 			code = cmd.ProcessState.ExitCode()
 		}
 		res := &TimeoutResult{
-			SchemaID: TimeoutResultSchemaID,
-			Status:   "completed",
-			ExitCode: &code,
+			SchemaID:   TimeoutResultSchemaID,
+			Status:     "completed",
+			ExitCode:   &code,
+			ChildState: ChildStateStarted,
 		}
 		pipes.drainInto(res, config.PipeDrainTimeout)
 		return res, nil
@@ -702,6 +821,7 @@ func runForegroundWithTimeout(ctx context.Context, cmd *exec.Cmd, program string
 		SignalSent:          &sigSent,
 		Escalated:           &escalated,
 		TreeKillReliability: &rel,
+		ChildState:          ChildStateStarted,
 	}
 	pipes.drainInto(res, config.PipeDrainTimeout)
 	return res, nil
