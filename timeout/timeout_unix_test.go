@@ -300,6 +300,7 @@ func TestUnixLaunchChannel(t *testing.T) {
 		for i := 0; i < 50; i++ {
 			ch := make(chan timeout.UnixLaunchInfo, 1)
 			cfg := timeout.DefaultTimeoutConfig()
+			cfg.KillAfter = 0
 			cfg.UnixLaunch = ch
 
 			res, err := timeout.RunWithTimeout("/bin/sh", []string{"-c", "exit 3"}, 5*time.Second, cfg)
