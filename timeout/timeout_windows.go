@@ -516,7 +516,11 @@ func managedSpawn(req SpawnContainedConfig) (uint64, error) {
 		}
 	}
 
-	envBlock, effectivePath, err := buildWindowsEnvBlockUTF16(parentEnvPairsWindows(), req.Env)
+	var baseEnv [][2]string
+	if !req.EnvClear {
+		baseEnv = parentEnvPairsWindows()
+	}
+	envBlock, effectivePath, err := buildWindowsEnvBlockUTF16(baseEnv, req.Env)
 	if err != nil {
 		recycleUnusedSlot(slotIndex, generation)
 		return 0, err
@@ -810,8 +814,8 @@ func runWithTimeoutImpl(ctx context.Context, command string, args []string, time
 	if config.Cwd != "" {
 		cmd.Dir = config.Cwd
 	}
-	if len(config.Env) > 0 {
-		cmd.Env = mergeEnv(parentEnv(), config.Env)
+	if env := buildCmdEnv(config.EnvClear, config.Env); env != nil {
+		cmd.Env = env
 	}
 
 	pipes, err := attachBoundedPipes(cmd, config)
@@ -865,10 +869,19 @@ func runWithTimeoutImpl(ctx context.Context, command string, args []string, time
 		if cmd.ProcessState != nil {
 			code = cmd.ProcessState.ExitCode()
 		}
+		var completion *ContainmentCompletion
+		if hasJob {
+			_ = windows.TerminateJobObject(jobHandle, 1)
+			comp := observeWindowsJobCompletion(jobHandle)
+			_ = windows.CloseHandle(jobHandle)
+			hasJob = false
+			completion = &comp
+		}
 		res := &TimeoutResult{
-			SchemaID: TimeoutResultSchemaID,
-			Status:   "completed",
-			ExitCode: &code,
+			SchemaID:   TimeoutResultSchemaID,
+			Status:     "completed",
+			ExitCode:   &code,
+			Completion: completion,
 		}
 		pipes.drainInto(res, config.PipeDrainTimeout)
 		return res, nil
@@ -877,14 +890,18 @@ func runWithTimeoutImpl(ctx context.Context, command string, args []string, time
 	case <-ctx.Done():
 	}
 
+	var completion *ContainmentCompletion
 	if hasJob {
 		_ = windows.TerminateJobObject(jobHandle, 1)
+		<-waitDone
+		comp := observeWindowsJobCompletion(jobHandle)
 		_ = windows.CloseHandle(jobHandle)
 		hasJob = false
+		completion = &comp
 	} else {
 		_ = cmd.Process.Kill()
+		<-waitDone
 	}
-	<-waitDone
 
 	sigSent := config.Signal
 	escalated := false
@@ -894,6 +911,7 @@ func runWithTimeoutImpl(ctx context.Context, command string, args []string, time
 		SignalSent:          &sigSent,
 		Escalated:           &escalated,
 		TreeKillReliability: &reliability,
+		Completion:          completion,
 	}
 	pipes.drainInto(res, config.PipeDrainTimeout)
 	return res, nil

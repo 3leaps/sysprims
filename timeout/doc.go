@@ -99,6 +99,12 @@ type TimeoutConfig struct {
 	Cwd string
 	// Env optionally merges environment variable overrides onto the parent environment.
 	Env map[string]string
+	// EnvClear starts the child process with an empty environment before
+	// applying Env, rather than inheriting the parent environment. When
+	// EnvClear is true and Env is empty, the child receives an empty
+	// environment (non-nil empty slice) instead of inheriting os.Environ().
+	// On Windows, os/exec still injects SYSTEMROOT when omitted from Env.
+	EnvClear bool
 	// MaxStdoutBytes enables bounded stdout capture when > 0.
 	MaxStdoutBytes int
 	// MaxStderrBytes enables bounded stderr capture when > 0.
@@ -140,6 +146,12 @@ type TimeoutResult struct {
 	Stderr          []byte `json:"-"`
 	StdoutTruncated bool   `json:"-"`
 	StderrTruncated bool   `json:"-"`
+
+	// Completion records point-in-time containment membership evidence after
+	// process-group or Job Object cleanup when Grouping is GroupByDefault.
+	// Nil when Grouping is Foreground or when no containment boundary was acquired.
+	// Excluded from schema-bound JSON serialization.
+	Completion *ContainmentCompletion `json:"-"`
 }
 
 // Completed returns true if the command completed without timing out.
@@ -183,15 +195,19 @@ type TerminateTreeResult struct {
 // SpawnContainedConfig configures sysprims-owned contained spawn
 // (`containment-spawn-config.schema.json`).
 type SpawnContainedConfig struct {
-	SchemaID           string            `json:"schema_id,omitempty"`
-	Argv               []string          `json:"argv"`
-	Cwd                *string           `json:"cwd,omitempty"`
-	Env                map[string]string `json:"env,omitempty"`
-	ExecutionTimeoutMS *uint64           `json:"execution_timeout_ms,omitempty"`
-	GraceTimeoutMS     *uint64           `json:"grace_timeout_ms,omitempty"`
-	KillTimeoutMS      *uint64           `json:"kill_timeout_ms,omitempty"`
-	Signal             *int32            `json:"signal,omitempty"`
-	KillSignal         *int32            `json:"kill_signal,omitempty"`
+	SchemaID string            `json:"schema_id,omitempty"`
+	Argv     []string          `json:"argv"`
+	Cwd      *string           `json:"cwd,omitempty"`
+	Env      map[string]string `json:"env,omitempty"`
+	// EnvClear starts the child process with an empty environment before
+	// applying Env, rather than inheriting the parent environment.
+	// Excluded from schema-bound JSON serialization (`containment-spawn-config.schema.json`).
+	EnvClear           bool    `json:"-"`
+	ExecutionTimeoutMS *uint64 `json:"execution_timeout_ms,omitempty"`
+	GraceTimeoutMS     *uint64 `json:"grace_timeout_ms,omitempty"`
+	KillTimeoutMS      *uint64 `json:"kill_timeout_ms,omitempty"`
+	Signal             *int32  `json:"signal,omitempty"`
+	KillSignal         *int32  `json:"kill_signal,omitempty"`
 }
 
 // ContainmentIdentity is diagnostic spawn evidence. PID is never authority.
@@ -278,6 +294,9 @@ func RunWithTimeoutContext(ctx context.Context, command string, args []string, t
 		config.Signal = signal.SIGTERM
 	}
 	if err := validatePlatformSignal(int32(config.Signal), "signal"); err != nil { // #nosec G115 -- signal number validated by validatePlatformSignal
+		return nil, err
+	}
+	if err := validateEnvOverrides(config.Env); err != nil {
 		return nil, err
 	}
 	return runWithTimeoutImpl(ctx, command, args, timeout, config)
@@ -508,24 +527,96 @@ func indexByteZero(s string) bool {
 	return strings.IndexByte(s, 0) >= 0
 }
 
-func mergeEnv(base []string, overrides map[string]string) []string {
-	envMap := make(map[string]string, len(base)+len(overrides))
-	for _, entry := range base {
-		if k, v, ok := strings.Cut(entry, "="); ok {
-			envMap[k] = v
+func validateEnvOverrides(env map[string]string) error {
+	for k, v := range env {
+		if k == "" {
+			return syserror.InvalidArgument("env keys must not be empty")
+		}
+		if strings.ContainsRune(k, '=') {
+			return syserror.InvalidArgument("env keys must not contain '='")
+		}
+		if indexByteZero(k) || indexByteZero(v) {
+			return syserror.InvalidArgument("env keys and values must not contain NUL bytes")
 		}
 	}
-	for k, v := range overrides {
-		envMap[k] = v
+	return nil
+}
+
+func buildCmdEnv(envClear bool, overrides map[string]string) []string {
+	if !envClear && len(overrides) == 0 {
+		return nil
 	}
-	keys := make([]string, 0, len(envMap))
-	for k := range envMap {
-		keys = append(keys, k)
+	if envClear {
+		return mergeEnv(nil, overrides)
 	}
-	sort.Strings(keys)
-	out := make([]string, 0, len(keys))
-	for _, k := range keys {
-		out = append(out, k+"="+envMap[k])
+	return mergeEnv(parentEnv(), overrides)
+}
+
+func mergeEnv(base []string, overrides map[string]string) []string {
+	return mergeEnvWithCase(base, overrides, runtime.GOOS == "windows")
+}
+
+func mergeEnvWithCase(base []string, overrides map[string]string, caseInsensitive bool) []string {
+	if !caseInsensitive {
+		envMap := make(map[string]string, len(base)+len(overrides))
+		for _, entry := range base {
+			if k, v, ok := strings.Cut(entry, "="); ok {
+				envMap[k] = v
+			}
+		}
+		for k, v := range overrides {
+			envMap[k] = v
+		}
+		keys := make([]string, 0, len(envMap))
+		for k := range envMap {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		out := make([]string, 0, len(keys))
+		for _, k := range keys {
+			out = append(out, k+"="+envMap[k])
+		}
+		return out
+	}
+
+	type envPair struct {
+		key string
+		val string
+	}
+	merged := make(map[string]envPair, len(base)+len(overrides))
+	for _, entry := range base {
+		if len(entry) < 2 {
+			continue
+		}
+		// Start searching at index 1 so Windows per-drive entries like "=C:=C:\dir"
+		// preserve "=C:" as the key.
+		idx := strings.IndexByte(entry[1:], '=')
+		if idx < 0 {
+			continue
+		}
+		k := entry[:idx+1]
+		v := entry[idx+2:]
+		merged[strings.ToUpper(k)] = envPair{key: k, val: v}
+	}
+
+	overrideKeys := make([]string, 0, len(overrides))
+	for k := range overrides {
+		overrideKeys = append(overrideKeys, k)
+	}
+	sort.Strings(overrideKeys)
+	for _, k := range overrideKeys {
+		merged[strings.ToUpper(k)] = envPair{key: k, val: overrides[k]}
+	}
+
+	foldedKeys := make([]string, 0, len(merged))
+	for fk := range merged {
+		foldedKeys = append(foldedKeys, fk)
+	}
+	sort.Strings(foldedKeys)
+	out := make([]string, 0, len(foldedKeys))
+	for _, fk := range foldedKeys {
+		pair := merged[fk]
+		out = append(out, pair.key+"="+pair.val)
 	}
 	return out
 }

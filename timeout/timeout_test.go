@@ -4,10 +4,12 @@ package timeout_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -574,5 +576,246 @@ func TestTimeoutConformanceVectors(t *testing.T) {
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 	if len(lines) != 25 {
 		t.Fatalf("expected 25 NDJSON lines, got %d:\n%s", len(lines), string(out))
+	}
+}
+
+func TestMergeEnvCaseSensitivityAndEmpty(t *testing.T) {
+	// buildCmdEnv must return nil only when EnvClear is false and overrides are empty.
+	if got := timeout.BuildCmdEnvForTest(false, nil); got != nil {
+		t.Fatalf("BuildCmdEnv(false, nil) = %#v, want nil", got)
+	}
+	clearedEmpty := timeout.BuildCmdEnvForTest(true, nil)
+	if clearedEmpty == nil || len(clearedEmpty) != 0 {
+		t.Fatalf("BuildCmdEnv(true, nil) = %#v, want non-nil empty slice", clearedEmpty)
+	}
+
+	// Case-sensitive (Unix) keeps distinct spellings.
+	unixMerged := timeout.MergeEnvWithCaseForTest(
+		[]string{"Path=/old", "KEEP=1"},
+		map[string]string{"PATH": "/new"},
+		false,
+	)
+	wantUnix := []string{"KEEP=1", "PATH=/new", "Path=/old"}
+	if !slices.Equal(unixMerged, wantUnix) {
+		t.Fatalf("unix merge = %v, want %v", unixMerged, wantUnix)
+	}
+
+	// Case-insensitive (Windows) replaces Path with PATH and preserves drive entries (=C:=...).
+	winMerged := timeout.MergeEnvWithCaseForTest(
+		[]string{"=C:=C:\\work", "Path=C:\\old", "KEEP=1"},
+		map[string]string{"PATH": "C:\\new"},
+		true,
+	)
+	wantWin := []string{"=C:=C:\\work", "KEEP=1", "PATH=C:\\new"}
+	if !slices.Equal(winMerged, wantWin) {
+		t.Fatalf("windows merge = %v, want %v", winMerged, wantWin)
+	}
+
+	// Conflicting override spellings under case-insensitive folding must be deterministic.
+	for i := 0; i < 25; i++ {
+		got := timeout.MergeEnvWithCaseForTest(
+			[]string{"Path=C:\\base"},
+			map[string]string{"PATH": "C:\\upper", "path": "C:\\lower"},
+			true,
+		)
+		want := []string{"path=C:\\lower"}
+		if !slices.Equal(got, want) {
+			t.Fatalf("iter %d: got %v, want %v", i, got, want)
+		}
+	}
+}
+
+func TestRunWithTimeoutEnvValidation(t *testing.T) {
+	badEnvs := []map[string]string{
+		{"": "val"},
+		{"A=B": "val"},
+		{"BAD\x00KEY": "val"},
+		{"KEY": "bad\x00val"},
+	}
+	argv := fastExitArgv()
+	for _, env := range badEnvs {
+		cfg := timeout.DefaultTimeoutConfig()
+		cfg.Env = env
+		_, err := timeout.RunWithTimeout(argv[0], argv[1:], 2*time.Second, cfg)
+		if !syserror.IsCode(err, syserror.ErrInvalidArgument) {
+			t.Fatalf("env %v: expected ErrInvalidArgument, got %v", env, err)
+		}
+	}
+}
+
+func resolveExplicitShell(t *testing.T) (string, []string) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		if comspec := os.Getenv("COMSPEC"); comspec != "" {
+			return comspec, []string{"/C", "set"}
+		}
+		return filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"), []string{"/C", "set"}
+	}
+	return "/bin/sh", []string{"-c", "env"}
+}
+
+func TestRunWithTimeoutEnvClear(t *testing.T) {
+	const sentinelKey = "SYSPRIMS_TEST_PARENT_SENTINEL"
+	const sentinelVal = "inherited_parent_value"
+	t.Setenv(sentinelKey, sentinelVal)
+
+	shell, args := resolveExplicitShell(t)
+
+	// 1. Default (EnvClear=false): inherits parent sentinel.
+	cfgInherit := timeout.DefaultTimeoutConfig()
+	cfgInherit.MaxStdoutBytes = 65536
+	resInherit, err := timeout.RunWithTimeout(shell, args, 5*time.Second, cfgInherit)
+	if err != nil || !resInherit.Completed() {
+		t.Fatalf("inherit run failed: res=%+v err=%v", resInherit, err)
+	}
+	if !strings.Contains(string(resInherit.Stdout), sentinelKey+"="+sentinelVal) {
+		t.Fatalf("expected parent sentinel in inherited env, got:\n%s", string(resInherit.Stdout))
+	}
+
+	// 2. EnvClear=true with explicit Env: sentinel absent, explicit key present.
+	cfgExplicit := timeout.DefaultTimeoutConfig()
+	cfgExplicit.EnvClear = true
+	cfgExplicit.Env = map[string]string{"SYSPRIMS_EXPLICIT_ONLY": "exact_value"}
+	cfgExplicit.MaxStdoutBytes = 65536
+	resExplicit, err := timeout.RunWithTimeout(shell, args, 5*time.Second, cfgExplicit)
+	if err != nil || !resExplicit.Completed() {
+		t.Fatalf("env-clear explicit run failed: res=%+v err=%v", resExplicit, err)
+	}
+	outExplicit := string(resExplicit.Stdout)
+	if strings.Contains(outExplicit, sentinelKey) {
+		t.Fatalf("parent sentinel leaked with EnvClear=true:\n%s", outExplicit)
+	}
+	if !strings.Contains(outExplicit, "SYSPRIMS_EXPLICIT_ONLY=exact_value") {
+		t.Fatalf("expected explicit var in cleared env, got:\n%s", outExplicit)
+	}
+
+	// 3. EnvClear=true with empty/nil Env: must pass non-nil empty slice so parent sentinel is stripped.
+	cfgEmpty := timeout.DefaultTimeoutConfig()
+	cfgEmpty.EnvClear = true
+	cfgEmpty.MaxStdoutBytes = 65536
+	resEmpty, err := timeout.RunWithTimeout(shell, args, 5*time.Second, cfgEmpty)
+	if err != nil || !resEmpty.Completed() {
+		t.Fatalf("env-clear empty run failed: res=%+v err=%v", resEmpty, err)
+	}
+	if strings.Contains(string(resEmpty.Stdout), sentinelKey) {
+		t.Fatalf("parent sentinel leaked with EnvClear=true and nil Env:\n%s", string(resEmpty.Stdout))
+	}
+}
+
+func TestSpawnContainedEnvClear(t *testing.T) {
+	const sentinelKey = "SYSPRIMS_SPAWN_SENTINEL"
+	t.Setenv(sentinelKey, "should_not_leak")
+
+	dir := t.TempDir()
+	outFile := filepath.Join(dir, "env.txt")
+
+	var argv []string
+	if runtime.GOOS == "windows" {
+		comspec := os.Getenv("COMSPEC")
+		if comspec == "" {
+			comspec = filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
+		}
+		argv = []string{comspec, "/C", "set > \"" + outFile + "\""}
+	} else {
+		argv = []string{"/bin/sh", "-c", "env > \"$1\"", "sh", outFile}
+	}
+
+	cfg := timeout.SpawnContainedConfig{
+		Argv:     argv,
+		EnvClear: true,
+		Env:      map[string]string{"SYSPRIMS_SPAWN_EXPLICIT": "present"},
+	}
+	// Verify EnvClear is excluded from schema-bound JSON serialization.
+	rawJSON, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("marshal SpawnContainedConfig: %v", err)
+	}
+	var cfgMap map[string]any
+	if err := json.Unmarshal(rawJSON, &cfgMap); err != nil {
+		t.Fatalf("unmarshal SpawnContainedConfig JSON: %v", err)
+	}
+	if _, hasLower := cfgMap["env_clear"]; hasLower {
+		t.Fatalf("SpawnContainedConfig JSON must exclude env_clear, got %s", string(rawJSON))
+	}
+	if _, hasUpper := cfgMap["EnvClear"]; hasUpper {
+		t.Fatalf("SpawnContainedConfig JSON must exclude EnvClear, got %s", string(rawJSON))
+	}
+
+	h, err := timeout.SpawnContained(cfg)
+	if err != nil {
+		t.Fatalf("SpawnContained(EnvClear) failed: %v", err)
+	}
+	defer func() { _ = h.Close() }()
+
+	snap, err := h.Wait(5 * time.Second)
+	if err != nil || snap.LeaderStatus != "completed" {
+		t.Fatalf("wait failed: snap=%+v err=%v", snap, err)
+	}
+	data, err := os.ReadFile(outFile)
+	if err != nil {
+		t.Fatalf("read child env output: %v", err)
+	}
+	text := string(data)
+	if strings.Contains(text, sentinelKey) {
+		t.Fatalf("parent sentinel leaked into SpawnContained with EnvClear=true:\n%s", text)
+	}
+	if !strings.Contains(text, "SYSPRIMS_SPAWN_EXPLICIT=present") {
+		t.Fatalf("expected explicit env var in SpawnContained output, got:\n%s", text)
+	}
+}
+
+func TestRunWithTimeoutCompletion(t *testing.T) {
+	// 1. GroupByDefault natural completion populates Completion and omits it from JSON.
+	argv := fastExitArgv()
+	cfg := timeout.DefaultTimeoutConfig()
+	res, err := timeout.RunWithTimeout(argv[0], argv[1:], 5*time.Second, cfg)
+	if err != nil || !res.Completed() {
+		t.Fatalf("fast run failed: res=%+v err=%v", res, err)
+	}
+	if res.Completion == nil {
+		t.Fatalf("expected non-nil Completion for GroupByDefault natural completion")
+	}
+	if res.Completion.Status != "empty" && res.Completion.Status != "unknown" {
+		t.Fatalf("unexpected Completion status on fast exit: %+v", res.Completion)
+	}
+	rawJSON, err := json.Marshal(res)
+	if err != nil {
+		t.Fatalf("marshal TimeoutResult: %v", err)
+	}
+	var resMap map[string]any
+	if err := json.Unmarshal(rawJSON, &resMap); err != nil {
+		t.Fatalf("unmarshal TimeoutResult JSON: %v", err)
+	}
+	if _, hasLower := resMap["completion"]; hasLower {
+		t.Fatalf("TimeoutResult JSON must exclude completion, got %s", string(rawJSON))
+	}
+	if _, hasUpper := resMap["Completion"]; hasUpper {
+		t.Fatalf("TimeoutResult JSON must exclude Completion, got %s", string(rawJSON))
+	}
+
+	// 2. GroupByDefault timeout populates Completion.
+	sleepArgv := longSleepArgv()
+	cfgTO := timeout.DefaultTimeoutConfig()
+	cfgTO.KillAfter = 100 * time.Millisecond
+	resTO, err := timeout.RunWithTimeout(sleepArgv[0], sleepArgv[1:], 150*time.Millisecond, cfgTO)
+	if err != nil || !resTO.TimedOut() {
+		t.Fatalf("timeout run failed: res=%+v err=%v", resTO, err)
+	}
+	if resTO.Completion == nil {
+		t.Fatalf("expected non-nil Completion for GroupByDefault timeout")
+	}
+	if resTO.Completion.Status != "empty" && resTO.Completion.Status != "unknown" {
+		t.Fatalf("unexpected Completion status on timeout: %+v", resTO.Completion)
+	}
+
+	// 3. Foreground leaves Completion nil.
+	cfgFG := timeout.DefaultTimeoutConfig()
+	cfgFG.Grouping = timeout.Foreground
+	resFG, err := timeout.RunWithTimeout(argv[0], argv[1:], 5*time.Second, cfgFG)
+	if err != nil || !resFG.Completed() {
+		t.Fatalf("foreground run failed: res=%+v err=%v", resFG, err)
+	}
+	if resFG.Completion != nil {
+		t.Fatalf("expected nil Completion for Foreground mode, got %+v", resFG.Completion)
 	}
 }

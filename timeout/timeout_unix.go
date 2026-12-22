@@ -466,8 +466,8 @@ func managedSpawn(req SpawnContainedConfig) (uint64, error) {
 	if req.Cwd != nil && *req.Cwd != "" {
 		cmd.Dir = *req.Cwd
 	}
-	if len(req.Env) > 0 {
-		cmd.Env = mergeEnv(parentEnv(), req.Env)
+	if env := buildCmdEnv(req.EnvClear, req.Env); env != nil {
+		cmd.Env = env
 	}
 
 	receipt, err := session.SpawnWithSessionReceipt(cmd)
@@ -521,8 +521,8 @@ func runWithTimeoutImpl(ctx context.Context, command string, args []string, time
 	if config.Cwd != "" {
 		cmd.Dir = config.Cwd
 	}
-	if len(config.Env) > 0 {
-		cmd.Env = mergeEnv(parentEnv(), config.Env)
+	if env := buildCmdEnv(config.EnvClear, config.Env); env != nil {
+		cmd.Env = env
 	}
 
 	if config.Grouping == GroupByDefault {
@@ -580,10 +580,12 @@ func runContainedWithTimeout(ctx context.Context, cmd *exec.Cmd, program string,
 					code = guard.exitState.ExitCode()
 				}
 			}
+			comp := outcome.completion
 			res := &TimeoutResult{
-				SchemaID: TimeoutResultSchemaID,
-				Status:   "completed",
-				ExitCode: &code,
+				SchemaID:   TimeoutResultSchemaID,
+				Status:     "completed",
+				ExitCode:   &code,
+				Completion: &comp,
 			}
 			pipes.drainInto(res, config.PipeDrainTimeout)
 			return res, nil
@@ -606,12 +608,14 @@ func runContainedWithTimeout(ctx context.Context, cmd *exec.Cmd, program string,
 			escalated := outcome.escalated || outcome.signalSent != nil
 			sigSent := config.Signal
 			rel := outcome.treeKillReliability
+			comp := outcome.completion
 			res := &TimeoutResult{
 				SchemaID:            TimeoutResultSchemaID,
 				Status:              "timed_out",
 				SignalSent:          &sigSent,
 				Escalated:           &escalated,
 				TreeKillReliability: &rel,
+				Completion:          &comp,
 			}
 			pipes.drainInto(res, config.PipeDrainTimeout)
 			return res, nil

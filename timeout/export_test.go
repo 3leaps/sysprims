@@ -37,3 +37,13 @@ func ObserveFinalizerForTest(handle *ContainedProcess, fn func()) {
 		}
 	})
 }
+
+// MergeEnvWithCaseForTest exposes mergeEnvWithCase for cross-platform unit testing.
+func MergeEnvWithCaseForTest(base []string, overrides map[string]string, caseInsensitive bool) []string {
+	return mergeEnvWithCase(base, overrides, caseInsensitive)
+}
+
+// BuildCmdEnvForTest exposes buildCmdEnv for unit testing.
+func BuildCmdEnvForTest(envClear bool, overrides map[string]string) []string {
+	return buildCmdEnv(envClear, overrides)
+}
