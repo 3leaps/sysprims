@@ -165,10 +165,7 @@ func runWindowsContainedLoop(
 	}()
 
 	deadline := time.Now().Add(timeout)
-	for {
-		if ctx != nil && ctx.Err() != nil {
-			break
-		}
+	for ctx == nil || ctx.Err() == nil {
 		rem := time.Until(deadline)
 		if rem <= 0 {
 			break

@@ -719,17 +719,3 @@ func mergeEnvWithCase(base []string, overrides map[string]string, caseInsensitiv
 func parentEnv() []string {
 	return os.Environ()
 }
-
-func waitBounded(ch <-chan struct{}, d time.Duration) bool {
-	if ch == nil {
-		return true
-	}
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ch:
-		return true
-	case <-timer.C:
-		return false
-	}
-}
