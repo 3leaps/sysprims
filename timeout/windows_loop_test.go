@@ -375,4 +375,47 @@ func TestWindowsContainedLoopSingleOwnerFaultControl(t *testing.T) {
 			t.Fatalf("expected exactly 1 close per handle: job=%d proc=%d", jobCloses.Load(), procCloses.Load())
 		}
 	})
+
+	// 6. High-bit Windows DWORD exit code (e.g. 0x80000001) is preserved directly
+	// as int(exitCode) without int32 sign-extension, matching Go's ProcessState.ExitCode().
+	t.Run("high_bit_exit_code_preserved", func(t *testing.T) {
+		const rawCode uint32 = 0x80000001
+		var jobCloses atomic.Int32
+		var procCloses atomic.Int32
+		res, err := timeout.RunWindowsContainedLoopForTest(
+			context.Background(),
+			5*time.Second,
+			200*time.Millisecond,
+			timeout.DefaultTimeoutConfig(),
+			sampleID,
+			timeout.WindowsContainedLoopOpsForTest{
+				WaitProcess:  func(uint32) (timeout.WinWaitOutcomeForTest, error) { return timeout.WinWaitSignaledForTest, nil },
+				GetExitCode:  func() (uint32, error) { return rawCode, nil },
+				TerminateJob: func() error { return nil },
+				ObserveJob: func() timeout.ContainmentCompletion {
+					zero := uint32(0)
+					return timeout.ContainmentCompletion{
+						Status:        "empty",
+						Observation:   timeout.ObservationWindowsJobProcessIDList,
+						ObservedCount: &zero,
+					}
+				},
+				CloseJob:     func() error { jobCloses.Add(1); return nil },
+				CloseProcess: func() error { procCloses.Add(1); return nil },
+			},
+		)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if res == nil || !res.Completed() || res.ExitCode == nil {
+			t.Fatalf("expected completed result with ExitCode, got %+v", res)
+		}
+		want := int(rawCode)
+		if *res.ExitCode != want {
+			t.Fatalf("ExitCode = %d, want %d (0x%x)", *res.ExitCode, want, rawCode)
+		}
+		if jobCloses.Load() != 1 || procCloses.Load() != 1 {
+			t.Fatalf("expected exactly 1 close per handle: job=%d proc=%d", jobCloses.Load(), procCloses.Load())
+		}
+	})
 }

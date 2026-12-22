@@ -7,6 +7,7 @@ package timeout_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -425,15 +426,46 @@ func TestWindowsRunWithTimeoutFailClosedOnJobErrors(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 
-		res, err := timeout.RunWithTimeoutContext(ctx, comspec, []string{"/C", "echo ran > \"" + marker + "\""}, 5*time.Second, timeout.DefaultTimeoutConfig())
-		if err == nil {
-			t.Fatal("expected cancellation error")
+		cfg := timeout.DefaultTimeoutConfig()
+		cfg.Cwd = dir
+		res, err := timeout.RunWithTimeoutContext(ctx, comspec, []string{"/C", "echo>ran.txt"}, 5*time.Second, cfg)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context.Canceled, got %v", err)
 		}
 		if res == nil || res.ChildState != timeout.ChildStateNotStarted || res.Identity != nil {
 			t.Fatalf("expected not_started with nil Identity, got %+v", res)
 		}
 		if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
 			t.Fatal("child must not execute on pre-canceled context")
+		}
+	})
+
+	// 1b. Cancellation during Job preparation is caught immediately before CreateProcessW
+	// and unwinds cleanly without creating a child (Identity == nil).
+	t.Run("cancel_during_job_preparation_never_creates_child", func(t *testing.T) {
+		dir := t.TempDir()
+		marker := filepath.Join(dir, "ran.txt")
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		timeout.SetWindowsCreateJobForTest(func() (windows.Handle, error) {
+			job, jErr := windows.CreateJobObject(nil, nil)
+			cancel()
+			return job, jErr
+		})
+		t.Cleanup(func() { timeout.SetWindowsCreateJobForTest(nil) })
+
+		cfg := timeout.DefaultTimeoutConfig()
+		cfg.Cwd = dir
+		res, err := timeout.RunWithTimeoutContext(ctx, comspec, []string{"/C", "echo>ran.txt"}, 5*time.Second, cfg)
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("expected context.Canceled, got %v", err)
+		}
+		if res == nil || res.ChildState != timeout.ChildStateNotStarted || res.Identity != nil {
+			t.Fatalf("expected not_started with nil Identity, got %+v", res)
+		}
+		if _, statErr := os.Stat(marker); !os.IsNotExist(statErr) {
+			t.Fatal("child must not execute when canceled during Job preparation")
 		}
 	})
 
@@ -463,7 +495,9 @@ func TestWindowsRunWithTimeoutFailClosedOnJobErrors(t *testing.T) {
 		})
 		t.Cleanup(func() { timeout.SetWindowsAssignJobForTest(nil) })
 
-		res, err := timeout.RunWithTimeout(comspec, []string{"/C", "echo ran > \"" + marker + "\""}, 5*time.Second, timeout.DefaultTimeoutConfig())
+		cfg := timeout.DefaultTimeoutConfig()
+		cfg.Cwd = dir
+		res, err := timeout.RunWithTimeout(comspec, []string{"/C", "echo>ran.txt"}, 5*time.Second, cfg)
 		if !syserror.IsCode(err, syserror.ErrGroupCreationFailed) {
 			t.Fatalf("expected ErrGroupCreationFailed, got %v", err)
 		}

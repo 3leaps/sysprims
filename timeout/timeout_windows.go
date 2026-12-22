@@ -743,6 +743,10 @@ func spawnWindowsSuspendedInJob(ctx context.Context, req windowsSuspendedSpawnRe
 			cwdPtr = &cwdNul[0]
 		}
 
+		if ctx != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
+
 		const creationFlags = windows.CREATE_SUSPENDED |
 			windows.CREATE_UNICODE_ENVIRONMENT |
 			windows.EXTENDED_STARTUPINFO_PRESENT

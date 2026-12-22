@@ -205,7 +205,7 @@ func runWindowsContainedLoop(
 				}, codeErr
 			}
 
-			code := int(int32(exitCode)) // #nosec G115 -- Windows exit codes map to signed 32-bit int
+			code := int(exitCode) // Match Go stdlib ProcessState.ExitCode() on Windows (preserve DWORD without sign-extension)
 			res := &TimeoutResult{
 				SchemaID:   TimeoutResultSchemaID,
 				Status:     "completed",
