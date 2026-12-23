@@ -3,9 +3,11 @@
 package proc
 
 import (
+	"os"
 	"testing"
 
 	"github.com/3leaps/sysprims/syserror"
+	"golang.org/x/sys/unix"
 )
 
 func TestResolvePinnedCwdLinuxObserverUnresolvableMount(t *testing.T) {
@@ -52,5 +54,29 @@ func TestResolvePinnedCwdLinuxUnlinkedBeforeOrAfterReadlink(t *testing.T) {
 		func(e error) error { return e },
 	); !syserror.IsCode(err, syserror.ErrResourceUnavailable) {
 		t.Fatalf("unlinked during readlink: expected ErrResourceUnavailable, got %v", err)
+	}
+}
+
+func TestIsVanishedProcErrorLinuxAndMapReadError(t *testing.T) {
+	for _, err := range []error{
+		os.ErrNotExist,
+		unix.ENOENT,
+		unix.ESRCH,
+		&os.PathError{Op: "read", Path: "/proc/123/stat", Err: unix.ESRCH},
+	} {
+		if !isVanishedProcErrorLinux(err) {
+			t.Fatalf("expected isVanishedProcErrorLinux(%v)=true", err)
+		}
+		if mapped := mapReadErrorLinux(123, err, "test"); !syserror.IsCode(mapped, syserror.ErrNotFound) {
+			t.Fatalf("expected ErrNotFound for %v, got %v", err, mapped)
+		}
+	}
+	for _, err := range []error{
+		unix.EACCES,
+		unix.EIO,
+	} {
+		if isVanishedProcErrorLinux(err) {
+			t.Fatalf("expected isVanishedProcErrorLinux(%v)=false", err)
+		}
 	}
 }

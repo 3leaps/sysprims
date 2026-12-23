@@ -102,11 +102,15 @@ func captureContainmentIdentity(pid uint32, receiptBound bool) (ContainmentIdent
 	}, nil
 }
 
+func isLinuxVanishedProcessError(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, syscall.ESRCH)
+}
+
 func observeProcessIdentity(pid uint32) (uint64, string, bool, error) {
 	statPath := fmt.Sprintf("/proc/%d/stat", pid)
 	data, err := os.ReadFile(statPath) // #nosec G304 -- reading kernel procfs entry for validated uint32 PID
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
+		if isLinuxVanishedProcessError(err) {
 			return 0, "", false, syserror.NotFound(pid)
 		}
 		if errors.Is(err, os.ErrPermission) {
@@ -216,6 +220,16 @@ func linuxProcfsMatchesCallerNamespace(procPath string) bool {
 }
 
 func linuxGroupSnapshot(procPath string, pgid, sessionID uint32) ([]uint32, bool) {
+	return linuxGroupSnapshotWith(procPath, pgid, sessionID, func(statPath string) ([]byte, error) {
+		return os.ReadFile(statPath) // #nosec G304 -- reading stat under verified /proc fd path for numeric PID
+	})
+}
+
+func linuxGroupSnapshotWith(
+	procPath string,
+	pgid, sessionID uint32,
+	readStat func(string) ([]byte, error),
+) ([]uint32, bool) {
 	entries, err := os.ReadDir(procPath)
 	if err != nil {
 		return nil, false
@@ -232,9 +246,9 @@ func linuxGroupSnapshot(procPath string, pgid, sessionID uint32) ([]uint32, bool
 			return nil, false
 		}
 		statPath := filepath.Join(procPath, name, "stat")
-		stat, rErr := os.ReadFile(statPath) // #nosec G304 -- reading stat under verified /proc fd path for numeric PID
+		stat, rErr := readStat(statPath)
 		if rErr != nil {
-			if errors.Is(rErr, os.ErrNotExist) {
+			if isLinuxVanishedProcessError(rErr) {
 				continue
 			}
 			return nil, false

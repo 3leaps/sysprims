@@ -80,16 +80,12 @@ pub fn list_fds_impl(pid: u32) -> SysprimsResult<(Vec<FdInfo>, Vec<String>)> {
     let entries = match fs::read_dir(&proc_fd_dir) {
         Ok(d) => d,
         Err(e) => {
-            return Err(match e.kind() {
-                io::ErrorKind::NotFound => SysprimsError::not_found(pid),
-                io::ErrorKind::PermissionDenied => {
-                    SysprimsError::permission_denied(pid, "list fds")
-                }
-                _ => SysprimsError::internal(format!(
-                    "Failed to read {}: {}",
-                    proc_fd_dir.display(),
-                    e
-                )),
+            return Err(if is_vanished_proc_error(&e) {
+                SysprimsError::not_found(pid)
+            } else if e.kind() == io::ErrorKind::PermissionDenied {
+                SysprimsError::permission_denied(pid, "list fds")
+            } else {
+                SysprimsError::internal(format!("Failed to read {}: {}", proc_fd_dir.display(), e))
             })
         }
     };
@@ -100,9 +96,12 @@ pub fn list_fds_impl(pid: u32) -> SysprimsResult<(Vec<FdInfo>, Vec<String>)> {
     for entry in entries {
         let entry = match entry {
             Ok(e) => e,
-            Err(_) => {
+            Err(e) => {
+                if is_vanished_proc_error(&e) {
+                    return Err(SysprimsError::not_found(pid));
+                }
                 read_errors += 1;
-                continue;
+                break;
             }
         };
 
@@ -115,8 +114,10 @@ pub fn list_fds_impl(pid: u32) -> SysprimsResult<(Vec<FdInfo>, Vec<String>)> {
 
         let target = match fs::read_link(entry.path()) {
             Ok(t) => t.to_string_lossy().into_owned(),
-            Err(_) => {
-                read_errors += 1;
+            Err(e) => {
+                if !is_vanished_proc_error(&e) {
+                    read_errors += 1;
+                }
                 continue;
             }
         };
@@ -815,19 +816,23 @@ fn map_inodes_to_pids(
         }
 
         let fd_dir = entry.path().join("fd");
-        let entries = match fs::read_dir(&fd_dir) {
+        let mut entries = match fs::read_dir(&fd_dir) {
             Ok(entries) => entries,
             Err(err) => {
-                if err.kind() == io::ErrorKind::PermissionDenied {
-                    permission_denied += 1;
-                } else {
-                    read_errors += 1;
-                }
+                account_proc_fd_scan_error(&err, &mut permission_denied, &mut read_errors);
                 continue;
             }
         };
 
-        for fd_entry in entries.flatten() {
+        loop {
+            let fd_entry = match entries.next() {
+                Some(Ok(fd_entry)) => fd_entry,
+                Some(Err(err)) => {
+                    account_proc_fd_scan_error(&err, &mut permission_denied, &mut read_errors);
+                    break;
+                }
+                None => break,
+            };
             let target = match fs::read_link(fd_entry.path()) {
                 Ok(target) => target,
                 Err(_) => continue,
@@ -842,6 +847,18 @@ fn map_inodes_to_pids(
     }
 
     Ok((inode_to_pid, permission_denied, read_errors))
+}
+
+fn account_proc_fd_scan_error(
+    err: &io::Error,
+    permission_denied: &mut usize,
+    read_errors: &mut usize,
+) {
+    if err.kind() == io::ErrorKind::PermissionDenied {
+        *permission_denied += 1;
+    } else if !is_vanished_proc_error(err) {
+        *read_errors += 1;
+    }
 }
 
 fn parse_socket_inode(target: &str) -> Option<u64> {
@@ -1014,9 +1031,15 @@ fn read_file(path: &Path) -> io::Result<String> {
 }
 
 /// Map IO error to SysprimsError.
+fn is_vanished_proc_error(e: &io::Error) -> bool {
+    e.kind() == io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ESRCH)
+}
+
 fn map_io_error(e: io::Error, pid: u32) -> SysprimsError {
+    if is_vanished_proc_error(&e) {
+        return SysprimsError::not_found(pid);
+    }
     match e.kind() {
-        io::ErrorKind::NotFound => SysprimsError::not_found(pid),
         io::ErrorKind::PermissionDenied => {
             SysprimsError::permission_denied(pid, "read process info")
         }
@@ -1070,10 +1093,21 @@ fn get_username(uid: u32) -> Option<String> {
 
 /// Get system boot time from /proc/stat.
 fn get_boot_time() -> u64 {
+    use std::sync::OnceLock;
+
+    static BOOT_TIME_SECS: OnceLock<u64> = OnceLock::new();
+    if let Some(&cached) = BOOT_TIME_SECS.get() {
+        return cached;
+    }
     if let Ok(content) = fs::read_to_string("/proc/stat") {
         for line in content.lines() {
             if let Some(rest) = line.strip_prefix("btime ") {
-                return rest.trim().parse().unwrap_or(0);
+                if let Ok(val) = rest.trim().parse::<u64>() {
+                    if val > 0 {
+                        let _ = BOOT_TIME_SECS.set(val);
+                    }
+                    return val;
+                }
             }
         }
     }
@@ -1289,5 +1323,53 @@ mod tests {
         }
 
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn test_is_vanished_proc_error_and_map_io_error() {
+        let enoent = io::Error::from_raw_os_error(libc::ENOENT);
+        let esrch = io::Error::from_raw_os_error(libc::ESRCH);
+        let eacces = io::Error::from_raw_os_error(libc::EACCES);
+        let eio = io::Error::from_raw_os_error(libc::EIO);
+
+        assert!(is_vanished_proc_error(&enoent));
+        assert!(is_vanished_proc_error(&esrch));
+        assert!(!is_vanished_proc_error(&eacces));
+        assert!(!is_vanished_proc_error(&eio));
+
+        assert!(matches!(
+            map_io_error(esrch, 4242),
+            SysprimsError::NotFound { pid: 4242 }
+        ));
+        assert!(matches!(
+            map_io_error(eacces, 4242),
+            SysprimsError::PermissionDenied { pid: 4242, .. }
+        ));
+
+        let mut perm = 0usize;
+        let mut errs = 0usize;
+        account_proc_fd_scan_error(
+            &io::Error::from_raw_os_error(libc::ENOENT),
+            &mut perm,
+            &mut errs,
+        );
+        account_proc_fd_scan_error(
+            &io::Error::from_raw_os_error(libc::ESRCH),
+            &mut perm,
+            &mut errs,
+        );
+        assert_eq!((perm, errs), (0, 0));
+
+        account_proc_fd_scan_error(
+            &io::Error::from_raw_os_error(libc::EACCES),
+            &mut perm,
+            &mut errs,
+        );
+        account_proc_fd_scan_error(
+            &io::Error::from_raw_os_error(libc::EIO),
+            &mut perm,
+            &mut errs,
+        );
+        assert_eq!((perm, errs), (1, 1));
     }
 }

@@ -30,6 +30,37 @@ func TestLinuxStatMembershipParserIgnoresNonUTF8CommandNames(t *testing.T) {
 	}
 }
 
+func TestLinuxStatMembershipParserAcceptsDeadProcessNegativeGroupAndRejectsLiveNegative(t *testing.T) {
+	for _, raw := range []string{
+		"14355 (true) X 0 -1 -1 0 -1 4227084 41 0 0 0 0 0 0 0 20 0 1 0 12345 0 0\n",
+		"14355 (true) x 0 -1 -1 0 -1 4227084 41\n",
+		"14355 (true) Z 0 -1 -1 0 -1 4227084 41\n",
+		"14355 (true) R 0 -1 -1 0 -1 4227084 41\n",
+		"14355 (true) S 0 -1 -1 0 -1 4227084 41\n",
+	} {
+		state, pgrp, sid, ok := parseLinuxStatStateGroupSession([]byte(raw))
+		if !ok || state != 'X' || pgrp != 0 || sid != 0 {
+			t.Fatalf("parseLinuxStatStateGroupSession(%q) = (%c, %d, %d, %v), want ('X', 0, 0, true)", raw, state, pgrp, sid, ok)
+		}
+	}
+
+	for _, invalid := range []string{
+		"14355 (true) R 0 -1 17 0 -1\n",
+		"14355 (true) S 0 17 -1 0 -1\n",
+		"14355 (true) X 0 -1 17 0 -1\n",
+		"14355 (true) X 0 -2 -2 0 -1\n",
+		"14355 (true) X -1 -1 -1 0 -1\n",
+		"14355 (true) ? 0 -1 -1 0 -1\n",
+		"14355 (true) X 0 bad -1 0 -1\n",
+		"14355 (true) X\n",
+		"14355 (true) XX 0 -1 -1\n",
+	} {
+		if _, _, _, ok := parseLinuxStatStateGroupSession([]byte(invalid)); ok {
+			t.Fatalf("expected parseLinuxStatStateGroupSession(%q) to fail closed", invalid)
+		}
+	}
+}
+
 func TestLinuxProcfsVisibilityRejectsRestrictiveOrUnverifiableMounts(t *testing.T) {
 	unrestricted := []byte("29 24 0:25 / /proc rw,nosuid,nodev,noexec,relatime - proc proc rw\n")
 	explicitUnrestricted := []byte("29 24 0:25 / /proc rw,nosuid,nodev,noexec,relatime,hidepid=0 - proc proc rw,hidepid=0\n")

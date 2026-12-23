@@ -262,7 +262,7 @@ fn acquire_receipt_evidence<C: ContainmentChild>(
         Err(_) if child_was_exited || owned_child_is_exited_unreaped(pid)? => {
             crate::ContainmentIdentity {
                 pid,
-                start_time_unix_ms: 0,
+                start_time_unix_ms: observe_owned_zombie_start_time_ms(pid),
                 exe_path: String::new(),
             }
         }
@@ -444,6 +444,151 @@ fn verify_owned_child_slot(pid: u32) -> SysprimsResult<bool> {
     Err(SysprimsError::invalid_argument(
         "waitid returned a different child; refusing guaranteed containment",
     ))
+}
+
+/// Read the kernel start time (milliseconds since Unix epoch) for an owned,
+/// unreaped child process that has already transitioned to a zombie (`Z`/`X`/`x`
+/// on Linux, `SZOMB` on macOS).
+///
+/// Callers must have already verified unreaped ownership via
+/// [`verify_owned_child_slot`] so `pid` cannot be recycled before this read
+/// completes. Returns `0` if unavailable or if `pid` is not a zombie.
+#[cfg(target_os = "macos")]
+fn observe_owned_zombie_start_time_ms(pid: u32) -> u64 {
+    const KINFO_PROC_SIZE_64: usize = 648;
+    const OFF_P_STARTTIME_SEC: usize = 0;
+    const OFF_P_STARTTIME_USEC: usize = 8;
+    const OFF_P_STAT: usize = 36;
+    const OFF_P_PID: usize = 40;
+    const DARWIN_SZOMB: u8 = 5;
+
+    if pid == 0 || pid > sysprims_signal::MAX_SAFE_PID {
+        return 0;
+    }
+
+    let mut mib: [libc::c_int; 4] = [
+        libc::CTL_KERN,
+        libc::KERN_PROC,
+        libc::KERN_PROC_PID,
+        pid as libc::c_int,
+    ];
+    let mut buf = [0u8; KINFO_PROC_SIZE_64];
+    let mut size = buf.len();
+    // SAFETY: `mib` has 4 elements, `buf` and `size` point to valid stack
+    // storage of `KINFO_PROC_SIZE_64` bytes, and no new value is written.
+    let rc = unsafe {
+        libc::sysctl(
+            mib.as_mut_ptr(),
+            4,
+            buf.as_mut_ptr().cast::<libc::c_void>(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if rc != 0 || size != KINFO_PROC_SIZE_64 {
+        return 0;
+    }
+
+    let p_stat = buf[OFF_P_STAT];
+    let p_pid = i32::from_ne_bytes(buf[OFF_P_PID..OFF_P_PID + 4].try_into().unwrap());
+    if p_pid != pid as i32 || p_stat != DARWIN_SZOMB {
+        return 0;
+    }
+
+    let tv_sec = i64::from_ne_bytes(
+        buf[OFF_P_STARTTIME_SEC..OFF_P_STARTTIME_SEC + 8]
+            .try_into()
+            .unwrap(),
+    );
+    if tv_sec <= 0 {
+        return 0;
+    }
+    let tv_usec = i32::from_ne_bytes(
+        buf[OFF_P_STARTTIME_USEC..OFF_P_STARTTIME_USEC + 4]
+            .try_into()
+            .unwrap(),
+    );
+    let usec = if (0..=999_999).contains(&tv_usec) {
+        tv_usec as u64
+    } else {
+        0
+    };
+    (tv_sec as u64)
+        .saturating_mul(1000)
+        .saturating_add(usec / 1000)
+}
+
+#[cfg(target_os = "linux")]
+fn observe_owned_zombie_start_time_ms(pid: u32) -> u64 {
+    if pid == 0 || pid > sysprims_signal::MAX_SAFE_PID {
+        return 0;
+    }
+    let Ok(stat) = std::fs::read(format!("/proc/{pid}/stat")) else {
+        return 0;
+    };
+    let Some((state, start_ticks)) = parse_linux_stat_start_ticks(&stat) else {
+        return 0;
+    };
+    if !matches!(state, 'Z' | 'X' | 'x') {
+        return 0;
+    }
+    let boot_secs = read_linux_boot_time_secs();
+    if boot_secs == 0 {
+        return 0;
+    }
+    // SAFETY: `sysconf(_SC_CLK_TCK)` takes no pointers and is thread-safe.
+    let raw_ticks = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
+    let clock_ticks = if raw_ticks <= 0 {
+        100
+    } else {
+        raw_ticks as u64
+    };
+    boot_secs.saturating_mul(1000).saturating_add(
+        start_ticks
+            .saturating_mul(1000)
+            .checked_div(clock_ticks)
+            .unwrap_or(0),
+    )
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+fn observe_owned_zombie_start_time_ms(_pid: u32) -> u64 {
+    0
+}
+
+#[cfg(target_os = "linux")]
+fn read_linux_boot_time_secs() -> u64 {
+    use std::sync::OnceLock;
+
+    static BOOT_TIME_SECS: OnceLock<u64> = OnceLock::new();
+    if let Some(&cached) = BOOT_TIME_SECS.get() {
+        return cached;
+    }
+    let Ok(content) = std::fs::read_to_string("/proc/stat") else {
+        return 0;
+    };
+    for line in content.lines() {
+        if let Some(rest) = line.strip_prefix("btime ") {
+            if let Ok(value) = rest.trim().parse::<u64>() {
+                if value > 0 {
+                    let _ = BOOT_TIME_SECS.set(value);
+                }
+                return value;
+            }
+        }
+    }
+    0
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_linux_stat_start_ticks(stat: &[u8]) -> Option<(char, u64)> {
+    let end_paren = stat.iter().rposition(|byte| *byte == b')')?;
+    let suffix = std::str::from_utf8(&stat[end_paren + 1..]).ok()?;
+    let mut fields = suffix.split_whitespace();
+    let state = fields.next()?.chars().next()?;
+    let start_ticks = fields.nth(18)?.parse::<u64>().ok()?;
+    Some((state, start_ticks))
 }
 
 fn acquire_unix_evidence<C: ContainmentChild>(
@@ -855,12 +1000,30 @@ fn linux_procfs_options_are_complete(options: &[u8]) -> bool {
     })
 }
 
+#[cfg(any(target_os = "linux", test))]
+fn is_vanished_procfs_stat_error(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::NotFound || error.raw_os_error() == Some(libc::ESRCH)
+}
+
 #[cfg(target_os = "linux")]
 fn linux_group_snapshot(
     proc_path: &std::path::Path,
     pgid: u32,
     session_id: u32,
 ) -> Result<Vec<u32>, ()> {
+    linux_group_snapshot_with(proc_path, pgid, session_id, |path| std::fs::read(path))
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn linux_group_snapshot_with<R>(
+    proc_path: &std::path::Path,
+    pgid: u32,
+    session_id: u32,
+    mut read_stat: R,
+) -> Result<Vec<u32>, ()>
+where
+    R: FnMut(&std::path::Path) -> std::io::Result<Vec<u8>>,
+{
     let entries = std::fs::read_dir(proc_path).map_err(|_| ())?;
     let mut members = Vec::new();
     for entry in entries {
@@ -875,9 +1038,9 @@ fn linux_group_snapshot(
         if pid == 0 || pid > sysprims_signal::MAX_SAFE_PID {
             return Err(());
         }
-        let stat = match std::fs::read(entry.path().join("stat")) {
+        let stat = match read_stat(&entry.path().join("stat")) {
             Ok(stat) => stat,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(error) if is_vanished_procfs_stat_error(&error) => continue,
             Err(_) => return Err(()),
         };
         let (state, process_group, session) = parse_linux_stat_membership(&stat)?;
@@ -891,18 +1054,28 @@ fn linux_group_snapshot(
     Ok(members)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", test))]
 fn parse_linux_stat_membership(stat: &[u8]) -> Result<(char, u32, u32), ()> {
     let end_paren = stat.iter().rposition(|byte| *byte == b')').ok_or(())?;
     let suffix = std::str::from_utf8(&stat[end_paren + 1..]).map_err(|_| ())?;
     let mut fields = suffix.split_whitespace();
-    let state = fields
-        .next()
-        .and_then(|value| value.chars().next())
-        .ok_or(())?;
-    let _parent_pid = fields.next().ok_or(())?;
-    let process_group = fields.next().ok_or(())?.parse().map_err(|_| ())?;
-    let session = fields.next().ok_or(())?.parse().map_err(|_| ())?;
+    let state_token = fields.next().ok_or(())?;
+    let mut state_chars = state_token.chars();
+    let state = state_chars.next().ok_or(())?;
+    if state_chars.next().is_some() || !state.is_ascii_alphabetic() {
+        return Err(());
+    }
+    let _parent_pid = fields.next().ok_or(())?.parse::<u32>().map_err(|_| ())?;
+    let pgrp_token = fields.next().ok_or(())?;
+    let sid_token = fields.next().ok_or(())?;
+    if pgrp_token == "-1" && sid_token == "-1" {
+        // Linux do_task_stat() reads state before checking pid_alive(task); a task
+        // released in between reports pgrp=-1 and session=-1 with a possibly stale
+        // state (X, Z, R, S). Normalize to dead state 'X' so group snapshots skip it.
+        return Ok(('X', 0, 0));
+    }
+    let process_group = pgrp_token.parse::<u32>().map_err(|_| ())?;
+    let session = sid_token.parse::<u32>().map_err(|_| ())?;
     Ok((state, process_group, session))
 }
 
@@ -2332,5 +2505,231 @@ mod tests {
             "normal completion with default 10s kill_after took {:?}",
             elapsed
         );
+    }
+
+    #[test]
+    fn linux_group_snapshot_skips_enoent_and_esrch_and_fails_closed_on_other_errors() {
+        let fake_proc = exec_gate_path("fake-proc-esrch");
+        let _ = std::fs::remove_dir_all(&fake_proc);
+        for entry in ["17", "23", "29", "31", "33", "35", "self"] {
+            std::fs::create_dir_all(fake_proc.join(entry)).unwrap();
+        }
+
+        // Unrelated host processes vanish with ENOENT (23), ESRCH (29), or
+        // released -1/-1 pgrp/sid during release_task with state X (33) or stale
+        // R (35) while group member 17 is live and 31 is an exited zombie.
+        let mut members = linux_group_snapshot_with(&fake_proc, 17, 17, |path| {
+            let pid_dir = path
+                .parent()
+                .and_then(|p| p.file_name())
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+            match pid_dir {
+                "17" => Ok(b"17 (worker) S 1 17 17 0 0\n".to_vec()),
+                "23" => Err(std::io::Error::from_raw_os_error(libc::ENOENT)),
+                "29" => Err(std::io::Error::from_raw_os_error(libc::ESRCH)),
+                "31" => Ok(b"31 (reaped-soon) Z 17 17 17 0 0\n".to_vec()),
+                "33" => Ok(b"33 (true) X 0 -1 -1 0 -1 4227084 41\n".to_vec()),
+                "35" => Ok(b"35 (true) R 0 -1 -1 0 -1 4227084 41\n".to_vec()),
+                other => panic!("unexpected stat read for {other}"),
+            }
+        })
+        .expect("ENOENT, ESRCH, and released -1/-1 pgrp/sid must be skipped");
+        members.sort_unstable();
+        assert_eq!(members, vec![17]);
+
+        // When group member 17 also vanishes with ESRCH between open and read,
+        // the snapshot succeeds as empty rather than degrading to Err(()) / Unknown.
+        let empty = linux_group_snapshot_with(&fake_proc, 17, 17, |path| {
+            let pid_dir = path
+                .parent()
+                .and_then(|p| p.file_name())
+                .and_then(|s| s.to_str())
+                .unwrap_or_default();
+            match pid_dir {
+                "17" | "29" => Err(std::io::Error::from_raw_os_error(libc::ESRCH)),
+                "23" => Err(std::io::Error::from_raw_os_error(libc::ENOENT)),
+                "31" => Ok(b"31 (reaped-soon) Z 17 17 17 0 0\n".to_vec()),
+                "33" => Ok(b"33 (true) X 0 -1 -1 0 -1 4227084 41\n".to_vec()),
+                "35" => Ok(b"35 (true) R 0 -1 -1 0 -1 4227084 41\n".to_vec()),
+                other => panic!("unexpected stat read for {other}"),
+            }
+        })
+        .expect("ESRCH on exiting group member must still yield an empty snapshot");
+        assert!(empty.is_empty());
+
+        // Unexpected errors (EACCES / EIO) still fail closed.
+        let denied = linux_group_snapshot_with(&fake_proc, 17, 17, |_path| {
+            Err(std::io::Error::from_raw_os_error(libc::EACCES))
+        });
+        assert_eq!(denied, Err(()));
+
+        let io_err = linux_group_snapshot_with(&fake_proc, 17, 17, |_path| {
+            Err(std::io::Error::from_raw_os_error(libc::EIO))
+        });
+        assert_eq!(io_err, Err(()));
+
+        let _ = std::fs::remove_dir_all(&fake_proc);
+    }
+
+    #[test]
+    fn linux_stat_start_ticks_parser_handles_complex_comm_and_zombie_state() {
+        let stat = b"17 (worker ) \xff pool) Z 3 17 9 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 4200 0";
+        assert_eq!(parse_linux_stat_start_ticks(stat), Some(('Z', 4200)));
+        assert_eq!(parse_linux_stat_start_ticks(b"17 (short) Z 3 17 9"), None);
+    }
+
+    #[test]
+    fn linux_stat_membership_parser_accepts_dead_process_negative_group_and_rejects_live_negative()
+    {
+        for raw in [
+            b"14355 (true) X 0 -1 -1 0 -1 4227084 41 0 0 0 0 0 0 0 20 0 1 0 12345 0 0\n".as_slice(),
+            b"14355 (true) x 0 -1 -1 0 -1 4227084 41\n".as_slice(),
+            b"14355 (true) Z 0 -1 -1 0 -1 4227084 41\n".as_slice(),
+            b"14355 (true) R 0 -1 -1 0 -1 4227084 41\n".as_slice(),
+            b"14355 (true) S 0 -1 -1 0 -1 4227084 41\n".as_slice(),
+        ] {
+            assert_eq!(
+                parse_linux_stat_membership(raw),
+                Ok(('X', 0, 0)),
+                "expected normalized dead ('X', 0, 0) for {:?}",
+                std::str::from_utf8(raw)
+            );
+        }
+        for invalid in [
+            b"14355 (true) R 0 -1 17 0 -1\n".as_slice(),
+            b"14355 (true) S 0 17 -1 0 -1\n".as_slice(),
+            b"14355 (true) X 0 -1 17 0 -1\n".as_slice(),
+            b"14355 (true) X 0 -2 -2 0 -1\n".as_slice(),
+            b"14355 (true) X -1 -1 -1 0 -1\n".as_slice(),
+            b"14355 (true) ? 0 -1 -1 0 -1\n".as_slice(),
+            b"14355 (true) X 0 bad -1 0 -1\n".as_slice(),
+            b"14355 (true) X\n".as_slice(),
+            b"14355 (true) XX 0 -1 -1\n".as_slice(),
+        ] {
+            assert_eq!(
+                parse_linux_stat_membership(invalid),
+                Err(()),
+                "expected fail-closed for {:?}",
+                std::str::from_utf8(invalid)
+            );
+        }
+    }
+
+    fn wait_for_unreaped_zombie(pid: u32) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < deadline {
+            if verify_owned_child_slot(pid).expect("verify_owned_child_slot failed") {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        panic!("child {pid} did not transition to unreaped zombie before deadline");
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn observe_owned_zombie_start_time_ms_preserves_zombie_birth_and_rejects_live() {
+        let _process_control = process_control_test_lock();
+        assert_eq!(observe_owned_zombie_start_time_ms(std::process::id()), 0);
+
+        let now_ms = || -> u64 {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as u64
+        };
+        let before_ms = now_ms().saturating_sub(5_000);
+        let mut child = Command::new("/bin/sh")
+            .args(["-c", "exit 3"])
+            .spawn()
+            .expect("spawn child");
+        let pid = child.id();
+        wait_for_unreaped_zombie(pid);
+        let after_ms = now_ms().saturating_add(5_000);
+
+        let start_ms = observe_owned_zombie_start_time_ms(pid);
+        assert!(
+            (before_ms..=after_ms).contains(&start_ms),
+            "expected zombie start_time_unix_ms in [{before_ms}, {after_ms}], got {start_ms}"
+        );
+        assert!(!sysprims_proc::is_live(pid).unwrap());
+
+        let _ = child.wait();
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn contain_acquired_session_on_owned_unreaped_zombie_preserves_start_time() {
+        let _process_control = process_control_test_lock();
+        let now_ms = || -> u64 {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_millis() as u64
+        };
+        let before_ms = now_ms().saturating_sub(5_000);
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "exit 3"]);
+        let (child, receipt) = spawn_with_session_receipt(cmd);
+        let pid = receipt.child_pid();
+        wait_for_unreaped_zombie(pid);
+        let after_ms = now_ms().saturating_add(5_000);
+
+        let mut guard = contain_acquired_session_impl(
+            StatusChild {
+                child,
+                exit_status: None,
+            },
+            receipt,
+        )
+        .unwrap_or_else(|err| panic!("contain_acquired_session_impl failed: {:?}", err.error));
+
+        assert_eq!(guard.identity.pid, pid);
+        assert!(
+            (before_ms..=after_ms).contains(&guard.identity.start_time_unix_ms),
+            "expected zombie guard start_time_unix_ms in [{before_ms}, {after_ms}], got {:?}",
+            guard.identity
+        );
+        let verified = validate_containment_before_signal(&guard)
+            .expect("validate_containment_before_signal on unreaped zombie failed");
+        assert!(
+            !verified,
+            "expected live identity metadata verified=false for unreaped zombie"
+        );
+
+        let completed = guard
+            .try_complete(TerminateTreeConfig {
+                grace_timeout_ms: 0,
+                kill_timeout_ms: 250,
+                signal: libc::SIGTERM,
+                kill_signal: libc::SIGKILL,
+            })
+            .expect("try_complete failed");
+        assert!(completed.is_some(), "expected zombie guard to complete");
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn spawn_contained_spec_fast_exit_preserves_nonzero_start_time() {
+        let _process_control = process_control_test_lock();
+        for iteration in 0..30 {
+            let spec = ContainedSpawnSpec::new("/bin/sh").args(["-c", "exit 3"]);
+            let mut guard = spawn_contained_spec_impl(spec)
+                .unwrap_or_else(|err| panic!("iteration {iteration}: spawn failed: {err:?}"));
+            assert!(
+                guard.identity.start_time_unix_ms > 0,
+                "iteration {iteration}: expected nonzero start_time_unix_ms, got {:?}",
+                guard.identity
+            );
+            let _ = guard
+                .terminate(TerminateTreeConfig {
+                    grace_timeout_ms: 0,
+                    kill_timeout_ms: 250,
+                    signal: libc::SIGTERM,
+                    kill_signal: libc::SIGKILL,
+                })
+                .expect("terminate cleanup failed");
+        }
     }
 }
