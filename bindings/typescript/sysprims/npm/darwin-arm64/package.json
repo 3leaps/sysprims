@@ -1,6 +1,6 @@
 {
   "name": "@3leaps/sysprims-darwin-arm64",
-  "version": "0.7.2",
+  "version": "0.7.3",
   "os": [
     "darwin"
   ],

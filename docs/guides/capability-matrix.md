@@ -1,12 +1,12 @@
 # Capability Matrix and Evaluation Guide
 
-This guide helps engineers evaluate `sysprims` `v0.7.2` across Rust, pure Go
+This guide helps engineers evaluate `sysprims` `v0.7.3` across Rust, pure Go
 (`CGO_ENABLED=0`), Python, and TypeScript/Bun on Linux, macOS, and Windows. It
 records both where the four language surfaces share verified parity and where
 platform or language differences remain.
 
 For release highlights, upgrade notes, and artifact coordinates, see
-[v0.7.2 release notes](../releases/v0.7.2.md). For platform target triples and
+[v0.7.3 release notes](../releases/v0.7.3.md). For platform target triples and
 published package formats, see the
 [Platform Support Matrix](../standards/platform-support.md).
 
@@ -20,7 +20,7 @@ published package formats, see the
 | Python >= 3.10 automation, test harnesses, or services           | `sysprims` on PyPI (`cp310-abi3` wheels + sdist)                          | Prebuilt wheels for Linux glibc/musl, macOS arm64, Windows x64/arm64 (plus legacy macOS x64)            |
 | Node.js >= 18 or Bun >= 1.3 services and standalone CLI binaries | `@3leaps/sysprims` on npm (lazy N-API addon)                              | Non-blocking async `runWithTimeout` and `spawnContained`; supports `bun build --compile`                |
 
-## Cross-Language Capability Matrix (`v0.7.2`)
+## Cross-Language Capability Matrix (`v0.7.3`)
 
 Status key:
 
@@ -158,32 +158,33 @@ x64 & arm64) are covered across CLI, Go (`CGO_ENABLED=0` source), Python
 
 ## Conformance Baseline
 
-All 9 shared conformance corpora execute across Rust, pure Go, Python, and
+All shared conformance corpora execute across Rust, pure Go, Python, and
 TypeScript (see [Cross-Language Conformance](../standards/cross-language-conformance.md)):
 
-- `proc`, `signal`, `signal-manager` (36 reducer vectors), `session`, `timeout`
+- `proc` (`vectors.json` + `host-load-v1.json`), `signal`, `signal-manager`
+  (36 reducer vectors), `session`, `timeout`
 - `process-catalog/v0`
 - `recurrence/v0` (embedded TZDB `2026e`, 446 zones)
 - `identity-evidence/v0` (194 vectors) and `identity-evidence-request/v0` (62
   admission vectors, derivation vectors, and 3 examples)
 
-## Upgrading from `v0.7.0`
+## Upgrading to `v0.7.3`
 
-`v0.7.1` was tagged on 2026-12-21; its Go modules are available from the Go
-module proxy, while crates.io, npm, PyPI, and GitHub Releases were not
-published. `v0.7.2` supersedes `v0.7.1`. Key upgrade checks:
+- **TypeScript & Python `SignalManager.on()`**: now rejects unsubscribed signal
+  IDs with `not_subscribed` (and platform-unsupported signals with
+  `unsupported_signal`), matching Rust and pure Go. Ensure any signal registered
+  via `on()` is included in policy `subscriptions`.
+- **TypeScript & Python `SignalManager` shutdown ordering**: when no
+  `onShutdown` / `on_shutdown` hooks are registered, `wait()` now waits for
+  `on("int")` / `on("term")` delivery callbacks to finish before stopping.
+- **Go Windows `timeout` callers (from `v0.7.2`)**: expect fail-closed Job
+  errors, `.exe`-only bare program lookup on effective `PATH`, and no implicit
+  `SYSTEMROOT` under `EnvClear`. Check `err != nil` before treating
+  `TimeoutResult` as wire JSON.
+- **Unix `sysprims-timeout` callers (from `v0.7.2`)**: clean initial-signal
+  exits during grace report `escalated: false`, and `--preserve-status` returns
+  the initial signal's exit code (for example `143` for `SIGTERM`).
 
-- **Go Windows `timeout` callers**: expect fail-closed Job errors, `.exe`-only
-  bare program lookup on effective `PATH`, and no implicit `SYSTEMROOT` under
-  `EnvClear`. Check `err != nil` before treating `TimeoutResult` as wire JSON.
-- **Go struct literal callers**: new fields on `proc.ProcessOptions`,
-  `proc.ProcessInfo`, `timeout.TimeoutConfig`, `timeout.TimeoutResult`, and
-  `timeout.SpawnContainedConfig` require keyed struct literals.
-- **Unix `sysprims-timeout` callers**: clean initial-signal exits during grace
-  now report `escalated: false`, and `--preserve-status` returns the initial
-  signal's exit code (for example `143` for `SIGTERM`) instead of `137`.
-- **Rust, Python, and TypeScript**: no breaking API changes relative to
-  `v0.7.0`.
-
-See [docs/releases/v0.7.2.md](../releases/v0.7.2.md) for the complete upgrade
-checklist and verification record.
+See [docs/releases/v0.7.3.md](../releases/v0.7.3.md) and
+[docs/releases/v0.7.2.md](../releases/v0.7.2.md) for the complete upgrade
+checklists and verification records.

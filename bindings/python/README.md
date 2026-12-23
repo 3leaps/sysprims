@@ -8,7 +8,7 @@ observation backed by Rust via a prebuilt `cp310-abi3` extension module.
 ## Installation
 
 ```bash
-pip install sysprims==0.7.2
+pip install sysprims==0.7.3
 ```
 
 ## Quick Start
@@ -50,11 +50,12 @@ A source distribution (`sdist`) is also published on PyPI.
   `exit_code_info`, `map_bsd_to_fulmen`, `map_fulmen_to_bsd`,
   `compare_profile_code`, `shell_presentation`, `shell_signal_exit_code`,
   `interpret_observed_exit`, `CatalogError`.
-- **Process inspection & trees**: `proc_get`, `process_list`, `listening_ports`,
-  `list_fds`, `descendants`, `kill_descendants`, `guard_step`, `ancestors`, `wait_pid`.
+- **Process inspection, host load & trees**: `proc_get`, `process_list`,
+  `host_load`, `parse_host_load_snapshot`, `listening_ports`, `list_fds`,
+  `descendants`, `kill_descendants`, `guard_step`, `ancestors`, `wait_pid`.
   (The five `v0.7.0` primitives -- controlling TTY, live CWD, direct child
   PIDs, host memory pressure, and `omit_cmdline` -- are currently Rust and pure
-  Go only.)
+  Go only; host memory pressure is included on macOS inside `host_load()`.)
 - **Session & self introspection**: `self_getpgid`, `self_getsid`, `run_setsid`, `run_nohup`.
 - **Signals & lifecycle**: `signal_send`, `signal_send_group`, `terminate`, `force_kill`,
   `kill_many`, `terminate_many`, `force_kill_many`, `SignalManager`,
@@ -87,7 +88,7 @@ A source distribution (`sdist`) is also published on PyPI.
 - [Capability Matrix and Evaluation Guide](https://github.com/3leaps/sysprims/blob/main/docs/guides/capability-matrix.md)
 - [Getting Started with Identity Evidence](https://github.com/3leaps/sysprims/blob/main/docs/guides/identity-evidence-getting-started.md)
 - [Recurrence rules](https://github.com/3leaps/sysprims/blob/main/docs/recurrence.md)
-- [v0.7.2 Release Notes](https://github.com/3leaps/sysprims/blob/main/docs/releases/v0.7.2.md)
+- [v0.7.3 Release Notes](https://github.com/3leaps/sysprims/blob/main/docs/releases/v0.7.3.md)
 
 ## License
 
