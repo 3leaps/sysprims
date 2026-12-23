@@ -531,6 +531,11 @@ impl HostLoadSnapshot {
                 }
             }
         }
+        if !self.has_any_observation() {
+            return Err(SysprimsError::invalid_argument(
+                "snapshot must contain at least one concrete observation",
+            ));
+        }
         Ok(())
     }
 

@@ -103,18 +103,24 @@ the full decision matrix.
 
 ### 3. Platform-Specific Behavior for `proc` and `procobserve`
 
-| Feature                                     | Linux                                                   | macOS                                                                                       | Windows                                                              |
-| ------------------------------------------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Controlling TTY (Rust & Go)                 | `/proc/[pid]/stat`                                      | `e_tdev` (Rust `devname_r`; Go `/dev` `lstat`)                                              | `Unsupported`                                                        |
-| Process CWD (Rust & Go)                     | `/proc/[pid]/cwd`                                       | `PROC_PIDVNODEPATHINFO`                                                                     | Self-PID only (`NotSupported` external PIDs)                         |
-| Host memory pressure (Rust & Go)            | `NotSupported`                                          | `kern.memorystatus_vm_pressure_level`                                                       | `NotSupported`                                                       |
-| Host load & pressure (`host_load` / 4-lang) | `/proc/{loadavg,meminfo,pressure/*}` + caller cgroup v2 | `getloadavg`, `hw.memsize`, `kern.memorystatus_vm_pressure_level` (`available_bytes: null`) | `GlobalMemoryStatusEx`, `GetActiveProcessorCount` (`load_avg: null`) |
-| Direct child PIDs (Rust & Go)               | `/proc`                                                 | Rust `libproc`; Go raw `proc_info`                                                          | Toolhelp32                                                           |
-| `omit_cmdline` (Rust & Go)                  | Skips `/proc/[pid]/cmdline`                             | Skips argv reads                                                                            | Skips argv reads                                                     |
-| Open file descriptors (`list_fds`)          | `/proc/[pid]/fd`                                        | Best-effort                                                                                 | Not supported                                                        |
-| Host/process ID collection (`procobserve`)  | `/etc/machine-id`, `/proc`                              | `/usr/sbin/ioreg` (`IOPlatformUUID`)                                                        | Unsupported / reserved                                               |
+| Feature                                     | Linux                                                   | macOS                                                                                                                  | Windows                                                              |
+| ------------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Controlling TTY (Rust & Go)                 | `/proc/[pid]/stat`                                      | `e_tdev` (Rust `devname_r`; Go `/dev` `lstat`)                                                                         | `Unsupported`                                                        |
+| Process CWD (Rust & Go)                     | `/proc/[pid]/cwd`                                       | `PROC_PIDVNODEPATHINFO`                                                                                                | Self-PID only (`NotSupported` external PIDs)                         |
+| Host memory pressure (Rust & Go)            | `NotSupported`                                          | `kern.memorystatus_vm_pressure_level`                                                                                  | `NotSupported`                                                       |
+| Host load & pressure (`host_load` / 4-lang) | `/proc/{loadavg,meminfo,pressure/*}` + caller cgroup v2 | `sysctl` (`hw.logicalcpu`, `vm.loadavg`, `hw.memsize`, `kern.memorystatus_vm_pressure_level`; `available_bytes: null`) | `GlobalMemoryStatusEx`, `GetActiveProcessorCount` (`load_avg: null`) |
+| Direct child PIDs (Rust & Go)               | `/proc`                                                 | Rust `libproc`; Go raw `proc_info`                                                                                     | Toolhelp32                                                           |
+| `omit_cmdline` (Rust & Go)                  | Skips `/proc/[pid]/cmdline`                             | Skips argv reads                                                                                                       | Skips argv reads                                                     |
+| Open file descriptors (`list_fds`)          | `/proc/[pid]/fd`                                        | Best-effort                                                                                                            | Not supported                                                        |
+| Host/process ID collection (`procobserve`)  | `/etc/machine-id`, `/proc`                              | `/usr/sbin/ioreg` (`IOPlatformUUID`)                                                                                   | Unsupported / reserved                                               |
 
 Note: combining `omit_cmdline` with `include_env` is rejected on all platforms.
+For `host-load-snapshot/v1`, standalone JSON Schema validation checks structure,
+types, and platform-conditional field nulls, while the strict wire parsers
+(`parse_host_load_snapshot_json`, `proc.ParseHostLoadSnapshotJSON`,
+`sysprims.parse_host_load_snapshot`, and `parseHostLoadSnapshot`) additionally
+enforce duplicate-key refusal, `memory.available_bytes <= memory.total_bytes`,
+and at least one concrete host or cgroup observation per snapshot.
 
 ### 4. Identity Evidence Is Not Bundled Cryptography
 

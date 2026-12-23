@@ -542,6 +542,9 @@ func (s *HostLoadSnapshot) Validate() error {
 			return syserror.InvalidArgument("invalid warning field or reason")
 		}
 	}
+	if !s.HasAnyObservation() {
+		return syserror.InvalidArgument("snapshot must contain at least one concrete observation")
+	}
 	return nil
 }
 

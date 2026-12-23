@@ -2,6 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
   "title": "sysprims host load and pressure snapshot",
+  "description": "Read-only host load, physical memory, pressure, and caller Linux cgroup v2 observation record. Cross-field numeric bounds (memory.available_bytes <= memory.total_bytes), duplicate-key refusal, and the non-empty observation rule (at least one concrete measurement present) are enforced by the strict language wire parsers beyond standalone JSON Schema validation.",
   "type": "object",
   "additionalProperties": false,
   "required": [
