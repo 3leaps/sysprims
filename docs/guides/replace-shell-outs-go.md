@@ -163,7 +163,7 @@ With shell-outs, you usually branch on `exit != 0` and parse stderr. With `syspr
 typed (`syserror.ErrNotFound`, `syserror.ErrPermissionDenied`, `syserror.ErrInvalidArgument`, etc.,
 checked with `syserror.IsCode`), so call sites can make reliable decisions without brittle string matching.
 
-## 4) Newer pure-Go `proc` and `timeout` primitives (`v0.7.2`)
+## 4) Newer pure-Go `proc` and `timeout` primitives (`v0.7.2` / `v0.7.3`)
 
 In addition to replacing `ps`, `lsof`, and `kill`, pure-Go `sysprims`
 (`CGO_ENABLED=0`) lets you drop shell-outs to `tty`, `pwdx`, `pgrep -P`, and
@@ -178,7 +178,10 @@ platform-specific `timeout` wrappers:
 - **`proc.ChildPIDs(ppid)`** for direct, sorted, deduplicated child PIDs
   across Linux, macOS, and Windows.
 - **`proc.HostMemoryPressure()`** on macOS (`kern.memorystatus_vm_pressure_level`;
-  returns `ErrNotSupported` on Linux and Windows).
+  returns `ErrNotSupported` on Linux and Windows), and **`proc.HostLoad()`** /
+  **`proc.ParseHostLoadSnapshotJSON()`** (`v0.7.3`) for cross-platform host CPU,
+  physical memory, pressure, and caller Linux cgroup v2 snapshots
+  (`host-load-snapshot/v1`).
 - **`proc.ProcessOptions{OmitCmdline: true}`** for metadata-only snapshots with
   zero argv kernel reads (cannot be combined with `IncludeEnv: true`).
 - **`timeout.RunWithTimeoutContext(GroupByDefault)`** with fail-closed suspended
@@ -204,5 +207,6 @@ obligations in your runtime integration path.
 5. Use monitor mode when your intent is active CPU targeting.
 
 For release context, upgrade notes, and API additions, see
-[docs/releases/v0.7.2.md](../releases/v0.7.2.md) and the
+[docs/releases/v0.7.3.md](../releases/v0.7.3.md),
+[docs/releases/v0.7.2.md](../releases/v0.7.2.md), and the
 [Capability Matrix and Evaluation Guide](capability-matrix.md).

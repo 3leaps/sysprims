@@ -10,6 +10,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.3] - 2026-12-23
+
+### Added
+
+- Cross-platform host load, memory, pressure, and Linux cgroup v2 snapshot
+  (`host-load-snapshot/v1`):
+  - Schema `schemas/process/v1.0.0/host-load-snapshot.schema.json`
+    (`HOST_LOAD_SNAPSHOT_V1` in `sysprims-core`) and 49-vector conformance
+    corpus `testdata/conformance/proc/host-load-v1.json`.
+  - Read-only collectors and fail-closed JSON wire parsers across Rust
+    (`sysprims_proc::host_load`, `parse_host_load_snapshot_json`, plus
+    `examples/host_load_admission.rs`), pure Go (`proc.HostLoad`,
+    `proc.ParseHostLoadSnapshotJSON` with `CGO_ENABLED=0`), Python
+    (`sysprims.host_load`, `sysprims.parse_host_load_snapshot`), TypeScript
+    (`hostLoad`, `parseHostLoadSnapshot`), and CLI (`sysprims host-load [--json]`).
+- TypeScript `SignalManager`: `[Symbol.dispose](): void` method for `using`
+  resource management, matching `ProcessHandle`.
+
+### Changed
+
+- TypeScript and Python `SignalManager.on`: validate that `signalId` /
+  `signal_id` is present in policy `subscriptions` (`not_subscribed`) and
+  supported on the host OS (`unsupported_signal`), matching Rust
+  `SignalManager::handle` and Go `Manager.Handle`.
+- CI and release tooling: widen `.github/workflows/typescript-bindings.yml` PR
+  path filters (`sysprims-{catalog,evidence,recurrence}` and
+  `testdata/conformance/{catalog,signal-manager}`), update `Makefile`
+  `GONEAT_VERSION` to `v0.6.12` and `goneat-tools-runner-glibc` to `v0.5.20`,
+  report all set legacy `RELEASE_{TAG,RUN_ID,RUN_ATTEMPT}` variables together
+  in `scripts/release-fetch-ci-artifacts.sh`, and clarify `RELEASE_CHECKLIST.md`.
+
+### Fixed
+
+- Linux `/proc` exit-race handling (`sysprims-timeout`, pure-Go `timeout`,
+  `sysprims-proc`, pure-Go `proc`): skip vanished tasks returning `ESRCH` and
+  normalize released `/proc/<pid>/stat` records with `pgrp == -1` and
+  `session == -1` to dead state `'X'` during group completion snapshots; handle
+  `ESRCH` and non-vanished directory iterator errors in `/proc/<pid>/fd` scans.
+- Rust Unix containment acquisition (`sysprims-timeout`): preserve kernel
+  `start_time_unix_ms` for owned unreaped child zombies (`SZOMB` on macOS,
+  `Z`/`X`/`x` on Linux) after `waitid(WNOWAIT)` ownership verification,
+  matching pure-Go `timeout`.
+- TypeScript and Python `SignalManager`: chain `shutdown_complete` emission
+  behind pending `deliver` callbacks even when no `onShutdown` / `on_shutdown`
+  hooks are registered, preventing `wait()` from resolving before async/slow
+  `on("term")` or `on("int")` handlers complete; synchronize `SIGTERM` trap
+  readiness in `crates/sysprims-timeout` active-close unit test.
+
 ## [0.7.2] - 2026-12-22
 
 > **Note:** `v0.7.1` was tagged on 2026-12-21; its Go modules are available from
@@ -1389,7 +1437,8 @@ TypeScript bindings parity release for proc/ports/signals. Node.js developers no
   - Signal tests now use deterministic patterns: reject pid=0, spawn-and-kill for terminate/forceKill
   - Eliminates flakiness from arbitrary PIDs that may exist on CI runners
 
-[Unreleased]: https://github.com/3leaps/sysprims/compare/v0.7.2...HEAD
+[Unreleased]: https://github.com/3leaps/sysprims/compare/v0.7.3...HEAD
+[0.7.3]: https://github.com/3leaps/sysprims/compare/v0.7.2...v0.7.3
 [0.7.2]: https://github.com/3leaps/sysprims/compare/v0.7.0...v0.7.2
 [0.7.0]: https://github.com/3leaps/sysprims/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/3leaps/sysprims/compare/v0.6.0...v0.6.1

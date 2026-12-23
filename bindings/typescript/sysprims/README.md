@@ -9,11 +9,11 @@ binaries), backed by a lazy-loaded Rust Node-API (N-API) native addon.
 ## Installation
 
 ```bash
-npm install @3leaps/sysprims@0.7.2
+npm install @3leaps/sysprims@0.7.3
 ```
 
 The package and its platform-specific native packages are published from the
-verified `v0.7.2` repository tag.
+verified `v0.7.3` repository tag.
 
 ## Platform Support
 
@@ -126,7 +126,7 @@ dispositions:
 
 - `SignalManager`, `SignalManagerReducer`, `SignalManagerError`,
   `signalManagerDoubleTapDefaults` (configured with the `SignalManagerPolicy`
-  type)
+  type; `SignalManager` also implements `[Symbol.dispose]()`)
 
 ### Recurrence (`contract: recurrence/v0`)
 
@@ -161,10 +161,12 @@ suite; `InMemoryReplayStore` is single-process only). Observation-only host and
 process identifiers are not secrets or authentication. See
 [Getting Started with Identity Evidence](https://github.com/3leaps/sysprims/blob/main/docs/guides/identity-evidence-getting-started.md).
 
-### Process Inspection
+### Process Inspection & Host Load
 
 - `procGet(pid, options?)`
 - `processList(filter?, options?)`
+- `hostLoad()`
+- `parseHostLoadSnapshot(rawJson)`
 - `ancestors(pid, options?)`
 - `descendants(pid, options?)`
 - `listFds(pid, filter?)`
@@ -172,8 +174,9 @@ process identifiers are not secrets or authentication. See
 - `waitPID(pid, timeoutMs)`
 
 Note: the five `v0.7.0` process-inspection primitives (controlling TTY, live
-CWD, direct child PIDs, host memory pressure, and `omit_cmdline`) are currently
-Rust and pure Go only. See the
+CWD, direct child PIDs, standalone host memory pressure, and `omit_cmdline`)
+are currently Rust and pure Go only (macOS memory pressure level is exposed in
+TypeScript through `hostLoad().pressure.memory_level`). See the
 [Capability Matrix and Evaluation Guide](https://github.com/3leaps/sysprims/blob/main/docs/guides/capability-matrix.md).
 
 `descendants(pid, options?)` collects environment and thread details only when

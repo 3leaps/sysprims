@@ -6,6 +6,66 @@
 
 ---
 
+## v0.7.3 - 2026-12-23
+
+**Status:** Cross-Platform Host Load & Pressure Snapshots, Linux Procfs Exit-Race Fixes, and `SignalManager` Parity
+
+`v0.7.3` adds cross-platform host load, physical memory, pressure, and caller
+Linux cgroup v2 snapshots (`host-load-snapshot/v1`) across Rust, pure Go
+(`CGO_ENABLED=0`), Python, TypeScript/Bun, and the CLI; hardens Linux `/proc`
+exit-race handling in `timeout` and `proc` while bringing Rust Unix containment
+acquisition to parity with Go on unreaped zombie start times; and aligns
+TypeScript and Python `SignalManager` shutdown callback-chain ordering and
+handler validation with Rust and Go.
+
+### Highlights
+
+- **Cross-platform host load, memory, pressure, and Linux cgroup v2 snapshots (`host-load-snapshot/v1`)**:
+  - Read-only collectors and fail-closed JSON wire parsers across Rust
+    (`sysprims_proc::host_load`, `parse_host_load_snapshot_json`), pure Go
+    (`proc.HostLoad`, `proc.ParseHostLoadSnapshotJSON` with `CGO_ENABLED=0`),
+    Python (`sysprims.host_load`, `sysprims.parse_host_load_snapshot`),
+    TypeScript (`hostLoad`, `parseHostLoadSnapshot`), and CLI
+    (`sysprims host-load [--json]`), backed by
+    `schemas/process/v1.0.0/host-load-snapshot.schema.json` and a 49-vector
+    shared conformance corpus (`testdata/conformance/proc/host-load-v1.json`).
+  - Collects `/proc/{loadavg,meminfo,pressure/*}` + caller cgroup v2 limits and
+    usage on Linux, `sysctl` (`hw.logicalcpu`, `vm.loadavg`, `hw.memsize`,
+    `kern.memorystatus_vm_pressure_level`) on macOS, and
+    `GetActiveProcessorCount` + `GlobalMemoryStatusEx` on Windows, encoding
+    64-bit byte and microsecond counters as canonical decimal strings.
+- **Linux `/proc` exit-race hardening and Rust Unix zombie `start_time_unix_ms` parity**:
+  - Skips vanished `ESRCH` processes and normalizes released `pgrp=-1` /
+    `session=-1` `/proc/<pid>/stat` records during group completion snapshots
+    (`sysprims-timeout` and pure-Go `timeout`), handles `ESRCH` and iterator
+    errors in Linux `/proc/<pid>/fd` scans (`sysprims-proc` and pure-Go `proc`),
+    and preserves kernel `start_time_unix_ms` for owned unreaped zombies during
+    Rust Unix containment acquisition.
+- **TypeScript and Python `SignalManager` parity and shutdown ordering**:
+  - Chains `shutdown_complete` behind pending `on("term")` / `on("int")`
+    delivery callbacks even when no `onShutdown` / `on_shutdown` hooks are
+    registered, enforces `not_subscribed` and `unsupported_signal` checks in
+    `SignalManager.on()`, and adds `[Symbol.dispose]()` on TypeScript
+    `SignalManager`.
+- **CI and release hygiene**:
+  - Widens `.github/workflows/typescript-bindings.yml` PR path coverage, updates
+    `GONEAT_VERSION` to `v0.6.12` and `goneat-tools-runner-glibc` to `v0.5.20`,
+    and reports all set legacy `RELEASE_*` fetch variables together.
+
+### Upgrade Notes
+
+- **TypeScript and Python `SignalManager.on()`**: now rejects unsubscribed
+  signal IDs with `SignalManagerError("not_subscribed", ...)` (and
+  platform-unsupported signals with `"unsupported_signal"`), matching Rust and
+  Go. Ensure any signal passed to `on()` is listed in policy `subscriptions`.
+- **TypeScript and Python `SignalManager` shutdown ordering**: when no
+  `onShutdown` / `on_shutdown` hooks are registered, `wait()` now waits for
+  `on("int")` / `on("term")` delivery callbacks to complete before stopping.
+- See `docs/releases/v0.7.3.md` for full conformance digests, coordinates, and
+  verification details.
+
+---
+
 ## v0.7.2 - 2026-12-22
 
 **Status:** Cross-Language Parity, Windows Suspended-Job Go Timeouts, and Explicit Child Environments
@@ -105,18 +165,3 @@ regression test.
 
 See `docs/releases/v0.7.0.md` for full highlights, conformance records, and
 upgrade notes.
-
----
-
-## v0.6.1 - 2026-12-14
-
-**Status:** Dependency Refresh and Release/CI Hardening
-
-Maintenance release replacing yanked Rust lockfile dependencies (`serde`,
-`serde_core`, `serde_derive` `1.0.229 -> 1.0.230`; `pin-project-lite`
-`0.2.18 -> 0.2.19`), dropping the cooled `serde_json` exception, and hardening
-release/cross-language verification tooling (`Verify Root Cargo Package` on PRs,
-transient `gh release download` retries in `release-integrity.mjs`, and
-TypeScript `dist-test` freshness checks in `signal-crosscheck.sh`).
-
-See `docs/releases/v0.6.1.md` for full details.

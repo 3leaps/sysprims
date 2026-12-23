@@ -97,23 +97,23 @@ results (`TimeoutOutcome::Completed` carries no reliability field). See
 
 ## Quick Start
 
-### v0.7.2 Release Coordinates
+### v0.7.3 Release Coordinates
 
-The core release and its language packages share version `0.7.2`, but each
+The core release and its language packages share version `0.7.3`, but each
 ecosystem resolves that version through its own coordinate. Publication
 workflows run from the verified core tag.
 
 | Surface                              | Pin                                                                                                                                                                        |
 | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Rust crates                          | `sysprims-catalog`, `sysprims-core`, `sysprims-evidence`, `sysprims-signal`, `sysprims-session`, `sysprims-proc`, `sysprims-timeout`, and `sysprims-recurrence` at `0.7.2` |
-| Rust workspace                       | Repository tag `v0.7.2`                                                                                                                                                    |
-| Go module (pure Go, `CGO_ENABLED=0`) | `github.com/3leaps/sysprims/{catalog,syserror,signal,session,timeout,proc,evidence,procobserve}@v0.7.2`                                                                    |
-| Go recurrence module                 | `github.com/3leaps/sysprims/go/recurrence@v0.7.2`                                                                                                                          |
-| Python                               | `pip install sysprims==0.7.2`                                                                                                                                              |
-| TypeScript                           | `npm install @3leaps/sysprims@0.7.2`                                                                                                                                       |
+| Rust crates                          | `sysprims-catalog`, `sysprims-core`, `sysprims-evidence`, `sysprims-signal`, `sysprims-session`, `sysprims-proc`, `sysprims-timeout`, and `sysprims-recurrence` at `0.7.3` |
+| Rust workspace                       | Repository tag `v0.7.3`                                                                                                                                                    |
+| Go module (pure Go, `CGO_ENABLED=0`) | `github.com/3leaps/sysprims/{catalog,syserror,signal,session,timeout,proc,evidence,procobserve}@v0.7.3`                                                                    |
+| Go recurrence module                 | `github.com/3leaps/sysprims/go/recurrence@v0.7.3`                                                                                                                          |
+| Python                               | `pip install sysprims==0.7.3`                                                                                                                                              |
+| TypeScript                           | `npm install @3leaps/sysprims@0.7.3`                                                                                                                                       |
 | PTY adapter                          | A separate [`sysprims-pty`](https://github.com/3leaps/sysprims-pty) release; use the core revision recorded by that companion release                                      |
 
-The canonical `v0.7.2` and path-prefixed `go/recurrence/v0.7.2` tags identify the same
+The canonical `v0.7.3` and path-prefixed `go/recurrence/v0.7.3` tags identify the same
 core commit. `sysprims-pty` has an independent version and tag lifecycle; it is
 not included in the core tag. Only the eight Rust library crates are published
 to crates.io; the CLI, TypeScript N-API crate, and Python `PyO3`
@@ -126,9 +126,9 @@ Managed contained spawn is available in Go as `SpawnContained`, in Python as
 
 ```toml
 [dependencies]
-sysprims-timeout = "0.7.2"
-sysprims-signal = "0.7.2"
-sysprims-proc = "0.7.2"
+sysprims-timeout = "0.7.3"
+sysprims-signal = "0.7.3"
+sysprims-proc = "0.7.3"
 ```
 
 ```rust
@@ -197,6 +197,9 @@ sysprims ports --table
 
 # Filter by protocol and port
 sysprims ports --protocol tcp --local-port 8080 --json
+
+# Capture read-only host load, memory, pressure, and Linux cgroup v2 snapshot
+sysprims host-load --json
 ```
 
 ### Common Patterns
@@ -463,26 +466,27 @@ For a full four-language by OS breakdown and honest-boundary notes, see the
 
 ### Feature Parity
 
-| Feature              | Linux              | macOS                                          | Windows                            |
-| -------------------- | ------------------ | ---------------------------------------------- | ---------------------------------- |
-| Process tree kill    | setsid/killpg      | setsid/killpg                                  | Job Objects                        |
-| Signal TERM/KILL     | Native             | Native                                         | Mapped                             |
-| Signal INT           | Native             | Native                                         | Best-effort                        |
-| Signal HUP/USR1/2    | Native             | Native                                         | Not supported                      |
-| Process enumeration  | /proc              | libproc                                        | Toolhelp32                         |
-| Port enumeration     | /proc/net/\*       | libproc (current user)                         | IP Helper API (TCP/UDP)            |
-| Controlling TTY      | `/proc/[pid]/stat` | `e_tdev` (Rust `devname_r`; Go `/dev` `lstat`) | `Unsupported`                      |
-| Process CWD          | `/proc/[pid]/cwd`  | `PROC_PIDVNODEPATHINFO`                        | Self-PID (`NotSupported` external) |
-| Host memory pressure | `NotSupported`     | `kern.memorystatus_vm_pressure_level`          | `NotSupported`                     |
-| Direct child PIDs    | `/proc`            | Rust `libproc`; Go raw `proc_info`             | Toolhelp32                         |
+| Feature              | Linux               | macOS                                                            | Windows                                  |
+| -------------------- | ------------------- | ---------------------------------------------------------------- | ---------------------------------------- |
+| Process tree kill    | setsid/killpg       | setsid/killpg                                                    | Job Objects                              |
+| Signal TERM/KILL     | Native              | Native                                                           | Mapped                                   |
+| Signal INT           | Native              | Native                                                           | Best-effort                              |
+| Signal HUP/USR1/2    | Native              | Native                                                           | Not supported                            |
+| Process enumeration  | /proc               | libproc                                                          | Toolhelp32                               |
+| Port enumeration     | /proc/net/\*        | libproc (current user)                                           | IP Helper API (TCP/UDP)                  |
+| Controlling TTY      | `/proc/[pid]/stat`  | `e_tdev` (Rust `devname_r`; Go `/dev` `lstat`)                   | `Unsupported`                            |
+| Process CWD          | `/proc/[pid]/cwd`   | `PROC_PIDVNODEPATHINFO`                                          | Self-PID (`NotSupported` external)       |
+| Host memory pressure | `NotSupported`      | `kern.memorystatus_vm_pressure_level`                            | `NotSupported`                           |
+| Host load & pressure | `/proc` + cgroup v2 | `sysctl` (`hw.logicalcpu`, `vm.loadavg`, `hw.memsize`, pressure) | `GlobalMemoryStatusEx`, processor groups |
+| Direct child PIDs    | `/proc`             | Rust `libproc`; Go raw `proc_info`                               | Toolhelp32                               |
 
 ## Language Packages and Bindings
 
 | Language   | Implementation             | Package                                                                                                 |
 | ---------- | -------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Go         | Pure Go (`CGO_ENABLED=0`)  | `github.com/3leaps/sysprims/{catalog,syserror,signal,session,timeout,proc,evidence,procobserve}@v0.7.2` |
-| Python     | Native PyO3 (`cp310-abi3`) | `pip install sysprims==0.7.2`                                                                           |
-| TypeScript | Native N-API (`napi-rs`)   | `npm install @3leaps/sysprims@0.7.2`                                                                    |
+| Go         | Pure Go (`CGO_ENABLED=0`)  | `github.com/3leaps/sysprims/{catalog,syserror,signal,session,timeout,proc,evidence,procobserve}@v0.7.3` |
+| Python     | Native PyO3 (`cp310-abi3`) | `pip install sysprims==0.7.3`                                                                           |
+| TypeScript | Native N-API (`napi-rs`)   | `npm install @3leaps/sysprims@0.7.3`                                                                    |
 
 ### As a Go Library
 
