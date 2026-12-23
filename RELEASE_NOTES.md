@@ -27,7 +27,7 @@ handler validation with Rust and Go.
     Python (`sysprims.host_load`, `sysprims.parse_host_load_snapshot`),
     TypeScript (`hostLoad`, `parseHostLoadSnapshot`), and CLI
     (`sysprims host-load [--json]`), backed by
-    `schemas/process/v1.0.0/host-load-snapshot.schema.json` and a 49-vector
+    `schemas/process/v1.0.0/host-load-snapshot.schema.json` and a 46-vector
     shared conformance corpus (`testdata/conformance/proc/host-load-v1.json`).
   - Collects `/proc/{loadavg,meminfo,pressure/*}` + caller cgroup v2 limits and
     usage on Linux, `sysctl` (`hw.logicalcpu`, `vm.loadavg`, `hw.memsize`,

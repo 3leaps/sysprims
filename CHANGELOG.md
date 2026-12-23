@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Cross-platform host load, memory, pressure, and Linux cgroup v2 snapshot
   (`host-load-snapshot/v1`):
   - Schema `schemas/process/v1.0.0/host-load-snapshot.schema.json`
-    (`HOST_LOAD_SNAPSHOT_V1` in `sysprims-core`) and 49-vector conformance
+    (`HOST_LOAD_SNAPSHOT_V1` in `sysprims-core`) and 46-vector conformance
     corpus `testdata/conformance/proc/host-load-v1.json`.
   - Read-only collectors and fail-closed JSON wire parsers across Rust
     (`sysprims_proc::host_load`, `parse_host_load_snapshot_json`, plus

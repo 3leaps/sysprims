@@ -1,6 +1,6 @@
 # Getting Started with Identity Evidence
 
-`sysprims` `v0.7.2` exposes the core host/process identity evidence
+`sysprims` `v0.7.3` exposes the core host/process identity evidence
 (`identity-evidence/v0`), request envelope (`identity-evidence-request/v0`), and
 live OS observation (`procobserve`) operations listed below across Rust, pure Go
 (`CGO_ENABLED=0`), Python, and TypeScript/Bun. Rust and pure Go also expose
@@ -209,4 +209,4 @@ All four languages are verified against shared contract-authored vectors:
 - [Capability Matrix and Evaluation Guide](capability-matrix.md)
 - [Cross-Language Conformance](../standards/cross-language-conformance.md)
 - [ADR-0020: Host and Process Identifier Evidence](../decisions/ADR-0020-host-and-process-identifier-evidence.md)
-- [v0.7.2 Release Notes](../releases/v0.7.2.md)
+- [v0.7.3 Release Notes](../releases/v0.7.3.md)
