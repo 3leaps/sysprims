@@ -69,8 +69,12 @@ func getUptimeSecsLinux() uint64 {
 	return 0
 }
 
+func isVanishedProcErrorLinux(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ESRCH)
+}
+
 func mapReadErrorLinux(pid uint32, err error, action string) error {
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ESRCH) {
+	if isVanishedProcErrorLinux(err) {
 		return syserror.NotFound(pid)
 	}
 	if errors.Is(err, os.ErrPermission) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
@@ -344,7 +348,7 @@ func listFdsImpl(pid uint32, filter *FdFilter) (*FdSnapshot, error) {
 		if err != nil {
 			if errors.Is(err, os.ErrPermission) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
 				permissionDenied++
-			} else if !errors.Is(err, os.ErrNotExist) {
+			} else if !isVanishedProcErrorLinux(err) {
 				readErrors++
 			}
 			continue
@@ -459,7 +463,7 @@ func listeningPortsImpl(filter *PortFilter) (*PortBindingsSnapshot, error) {
 				if err != nil {
 					if errors.Is(err, os.ErrPermission) || errors.Is(err, unix.EPERM) || errors.Is(err, unix.EACCES) {
 						procPermDenied++
-					} else if !errors.Is(err, os.ErrNotExist) {
+					} else if !isVanishedProcErrorLinux(err) {
 						procReadErrors++
 					}
 					continue

@@ -263,8 +263,11 @@ impl ContainmentBoundaryStrength {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ContainmentIdentity {
     pub pid: u32,
-    /// Zero only when a sealed same-spawn receipt is paired with an already
-    /// exited, unreaped child before live metadata can be captured.
+    /// Kernel process start timestamp in milliseconds since Unix epoch.
+    ///
+    /// Preserved from the owned unreaped zombie entry on Unix when live
+    /// metadata is already gone; `0` only if kernel start-time metadata is
+    /// unavailable on that fallback path.
     pub start_time_unix_ms: u64,
     /// Observational executable metadata captured when containment is acquired.
     ///
@@ -869,6 +872,9 @@ fn capture_containment_identity_with_mode(
     }
 
     let process = sysprims_proc::get_process(pid)?;
+    if process.state == sysprims_proc::ProcessState::Zombie {
+        return Err(SysprimsError::not_found(pid));
+    }
     let start_time_unix_ms = process.start_time_unix_ms.ok_or_else(|| {
         SysprimsError::system(
             "process start time unavailable during containment acquisition",
@@ -900,6 +906,9 @@ fn verify_containment_identity(
     mode: ContainmentIdentityValidation,
 ) -> SysprimsResult<bool> {
     let process = match sysprims_proc::get_process(expected.pid) {
+        Ok(process) if process.state == sysprims_proc::ProcessState::Zombie => {
+            return Ok(false);
+        }
         Ok(process) => process,
         Err(SysprimsError::NotFound { .. } | SysprimsError::PermissionDenied { .. }) => {
             return Ok(false);
