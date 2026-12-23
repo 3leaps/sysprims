@@ -819,16 +819,20 @@ fn map_inodes_to_pids(
         let mut entries = match fs::read_dir(&fd_dir) {
             Ok(entries) => entries,
             Err(err) => {
-                if err.kind() == io::ErrorKind::PermissionDenied {
-                    permission_denied += 1;
-                } else if !is_vanished_proc_error(&err) {
-                    read_errors += 1;
-                }
+                account_proc_fd_scan_error(&err, &mut permission_denied, &mut read_errors);
                 continue;
             }
         };
 
-        while let Some(Ok(fd_entry)) = entries.next() {
+        loop {
+            let fd_entry = match entries.next() {
+                Some(Ok(fd_entry)) => fd_entry,
+                Some(Err(err)) => {
+                    account_proc_fd_scan_error(&err, &mut permission_denied, &mut read_errors);
+                    break;
+                }
+                None => break,
+            };
             let target = match fs::read_link(fd_entry.path()) {
                 Ok(target) => target,
                 Err(_) => continue,
@@ -843,6 +847,18 @@ fn map_inodes_to_pids(
     }
 
     Ok((inode_to_pid, permission_denied, read_errors))
+}
+
+fn account_proc_fd_scan_error(
+    err: &io::Error,
+    permission_denied: &mut usize,
+    read_errors: &mut usize,
+) {
+    if err.kind() == io::ErrorKind::PermissionDenied {
+        *permission_denied += 1;
+    } else if !is_vanished_proc_error(err) {
+        *read_errors += 1;
+    }
 }
 
 fn parse_socket_inode(target: &str) -> Option<u64> {
@@ -1329,5 +1345,31 @@ mod tests {
             map_io_error(eacces, 4242),
             SysprimsError::PermissionDenied { pid: 4242, .. }
         ));
+
+        let mut perm = 0usize;
+        let mut errs = 0usize;
+        account_proc_fd_scan_error(
+            &io::Error::from_raw_os_error(libc::ENOENT),
+            &mut perm,
+            &mut errs,
+        );
+        account_proc_fd_scan_error(
+            &io::Error::from_raw_os_error(libc::ESRCH),
+            &mut perm,
+            &mut errs,
+        );
+        assert_eq!((perm, errs), (0, 0));
+
+        account_proc_fd_scan_error(
+            &io::Error::from_raw_os_error(libc::EACCES),
+            &mut perm,
+            &mut errs,
+        );
+        account_proc_fd_scan_error(
+            &io::Error::from_raw_os_error(libc::EIO),
+            &mut perm,
+            &mut errs,
+        );
+        assert_eq!((perm, errs), (1, 1));
     }
 }
