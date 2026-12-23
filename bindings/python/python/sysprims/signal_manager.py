@@ -316,6 +316,12 @@ class SignalManager:
             )
         if not callable(handler):
             raise SignalManagerError("invalid_argument", "handler must be callable")
+        if signal_id not in self._policy["subscriptions"]:
+            raise SignalManagerError(
+                "not_subscribed",
+                f"signal {signal_id!r} is not subscribed by this manager's policy",
+            )
+        _resolve_os_signum(signal_id)
         with self._lock:
             self._signal_handlers.setdefault(signal_id, []).append(handler)
 
@@ -711,11 +717,6 @@ class SignalManager:
     def _enqueue_shutdown(self, sig_id: str) -> None:
         with self._lock:
             hooks = list(self._shutdown_hooks)
-        if not hooks:
-            self._event_queue.put_nowait(
-                {"type": "shutdown_complete", "now_ms": self._now_ms()}
-            )
-            return
 
         def _run() -> None:
             for hook in hooks:

@@ -9,6 +9,7 @@ import pathlib
 import signal
 import sys
 import threading
+import time
 import unittest
 
 import sysprims
@@ -519,6 +520,50 @@ class SignalManagerHostLifecycleTests(unittest.TestCase):
         finally:
             release_hook2.set()
             mgr2.close()
+
+    def test_rejects_unsubscribed_handler_and_awaits_deliver_without_shutdown_hooks(
+        self,
+    ) -> None:
+        mgr_unsub = sysprims.SignalManager(
+            sysprims.SignalManagerPolicy(subscriptions=("term",))
+        )
+        with self.assertRaises(sysprims.SignalManagerError) as ctx1:
+            mgr_unsub.on("int", lambda _sig: None)
+        self.assertEqual(ctx1.exception.reason_code, "not_subscribed")
+        with self.assertRaises(sysprims.SignalManagerError) as ctx2:
+            mgr_unsub.on("nope", lambda _sig: None)
+        self.assertEqual(ctx2.exception.reason_code, "not_subscribed")
+        mgr_unsub.close()
+
+        if sys.platform == "win32":
+            return
+
+        events: list[str] = []
+        diagnostics: list[dict[str, object]] = []
+        mgr = sysprims.SignalManager(
+            sysprims.SignalManagerPolicy(subscriptions=("term",))
+        )
+        mgr.on_diagnostic(lambda d: diagnostics.append(d))
+
+        def slow_term_handler(sig: str) -> None:
+            events.append(f"deliver_start:{sig}")
+            time.sleep(0.05)
+            events.append(f"deliver_done:{sig}")
+
+        mgr.on("term", slow_term_handler)
+        try:
+            mgr.start()
+            os.kill(os.getpid(), signal.SIGTERM)
+            self.assertTrue(mgr.wait(timeout=3.0))
+            events.append("wait_returned")
+            self.assertEqual(
+                events,
+                ["deliver_start:term", "deliver_done:term", "wait_returned"],
+            )
+            self.assertEqual(diagnostics, [])
+            self.assertEqual(mgr.state()["phase"], "stopped")
+        finally:
+            mgr.close()
 
 
 if __name__ == "__main__":

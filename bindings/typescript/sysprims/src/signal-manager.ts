@@ -283,6 +283,13 @@ export class SignalManager {
 				"handler must be a function",
 			);
 		}
+		if (!this.resolvedPolicy.subscriptions.includes(signalId)) {
+			throw new SignalManagerError(
+				"not_subscribed",
+				`signal '${signalId}' is not subscribed by this manager's policy`,
+			);
+		}
+		resolveNodeSignalName(signalId);
 		const list = this.signalHandlers.get(signalId) ?? [];
 		list.push(handler);
 		this.signalHandlers.set(signalId, list);
@@ -444,6 +451,10 @@ export class SignalManager {
 		this.releaseResources();
 	}
 
+	public [Symbol.dispose](): void {
+		this.close();
+	}
+
 	private enqueueEvent(event: SignalManagerEvent): void {
 		this.eventQueue.push(event);
 		if (this.draining) {
@@ -599,17 +610,6 @@ export class SignalManager {
 
 	private enqueueShutdown(signalId: string): void {
 		const hooks = [...this.shutdownHooks];
-		if (hooks.length === 0) {
-			queueMicrotask(() => {
-				if (!this.closed) {
-					this.enqueueEvent({
-						type: "shutdown_complete",
-						now_ms: this.nowMs(),
-					});
-				}
-			});
-			return;
-		}
 		this.callbackChain = this.callbackChain.then(async () => {
 			for (const hook of hooks) {
 				try {

@@ -322,3 +322,58 @@ test("SignalManager: rejects worker-thread start while reducer remains usable in
 	assert.equal(result.phase, "shutting_down");
 	assert.equal(result.errorCode, "main_thread_required");
 });
+
+test("SignalManager: rejects unsubscribed signal handlers, supports Symbol.dispose, and awaits async deliver handlers when no shutdown hooks exist", async () => {
+	// 1) Rejects unsubscribed signals with not_subscribed.
+	const mgrUnsub = new SignalManager({ subscriptions: ["term"] });
+	assert.throws(
+		() => mgrUnsub.on("int", () => {}),
+		(err: unknown) =>
+			err instanceof SignalManagerError && err.reasonCode === "not_subscribed",
+	);
+	assert.throws(
+		() => mgrUnsub.on("nope", () => {}),
+		(err: unknown) =>
+			err instanceof SignalManagerError && err.reasonCode === "not_subscribed",
+	);
+
+	// 2) Symbol.dispose closes and detaches listeners cleanly.
+	const beforeCount = process.listenerCount("SIGINT");
+	const mgrDispose = new SignalManager({ subscriptions: ["int", "term"] });
+	mgrDispose.start();
+	assert.equal(process.listenerCount("SIGINT"), beforeCount + 1);
+	mgrDispose[Symbol.dispose]();
+	assert.equal(process.listenerCount("SIGINT"), beforeCount);
+	assert.throws(
+		() => mgrDispose.start(),
+		(err: unknown) =>
+			err instanceof SignalManagerError && err.reasonCode === "stopped",
+	);
+
+	if (process.platform === "win32") {
+		return;
+	}
+
+	// 3) Async on("term") handler without onShutdown hooks completes before wait() resolves.
+	const events: string[] = [];
+	const mgrAsync = new SignalManager({ subscriptions: ["term"] });
+	mgrAsync.on("term", async (sig) => {
+		events.push(`deliver_start:${sig}`);
+		await new Promise<void>((resolve) => setTimeout(resolve, 40));
+		events.push(`deliver_done:${sig}`);
+	});
+	try {
+		mgrAsync.start();
+		process.kill(process.pid, "SIGTERM");
+		await withTimeout(mgrAsync.wait(), 3000, "async deliver before shutdown");
+		events.push("wait_resolved");
+		assert.deepEqual(events, [
+			"deliver_start:term",
+			"deliver_done:term",
+			"wait_resolved",
+		]);
+		assert.equal(mgrAsync.state().phase, "stopped");
+	} finally {
+		mgrAsync.close();
+	}
+});

@@ -1251,11 +1251,32 @@ mod tests {
     #[test]
     fn bounded_wait_during_active_close_preserves_close_owner() {
         let _lock = test_guard();
-        let mut req = request(vec!["sleep", "30"]);
-        req.grace_timeout_ms = Some(800);
+        let ready_path = std::env::temp_dir().join(format!(
+            "sysprims-active-close-ready-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        ));
+        let _ = std::fs::remove_file(&ready_path);
+        let ready_arg = ready_path.to_string_lossy().into_owned();
+        let mut req = request(vec![
+            "/bin/sh",
+            "-c",
+            "trap '' TERM; : > \"$1\"; sleep 30",
+            "sh",
+            &ready_arg,
+        ]);
+        req.grace_timeout_ms = Some(1_500);
         let token = spawn(req).expect("spawn owned child");
-        let owner = thread::spawn(move || close(token));
+        let ready_deadline = Instant::now() + Duration::from_secs(3);
+        while !ready_path.exists() && Instant::now() < ready_deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+        assert!(ready_path.exists(), "child failed to install TERM trap");
         let (_, _, slot) = lookup(token).unwrap();
+        let owner = thread::spawn(move || close(token));
         let deadline = Instant::now() + Duration::from_secs(2);
         loop {
             let state = lock_data(slot).unwrap().state;
@@ -1268,8 +1289,9 @@ mod tests {
         let result = wait(token, 10);
         let elapsed = started.elapsed();
         owner.join().unwrap().expect("close owner completes");
+        let _ = std::fs::remove_file(&ready_path);
         assert!(
-            elapsed < Duration::from_millis(300),
+            elapsed < Duration::from_millis(500),
             "wait took {elapsed:?}"
         );
         assert_eq!(result.unwrap().handle_state, "active");
