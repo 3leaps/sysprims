@@ -146,6 +146,9 @@ RELEASE_RUN_ID=11 FIXTURE_ATTEMPT="$good" fail 'RELEASE_RUN_ID is not accepted; 
 	env SYSPRIMS_RELEASE_TAG=v1.2.3 ./scripts/release-fetch-ci-artifacts.sh "$scratch/d1"
 RELEASE_RUN_ATTEMPT='' FIXTURE_ATTEMPT="$good" fail 'RELEASE_RUN_ATTEMPT is not accepted; set SYSPRIMS_RELEASE_RUN_ATTEMPT' \
 	env SYSPRIMS_RELEASE_TAG=v1.2.3 ./scripts/release-fetch-ci-artifacts.sh "$scratch/d1"
+RELEASE_TAG=v1.2.3 RELEASE_RUN_ID=11 RELEASE_RUN_ATTEMPT=2 FIXTURE_ATTEMPT="$good" \
+	fail 'RELEASE_TAG is not accepted; set SYSPRIMS_RELEASE_TAG; RELEASE_RUN_ID is not accepted; set SYSPRIMS_RELEASE_RUN_ID; RELEASE_RUN_ATTEMPT is not accepted; set SYSPRIMS_RELEASE_RUN_ATTEMPT' \
+	env SYSPRIMS_RELEASE_TAG=v1.2.3 ./scripts/release-fetch-ci-artifacts.sh "$scratch/d1"
 for bad in \
 	"$(attempt_json failure push "$commit" 2)" \
 	"$(attempt_json success workflow_dispatch "$commit" 2)" \

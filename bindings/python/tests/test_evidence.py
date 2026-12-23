@@ -13,10 +13,18 @@ import unittest
 import sysprims
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[3]
-EVIDENCE_CORPUS_DIR = REPO_ROOT / "crates" / "sysprims-evidence" / "tests" / "identity-evidence-v0"
-PARITY_CASES_PATH = REPO_ROOT / "crates" / "sysprims-evidence" / "tests" / "parity-cases.json"
+EVIDENCE_CORPUS_DIR = (
+    REPO_ROOT / "crates" / "sysprims-evidence" / "tests" / "identity-evidence-v0"
+)
+PARITY_CASES_PATH = (
+    REPO_ROOT / "crates" / "sysprims-evidence" / "tests" / "parity-cases.json"
+)
 REQUEST_CORPUS_DIR = (
-    REPO_ROOT / "crates" / "sysprims-evidence" / "tests" / "identity-evidence-request-v0"
+    REPO_ROOT
+    / "crates"
+    / "sysprims-evidence"
+    / "tests"
+    / "identity-evidence-request-v0"
 )
 
 
@@ -45,15 +53,21 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
         self.assertEqual(sysprims.MAX_REQUEST_JSON_DEPTH, 18)
 
         self.assertTrue(
-            sysprims.is_valid_fresh_value_token("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8")
+            sysprims.is_valid_fresh_value_token(
+                "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+            )
         )
         self.assertTrue(sysprims.is_valid_fresh_value_token("AAECAwQFBgcICQoLDA0ODw"))
         self.assertFalse(sysprims.is_valid_fresh_value_token("AAECAwQFBgcICQoLDA0ODx"))
-        self.assertFalse(sysprims.is_valid_fresh_value_token("AAECAwQFBgcICQoLDA0ODw=="))
+        self.assertFalse(
+            sysprims.is_valid_fresh_value_token("AAECAwQFBgcICQoLDA0ODw==")
+        )
         self.assertFalse(sysprims.is_valid_fresh_value_token("too-short"))
 
     def test_examples_and_derivation_vectors(self) -> None:
-        vectors = json.loads((REQUEST_CORPUS_DIR / "vectors.json").read_text(encoding="utf-8"))
+        vectors = json.loads(
+            (REQUEST_CORPUS_DIR / "vectors.json").read_text(encoding="utf-8")
+        )
         for ex_name in (
             "declared-host-not-possible-key.json",
             "observed-host-deferred-key.json",
@@ -80,11 +94,16 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
         req_digest = sysprims.compute_request_digest(present_req)
         self.assertEqual(req_digest, tr_vec["expected_request_digest"])
         transcript = sysprims.build_possession_proof_transcript(present_req)
-        self.assertEqual(transcript.canonical_bytes.decode("utf-8"), tr_vec["expected_transcript_jcs"])
+        self.assertEqual(
+            transcript.canonical_bytes.decode("utf-8"),
+            tr_vec["expected_transcript_jcs"],
+        )
         self.assertEqual(transcript.digest, tr_vec["expected_transcript_digest"])
 
     def test_all_62_crucible_admission_vectors(self) -> None:
-        vectors = json.loads((REQUEST_CORPUS_DIR / "vectors.json").read_text(encoding="utf-8"))
+        vectors = json.loads(
+            (REQUEST_CORPUS_DIR / "vectors.json").read_text(encoding="utf-8")
+        )
         admission = vectors["admission_vectors"]
         self.assertEqual(len(admission), 62)
 
@@ -123,7 +142,9 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
             replay_store = _make_claim(replay_map[rs]) if rs in replay_map else None
 
             crypto_status = (
-                "selected" if case.get("use_synthetic_selected_profile") else "not-selected"
+                "selected"
+                if case.get("use_synthetic_selected_profile")
+                else "not-selected"
             )
             ctx: dict[str, object] = {
                 "expected_audience": c["expected_audience"],
@@ -134,7 +155,9 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
                 "input_reports": c.get("input_reports", {}),
                 "crypto_profile_status": crypto_status,
                 "accepted_suites": c.get("accepted_suites", []),
-                "accepted_key_representations": c.get("accepted_key_representations", []),
+                "accepted_key_representations": c.get(
+                    "accepted_key_representations", []
+                ),
                 "verifier": verifier,
                 "supplied_public_key": _decode_hex_opt(c.get("supplied_pubkey_hex")),
                 "supplied_signature": _decode_hex_opt(c.get("supplied_sig_hex")),
@@ -152,9 +175,9 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
 
     def test_builder_in_memory_replay_and_callback_isolation(self) -> None:
         example = json.loads(
-            (REQUEST_CORPUS_DIR / "examples" / "observed-host-deferred-key.json").read_text(
-                encoding="utf-8"
-            )
+            (
+                REQUEST_CORPUS_DIR / "examples" / "observed-host-deferred-key.json"
+            ).read_text(encoding="utf-8")
         )
         built = sysprims.build_identity_evidence_request(
             {
@@ -187,13 +210,18 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
 
         # Failed admission (wrong audience) must NOT consume replay store keys.
         bad_ctx = dict(base_ctx)
-        bad_ctx["expected_audience"] = {"namespace": "example.test/issuers", "value": "other"}
+        bad_ctx["expected_audience"] = {
+            "namespace": "example.test/issuers",
+            "value": "other",
+        }
         with self.assertRaises(sysprims.EvidenceError) as bad_err:
             sysprims.admit_identity_evidence_request(built.canonical_bytes, bad_ctx)
         self.assertEqual(bad_err.exception.code, "request-audience-mismatch")
 
         # First valid admission succeeds; second replays.
-        admitted = sysprims.admit_identity_evidence_request(built.canonical_bytes, base_ctx)
+        admitted = sysprims.admit_identity_evidence_request(
+            built.canonical_bytes, base_ctx
+        )
         self.assertEqual(admitted.envelope_digest, built.digest)
         self.assertEqual(admitted.session_key_mode, "deferred")
         with self.assertRaises(sysprims.EvidenceError) as rep_err:
@@ -211,9 +239,13 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
         self.assertEqual(cb_err.exception.code, "request-replay-store-unavailable")
 
         # Verifier callback receives owned bytes copies and exception fails closed.
-        vectors = json.loads((REQUEST_CORPUS_DIR / "vectors.json").read_text(encoding="utf-8"))
+        vectors = json.loads(
+            (REQUEST_CORPUS_DIR / "vectors.json").read_text(encoding="utf-8")
+        )
         present_vec = next(
-            v for v in vectors["admission_vectors"] if v["id"] == "admit-present-key-suite-enabled"
+            v
+            for v in vectors["admission_vectors"]
+            if v["id"] == "admit-present-key-suite-enabled"
         )
         seen_types: list[tuple[type, type, type]] = []
 
@@ -257,7 +289,9 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
         throwing_ctx["verifier"] = throwing_verifier
         throwing_ctx["replay_store"] = sysprims.InMemoryReplayStore()
         with self.assertRaises(sysprims.EvidenceError) as v_err:
-            sysprims.admit_identity_evidence_request_value(present_vec["request"], throwing_ctx)
+            sysprims.admit_identity_evidence_request_value(
+                present_vec["request"], throwing_ctx
+            )
         self.assertEqual(v_err.exception.code, "proof-verifier-unavailable")
 
     def test_wire_boundaries_and_large_html_chars(self) -> None:
@@ -299,8 +333,14 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
             sysprims.admit_identity_evidence_request_value(
                 dup_str,  # type: ignore[arg-type]
                 {
-                    "expected_audience": {"namespace": "example.test/issuers", "value": "issuer-alpha"},
-                    "expected_issuer": {"namespace": "example.test/issuers", "value": "issuer-alpha"},
+                    "expected_audience": {
+                        "namespace": "example.test/issuers",
+                        "value": "issuer-alpha",
+                    },
+                    "expected_issuer": {
+                        "namespace": "example.test/issuers",
+                        "value": "issuer-alpha",
+                    },
                     "now_utc": "2026-11-30T12:00:15Z",
                     "replay_store": sysprims.InMemoryReplayStore(),
                 },
@@ -317,9 +357,9 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
 
         # Large valid request with HTML chars (<, >, &) within both limits builds and admits.
         example = json.loads(
-            (REQUEST_CORPUS_DIR / "examples" / "observed-host-deferred-key.json").read_text(
-                encoding="utf-8"
-            )
+            (
+                REQUEST_CORPUS_DIR / "examples" / "observed-host-deferred-key.json"
+            ).read_text(encoding="utf-8")
         )
         label = "collector<a&b>" * 36
         base_ev = example["evidence"]["report"]["evidence"][0]
@@ -379,7 +419,9 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
             }
         )
         at_ctx = dict(ctx)
-        at_ctx["profile_methods"] = {f"{at_profile_id}@{at_profile_rev}": "os-observation"}
+        at_ctx["profile_methods"] = {
+            f"{at_profile_id}@{at_profile_rev}": "os-observation"
+        }
         at_ctx["replay_store"] = sysprims.InMemoryReplayStore()
         at_admitted = sysprims.admit_identity_evidence_request(
             at_built.canonical_bytes, at_ctx
@@ -387,7 +429,9 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
         self.assertEqual(at_admitted.envelope_digest, at_built.digest)
 
     def test_portable_report_admission_and_live_observation(self) -> None:
-        raw_report = (EVIDENCE_CORPUS_DIR / "examples" / "observation-only-installation.json").read_bytes()
+        raw_report = (
+            EVIDENCE_CORPUS_DIR / "examples" / "observation-only-installation.json"
+        ).read_bytes()
         wire = sysprims.admit_report_bytes(raw_report)
         self.assertTrue(wire.digest.startswith("sha256:"))
         validated = sysprims.admit_and_validate_report(raw_report)
@@ -416,7 +460,9 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
         same_host = sysprims.compare_host_identifiers(side, side, policy=host_policy)
         self.assertEqual(same_host["outcome"], "match")
         diff_side = dict(side, value="sha256:" + "c" * 64)
-        diff_host = sysprims.compare_host_identifiers(side, diff_side, policy=host_policy)
+        diff_host = sysprims.compare_host_identifiers(
+            side, diff_side, policy=host_policy
+        )
         self.assertEqual(diff_host["outcome"], "mismatch")
 
         host = sysprims.collect_host_identifier()
@@ -453,7 +499,9 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
                     self.assertIn("host-scope-unavailable", str(ctx.exception))
                     host_scope = fixture_host_scope
                 else:
-                    self.fail("expected established host composite on non-Linux Unix host")
+                    self.fail(
+                        "expected established host composite on non-Linux Unix host"
+                    )
             elif overmounted:
                 # Unprivileged OCI containers that have /etc/machine-id (e.g. manylinux2014)
                 # establish host.composite but bind-mount /proc/sys over /proc, so live
@@ -495,7 +543,9 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
 
     def test_identity_evidence_v0_wire_admission_vectors(self) -> None:
         wire_doc = json.loads(
-            (EVIDENCE_CORPUS_DIR / "vectors" / "wire-admission.json").read_text(encoding="utf-8")
+            (EVIDENCE_CORPUS_DIR / "vectors" / "wire-admission.json").read_text(
+                encoding="utf-8"
+            )
         )
         parity = json.loads(PARITY_CASES_PATH.read_text(encoding="utf-8"))
         cases = list(wire_doc["cases"]) + list(parity["extra_wire_cases"])
@@ -530,7 +580,9 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
             raw_by_path.append((path, raw, admitted.digest))
         for path, raw, wire_digest in raw_by_path:
             with self.subTest(example=path.name):
-                validated = sysprims.admit_and_validate_report(raw, input_reports=report_inputs)
+                validated = sysprims.admit_and_validate_report(
+                    raw, input_reports=report_inputs
+                )
                 self.assertEqual(validated.digest, wire_digest)
 
         parity = json.loads(PARITY_CASES_PATH.read_text(encoding="utf-8"))
@@ -556,7 +608,9 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
                     with self.assertRaises(sysprims.EvidenceError):
                         sysprims.admit_and_validate_report(raw, input_reports=inputs)
                 elif expected == "accept":
-                    admitted = sysprims.admit_and_validate_report(raw, input_reports=inputs)
+                    admitted = sysprims.admit_and_validate_report(
+                        raw, input_reports=inputs
+                    )
                     self.assertTrue(admitted.digest.startswith("sha256:"))
                 else:
                     with self.assertRaises(sysprims.EvidenceError) as ctx:
@@ -572,7 +626,9 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
             expected = case["expected"]
             with self.subTest(dag_case=cid):
                 if expected == "accept":
-                    admitted = sysprims.admit_and_validate_report(raw, input_reports=inputs)
+                    admitted = sysprims.admit_and_validate_report(
+                        raw, input_reports=inputs
+                    )
                     self.assertTrue(admitted.digest.startswith("sha256:"))
                 elif cid == "cycle-reject":
                     # A synthetic SHA-256 cycle cannot have self-consistent digests; full
@@ -588,7 +644,10 @@ class EvidenceRequestConformanceTests(unittest.TestCase):
     def test_identity_evidence_v0_host_comparison_vectors(self) -> None:
         doc = json.loads(
             (
-                EVIDENCE_CORPUS_DIR / "profiles" / "host-identifier" / "comparison-cases.json"
+                EVIDENCE_CORPUS_DIR
+                / "profiles"
+                / "host-identifier"
+                / "comparison-cases.json"
             ).read_text(encoding="utf-8")
         )
         cases = doc["cases"]

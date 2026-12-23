@@ -193,7 +193,9 @@ test("signal conformance vectors (4-language parity)", () => {
 	assert.equal(constants.signals_common.SIGALRM, SIGALRM);
 	assert.equal(constants.signals_common.SIGTERM, SIGTERM);
 	const platKey =
-		os.platform() === "darwin" || os.platform() === "freebsd" ? os.platform() : "other";
+		os.platform() === "darwin" || os.platform() === "freebsd"
+			? os.platform()
+			: "other";
 	assert.equal(constants.signals_platform[platKey].SIGUSR1, SIGUSR1);
 	assert.equal(constants.signals_platform[platKey].SIGUSR2, SIGUSR2);
 
@@ -359,7 +361,10 @@ test("lone surrogates never match a signal name or start identity", async () => 
 	});
 	const ch = openProcessHandle(child.pid);
 	try {
-		assert.throws(() => killByName(child.pid as number, "TERM\ud800"), isInvalid);
+		assert.throws(
+			() => killByName(child.pid as number, "TERM\ud800"),
+			isInvalid,
+		);
 		if (process.platform !== "win32") {
 			assert.throws(
 				() => killGroupByName(child.pid as number, "TERM\ud800"),

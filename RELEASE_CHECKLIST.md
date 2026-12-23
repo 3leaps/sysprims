@@ -255,12 +255,14 @@ release execution in this order:
    local `dist/release`, promotes the draft, and requires `.draft == false && .immutable == true`),
    then download and verify the published immutable release into `dist/published`
    with `make release-stage-published`.
-4. Export `SYSPRIMS_CARGO_TOKEN_FILE=/path/to/crates-io.token` (with
+4. Confirm you are still on the detached tag checkout
+   (`git switch --detach "$SYSPRIMS_RELEASE_TAG"`), export
+   `SYSPRIMS_CARGO_TOKEN_FILE=/path/to/crates-io.token` (with
    `CARGO_REGISTRY_TOKEN` and `CARGO_REGISTRIES_CRATES_IO_TOKEN` unset;
-   `publish-new` scope is not required unless adding a new crate) and publish the
-   eight crates.io library crates in dependency order with
-   `make release-crates-publish` (from this detached tag checkout; fails fast if
-   `SYSPRIMS_CARGO_TOKEN_FILE` is missing or empty).
+   `publish-new` scope is not required unless adding a new crate), and publish
+   the eight crates.io library crates in dependency order with
+   `make release-crates-publish` (fails fast if `SYSPRIMS_CARGO_TOKEN_FILE` is
+   missing or empty).
 5. When the plan marks Python and/or TypeScript `publish`, run
    `make release-publish-registries` (dry-run default `DRY_RUN=true` first, then
    `make release-publish-registries DRY_RUN=false`) to verify the remote tags and
@@ -271,6 +273,8 @@ release execution in this order:
    verify crates.io, Go module proxy, PyPI (including PEP 740 provenance
    attestations), and npm (including Sigstore SLSA v1 provenance attestations
    and byte identity across all eight `@3leaps/sysprims*` packages).
+7. Re-attach your local checkout to `main` when post-tag verification is
+   complete: `git switch main`.
 
 If any step fails or produces unexpected artifacts, pause before moving to the
 next step.
@@ -295,7 +299,7 @@ next step.
     linux-amd64-musl, linux-arm64, linux-arm64-musl, windows-amd64,
     windows-arm64)
   - SBOM (sbom-X.Y.Z.cdx.json)
-  - Five Python `cp310-abi3` wheels + sdist (`sysprims-X.Y.Z-*.whl`, `sysprims-X.Y.Z.tar.gz`)
+  - Eight Python `cp310-abi3` wheels + sdist (`sysprims-X.Y.Z-*.whl`, `sysprims-X.Y.Z.tar.gz`)
   - Eight npm tarballs (`3leaps-sysprims*-X.Y.Z.tgz`)
   - Licenses (LICENSE-MIT, LICENSE-APACHE)
 
@@ -314,9 +318,10 @@ intended release commit. The principal or Echo lead must explicitly cue the
 upload. Token and owners stay out of the tree.
 
 `make release-check` / `cargo package --workspace --no-verify` creates local
-tarballs. It does **not** publish anything to crates.io. On the first
-publication of these crate names, dependent build verification happens in the
-cued publish sequence after predecessor crates are indexed.
+tarballs. It does **not** publish anything to crates.io. For **every** new
+version, dependent crates cannot resolve the new version from crates.io during a
+standalone `cargo publish --dry-run` until their predecessor workspace crates
+have actually been published and indexed in the cued publish sequence.
 
 What gets published:
 
@@ -346,19 +351,27 @@ Publish from a clean detached checkout of the tag. The order comes from
 `config/release/publishable-crates.txt` and is checked against the workspace
 dependency graph (`make release-crates-list`).
 
+**Important:** Always detach HEAD at the release tag before publishing crates
+(`release-crates-publish` refuses an untagged commit):
+
 ```bash
 git switch --detach "$SYSPRIMS_RELEASE_TAG"
 unset CARGO_REGISTRY_TOKEN CARGO_REGISTRIES_CRATES_IO_TOKEN
 export SYSPRIMS_CARGO_TOKEN_FILE=/path/to/crates-io.token
-make release-crates-dry-run     # per-crate cargo publish --dry-run, nothing uploaded
+# Optional: make release-crates-dry-run (writes no state for publish, and
+# dependent crates will fail for every new version until predecessors are indexed)
 make release-crates-publish     # one confirmed upload per crate, waits for the index
 ```
 
-- [ ] Run the dry run, then the cued publish. Each crate is uploaded only after
-      you type its name, and the next one waits until it is on the index.
-      Already-published crates are skipped, so a rerun resumes in order.
-- [ ] On the first upload of a crate name, expect standalone dry-runs for
-      dependent crates to fail until predecessor crates are actually indexed.
+- [ ] Run the cued publish (`make release-crates-publish`). Each crate is
+      uploaded only after you type its name, and the next one waits until it is
+      on the index. Already-published crates are skipped, so a rerun resumes in
+      order.
+- [ ] `make release-crates-dry-run` is **optional** — it produces no state
+      consumed by `make release-crates-publish`, and for **every** new release
+      version it will fail on dependent crates (`sysprims-core` onward) until
+      their predecessor crates are actually published and indexed on crates.io
+      (only leaf crates such as `sysprims-catalog` pass before upload).
 - [ ] Do **not** `cargo publish -p sysprims-cli` or `sysprims-ts-napi`.
 
 Negative control:
@@ -608,6 +621,8 @@ npm trust github <pkg> \
 - [ ] Verify checksums match: download and verify locally
 - [ ] Test binary: download and run `sysprims --version`
 - [ ] Verify signatures with public keys
+- [ ] Return your local checkout from the detached tag back to `main`:
+      `git switch main`
 
 ### Binary Verification Example
 

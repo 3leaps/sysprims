@@ -246,7 +246,9 @@ def load_pin() -> dict[str, str]:
     for k, pattern in PIN_FORMAT.items():
         if not pattern.fullmatch(pin[k]):
             fail(f"PIN: {k} {pin[k]!r} is malformed")
-    manifest = "sha256:" + hashlib.sha256((SRC / "MANIFEST.json").read_bytes()).hexdigest()
+    manifest = (
+        "sha256:" + hashlib.sha256((SRC / "MANIFEST.json").read_bytes()).hexdigest()
+    )
     if pin["manifest_digest"] != manifest:
         fail(f"PIN: manifest_digest {pin['manifest_digest']} != vendored {manifest}")
     return pin
@@ -268,7 +270,9 @@ def validate_signals(doc: dict) -> dict:
     if doc["contract_id"] != "contract:process-catalog/v0/signals":
         fail(f"signals: contract_id {doc['contract_id']!r}")
     check_leaves(doc, "signals")
-    if not SEMVER.fullmatch(need_str(doc["catalog_version"], "signals.catalog_version")):
+    if not SEMVER.fullmatch(
+        need_str(doc["catalog_version"], "signals.catalog_version")
+    ):
         fail(f"signals: catalog_version {doc['catalog_version']!r} is not x.y.z")
 
     events = doc["windows_console_events"]
@@ -426,7 +430,9 @@ def validate_exit_codes(doc: dict, signals: dict) -> dict:
     if doc["contract_id"] != "contract:process-catalog/v0/exit-codes":
         fail(f"exit-codes: contract_id {doc['contract_id']!r}")
     check_leaves(doc, "exit-codes")
-    if not SEMVER.fullmatch(need_str(doc["catalog_version"], "exit-codes.catalog_version")):
+    if not SEMVER.fullmatch(
+        need_str(doc["catalog_version"], "exit-codes.catalog_version")
+    ):
         fail(f"exit-codes: catalog_version {doc['catalog_version']!r} is not x.y.z")
     sig_by_id = {s["id"]: s for s in signals["signals"]}
 
@@ -646,12 +652,20 @@ def validate_exit_codes(doc: dict, signals: dict) -> dict:
             fail(f"exit code {e['code']}: name {e['name']} is reserved")
         g = go_exit_const(e["name"])
         if g in RESERVED_GO_EXIT_NAMES or g in go_names:
-            fail(f"exit code {e['code']}: Go name {g} collides ({go_names.get(g, 'reserved')})")
+            fail(
+                f"exit code {e['code']}: Go name {g} collides ({go_names.get(g, 'reserved')})"
+            )
         go_names[g] = e["name"]
     # Invertibility is a two-sided claim: an invertible mapping is exact and
     # the opposite direction maps the same pair back, also invertible.
-    b2f = {m["bsd_code"]: m for m in bsd["bsd_to_fulmen"] if m["disposition"] == "mapped"}
-    f2b = {m["fulmen_code"]: m for m in bsd["fulmen_to_bsd"] if m["disposition"] == "mapped"}
+    b2f = {
+        m["bsd_code"]: m for m in bsd["bsd_to_fulmen"] if m["disposition"] == "mapped"
+    }
+    f2b = {
+        m["fulmen_code"]: m
+        for m in bsd["fulmen_to_bsd"]
+        if m["disposition"] == "mapped"
+    }
     for table, rows, back, src_key, dst_key in (
         ("bsd_to_fulmen", b2f, f2b, "bsd_code", "fulmen_code"),
         ("fulmen_to_bsd", f2b, b2f, "fulmen_code", "bsd_code"),

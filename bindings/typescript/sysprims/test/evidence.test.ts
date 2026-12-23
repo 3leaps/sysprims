@@ -55,7 +55,11 @@ const REQUEST_CORPUS_DIR = path.join(
 );
 
 function decodeHexOpt(value: unknown): Uint8Array | null {
-	if (typeof value !== "string" || value.length === 0 || value.length % 2 !== 0) {
+	if (
+		typeof value !== "string" ||
+		value.length === 0 ||
+		value.length % 2 !== 0
+	) {
 		return null;
 	}
 	if (!/^[0-9a-fA-F]+$/.test(value)) {
@@ -398,8 +402,7 @@ test("builder, InMemoryReplayStore atomicity, owned callback buffers, and fail-c
 				replay_store: new InMemoryReplayStore(),
 			}),
 		(err: unknown) =>
-			err instanceof EvidenceError &&
-			err.code === "proof-verifier-unavailable",
+			err instanceof EvidenceError && err.code === "proof-verifier-unavailable",
 	);
 });
 
@@ -663,7 +666,9 @@ test("portable report admission and live OS observation", () => {
 				);
 				hostScope = fixtureHostScope;
 			} else {
-				assert.fail("expected established host composite on non-Linux Unix host");
+				assert.fail(
+					"expected established host composite on non-Linux Unix host",
+				);
 			}
 		} else if (overmounted) {
 			// Unprivileged OCI containers that have /etc/machine-id (e.g. manylinux2014)
@@ -696,7 +701,10 @@ test("portable report admission and live OS observation", () => {
 			const obs = observeProcess(process.pid, hostScope);
 			const rep = buildObservationReport(obs);
 			assert.ok(rep.digest.startsWith("sha256:"));
-			assert.equal((rep.value as Record<string, unknown>).contract, "identity-evidence/v0");
+			assert.equal(
+				(rep.value as Record<string, unknown>).contract,
+				"identity-evidence/v0",
+			);
 			const verdict = compareNativeObservations(obs, obs, {
 				baseline_host_scope_trusted: true,
 				candidate_host_scope_trusted: true,

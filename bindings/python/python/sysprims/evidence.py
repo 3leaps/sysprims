@@ -13,8 +13,12 @@ from . import _sysprims as _native
 BytesInput = Union[bytes, bytearray, memoryview, str]
 
 IDENTITY_EVIDENCE_CONTRACT: Final[str] = _native.IDENTITY_EVIDENCE_CONTRACT
-IDENTITY_EVIDENCE_REQUEST_CONTRACT: Final[str] = _native.IDENTITY_EVIDENCE_REQUEST_CONTRACT
-IDENTITY_EVIDENCE_REQUEST_PROFILE_ID: Final[str] = _native.IDENTITY_EVIDENCE_REQUEST_PROFILE_ID
+IDENTITY_EVIDENCE_REQUEST_CONTRACT: Final[str] = (
+    _native.IDENTITY_EVIDENCE_REQUEST_CONTRACT
+)
+IDENTITY_EVIDENCE_REQUEST_PROFILE_ID: Final[str] = (
+    _native.IDENTITY_EVIDENCE_REQUEST_PROFILE_ID
+)
 IDENTITY_EVIDENCE_REQUEST_SCHEMA_REVISION: Final[str] = (
     _native.IDENTITY_EVIDENCE_REQUEST_SCHEMA_REVISION
 )
@@ -107,7 +111,9 @@ class InMemoryReplayStore:
         self._raw = _native.RawInMemoryReplayStore()
 
 
-def _to_bytes(data: BytesInput, label: str, err_code: str = "request-wire-invalid") -> bytes:
+def _to_bytes(
+    data: BytesInput, label: str, err_code: str = "request-wire-invalid"
+) -> bytes:
     if isinstance(data, bytes):
         return data
     if isinstance(data, (bytearray, memoryview)):
@@ -116,11 +122,17 @@ def _to_bytes(data: BytesInput, label: str, err_code: str = "request-wire-invali
         try:
             return data.encode("utf-8", errors="strict")
         except UnicodeEncodeError as exc:
-            raise EvidenceError(err_code, f"{label} is not valid UTF-8: {exc}") from None
-    raise TypeError(f"{label} must be bytes, bytearray, memoryview, or str, not {type(data).__name__}")
+            raise EvidenceError(
+                err_code, f"{label} is not valid UTF-8: {exc}"
+            ) from None
+    raise TypeError(
+        f"{label} must be bytes, bytearray, memoryview, or str, not {type(data).__name__}"
+    )
 
 
-def _to_optional_bytes(data: bytes | bytearray | memoryview | None, label: str) -> bytes | None:
+def _to_optional_bytes(
+    data: bytes | bytearray | memoryview | None, label: str
+) -> bytes | None:
     if data is None:
         return None
     if isinstance(data, bytes):
@@ -130,7 +142,9 @@ def _to_optional_bytes(data: bytes | bytearray | memoryview | None, label: str) 
     raise TypeError(f"{label} must be bytes-like or None, not {type(data).__name__}")
 
 
-def _to_mapping_json_str(value: Mapping[str, Any], label: str, err_code: str = "request-wire-invalid") -> str:
+def _to_mapping_json_str(
+    value: Mapping[str, Any], label: str, err_code: str = "request-wire-invalid"
+) -> str:
     if not isinstance(value, Mapping):
         raise TypeError(f"{label} must be a mapping, not {type(value).__name__}")
     try:
@@ -140,7 +154,9 @@ def _to_mapping_json_str(value: Mapping[str, Any], label: str, err_code: str = "
     try:
         rendered.encode("utf-8", errors="strict")
     except UnicodeEncodeError as exc:
-        raise EvidenceError(err_code, f"{label} contains invalid UTF-8 / lone surrogate: {exc}") from None
+        raise EvidenceError(
+            err_code, f"{label} contains invalid UTF-8 / lone surrogate: {exc}"
+        ) from None
     return rendered
 
 
@@ -183,7 +199,9 @@ def _extract_replay_store(
         return None, None
     if isinstance(replay_store, InMemoryReplayStore):
         return replay_store._raw, None
-    claim_attr = getattr(replay_store, "atomic_claim", None) or getattr(replay_store, "claim", None)
+    claim_attr = getattr(replay_store, "atomic_claim", None) or getattr(
+        replay_store, "claim", None
+    )
     if callable(claim_attr):
         return None, claim_attr
     if callable(replay_store):
@@ -193,7 +211,9 @@ def _extract_replay_store(
     )
 
 
-def _serialize_admission_context(context: Mapping[str, Any]) -> tuple[
+def _serialize_admission_context(
+    context: Mapping[str, Any],
+) -> tuple[
     str,
     bytes | None,
     bytes | None,
@@ -203,8 +223,12 @@ def _serialize_admission_context(context: Mapping[str, Any]) -> tuple[
 ]:
     if not isinstance(context, Mapping):
         raise TypeError(f"context must be a mapping, not {type(context).__name__}")
-    supplied_pubkey = _to_optional_bytes(context.get("supplied_public_key"), "supplied_public_key")
-    supplied_sig = _to_optional_bytes(context.get("supplied_signature"), "supplied_signature")
+    supplied_pubkey = _to_optional_bytes(
+        context.get("supplied_public_key"), "supplied_public_key"
+    )
+    supplied_sig = _to_optional_bytes(
+        context.get("supplied_signature"), "supplied_signature"
+    )
     verifier = context.get("verifier")
     if verifier is not None and not callable(verifier):
         raise TypeError("context['verifier'] must be callable or None")
@@ -227,7 +251,9 @@ def _serialize_admission_context(context: Mapping[str, Any]) -> tuple[
     if context.get("accepted_suites") is not None:
         wire_ctx["accepted_suites"] = list(context["accepted_suites"])
     if context.get("accepted_key_representations") is not None:
-        wire_ctx["accepted_key_representations"] = list(context["accepted_key_representations"])
+        wire_ctx["accepted_key_representations"] = list(
+            context["accepted_key_representations"]
+        )
     if context.get("max_fresh_value_seconds") is not None:
         wire_ctx["max_fresh_value_seconds"] = context["max_fresh_value_seconds"]
     if context.get("max_future_skew_seconds") is not None:
@@ -271,7 +297,9 @@ def admit_and_validate_report(
         else None
     )
     try:
-        return _unwrap_wire(_native.evidence_admit_and_validate_report(data, inputs_json))
+        return _unwrap_wire(
+            _native.evidence_admit_and_validate_report(data, inputs_json)
+        )
     except _native.RawEvidenceError as exc:
         _raise_raw(exc)
         raise AssertionError("unreachable")
@@ -293,7 +321,9 @@ def compare_host_identifiers(
     )
     try:
         out: dict[str, str] = json.loads(
-            _native.evidence_compare_host_identifiers(left_json, right_json, policy_json)
+            _native.evidence_compare_host_identifiers(
+                left_json, right_json, policy_json
+            )
         )
         return out
     except _native.RawEvidenceError as exc:
@@ -313,12 +343,18 @@ def compare_native_observations(
     cand_json = _to_mapping_json_str(candidate, "candidate", "invalid-observation")
     pol_json = _to_mapping_json_str(policy, "policy", "invalid-evaluation-policy")
     prof_json = (
-        _to_mapping_json_str(accepted_profile, "accepted_profile", "invalid-evaluation-policy")
+        _to_mapping_json_str(
+            accepted_profile, "accepted_profile", "invalid-evaluation-policy"
+        )
         if accepted_profile is not None
         else None
     )
     try:
-        return str(_native.evidence_compare_native_observations(base_json, cand_json, pol_json, prof_json))
+        return str(
+            _native.evidence_compare_native_observations(
+                base_json, cand_json, pol_json, prof_json
+            )
+        )
     except _native.RawEvidenceError as exc:
         _raise_raw(exc)
         raise AssertionError("unreachable")
@@ -355,14 +391,20 @@ def is_valid_fresh_value_token(value: str) -> bool:
     return bool(_native.evidence_is_valid_fresh_value_token(value))
 
 
-def compute_public_key_digest(rep_profile_id: str, canonical_pubkey_bytes: bytes | bytearray | memoryview) -> str:
+def compute_public_key_digest(
+    rep_profile_id: str, canonical_pubkey_bytes: bytes | bytearray | memoryview
+) -> str:
     """Compute the domain-separated `session_key.public_key_digest`."""
     if not isinstance(rep_profile_id, str):
-        raise TypeError(f"rep_profile_id must be str, not {type(rep_profile_id).__name__}")
+        raise TypeError(
+            f"rep_profile_id must be str, not {type(rep_profile_id).__name__}"
+        )
     key_bytes = _to_optional_bytes(canonical_pubkey_bytes, "canonical_pubkey_bytes")
     assert key_bytes is not None
     try:
-        return str(_native.evidence_compute_public_key_digest(rep_profile_id, key_bytes))
+        return str(
+            _native.evidence_compute_public_key_digest(rep_profile_id, key_bytes)
+        )
     except _native.RawEvidenceError as exc:
         _raise_raw(exc)
         raise AssertionError("unreachable")
@@ -382,7 +424,9 @@ def build_possession_proof_transcript(request: Mapping[str, Any]) -> AdmittedWir
     """Construct the canonical possession-proof signing transcript and its `sha256:` digest."""
     req_json = _to_mapping_json_str(request, "request")
     try:
-        return _unwrap_wire(_native.evidence_build_possession_proof_transcript(req_json))
+        return _unwrap_wire(
+            _native.evidence_build_possession_proof_transcript(req_json)
+        )
     except _native.RawEvidenceError as exc:
         _raise_raw(exc)
         raise AssertionError("unreachable")
@@ -392,13 +436,17 @@ def build_identity_evidence_request(request_input: Mapping[str, Any]) -> Admitte
     """Build and wire-admit a canonical `identity-evidence-request/v0` envelope."""
     input_json = _to_mapping_json_str(request_input, "request_input")
     try:
-        return _unwrap_wire(_native.evidence_build_identity_evidence_request(input_json))
+        return _unwrap_wire(
+            _native.evidence_build_identity_evidence_request(input_json)
+        )
     except _native.RawEvidenceError as exc:
         _raise_raw(exc)
         raise AssertionError("unreachable")
 
 
-def admit_identity_evidence_request(raw: BytesInput, context: Mapping[str, Any]) -> AdmittedRequest:
+def admit_identity_evidence_request(
+    raw: BytesInput, context: Mapping[str, Any]
+) -> AdmittedRequest:
     """Evaluate and fail-closed admit raw UTF-8 JSON `identity-evidence-request/v0` bytes.
 
     `context["profile_methods"]` maps `"<profile_id>@<sha256:revision>"` strings
@@ -406,7 +454,9 @@ def admit_identity_evidence_request(raw: BytesInput, context: Mapping[str, Any])
     expected evidence method string.
     """
     data = _to_bytes(raw, "raw", "request-wire-invalid")
-    ctx_json, pubkey, sig, verifier, builtin_store, custom_claim = _serialize_admission_context(context)
+    ctx_json, pubkey, sig, verifier, builtin_store, custom_claim = (
+        _serialize_admission_context(context)
+    )
     try:
         return _unwrap_admitted_request(
             _native.evidence_admit_identity_evidence_request(
@@ -435,7 +485,9 @@ def admit_identity_evidence_request_value(
     expected evidence method string.
     """
     req_json = _to_mapping_json_str(request, "request")
-    ctx_json, pubkey, sig, verifier, builtin_store, custom_claim = _serialize_admission_context(context)
+    ctx_json, pubkey, sig, verifier, builtin_store, custom_claim = (
+        _serialize_admission_context(context)
+    )
     try:
         return _unwrap_admitted_request(
             _native.evidence_admit_identity_evidence_request_value(
@@ -458,7 +510,9 @@ def admit_identity_evidence_request_value(
 # ============================================================================
 
 
-def collect_host_identifier(options: Mapping[str, Any] | None = None) -> CollectedHostEvidence:
+def collect_host_identifier(
+    options: Mapping[str, Any] | None = None,
+) -> CollectedHostEvidence:
     """Collect live observation-only `host-identifier:v0` evidence and report envelope."""
     opts_json = (
         _to_mapping_json_str(options, "options", "invalid-options")
@@ -466,7 +520,9 @@ def collect_host_identifier(options: Mapping[str, Any] | None = None) -> Collect
         else None
     )
     try:
-        canon_report, canon_payload, body_json = _native.evidence_collect_host_identifier(opts_json)
+        canon_report, canon_payload, body_json = (
+            _native.evidence_collect_host_identifier(opts_json)
+        )
     except _native.RawEvidenceError as exc:
         _raise_raw(exc)
         raise AssertionError("unreachable")
@@ -496,8 +552,8 @@ def collect_process_identifier(
         else None
     )
     try:
-        canon_report, canon_payload, body_json = _native.evidence_collect_process_identifier(
-            pid, opts_json
+        canon_report, canon_payload, body_json = (
+            _native.evidence_collect_process_identifier(pid, opts_json)
         )
     except _native.RawEvidenceError as exc:
         _raise_raw(exc)
@@ -531,7 +587,9 @@ def observe_process(
         else None
     )
     try:
-        out: dict[str, Any] = json.loads(_native.evidence_observe_process(pid, scope_json, opts_json))
+        out: dict[str, Any] = json.loads(
+            _native.evidence_observe_process(pid, scope_json, opts_json)
+        )
         return out
     except _native.RawEvidenceError as exc:
         _raise_raw(exc)
@@ -550,7 +608,9 @@ def build_observation_report(
         else None
     )
     try:
-        return _unwrap_wire(_native.evidence_build_observation_report(obs_json, meta_json))
+        return _unwrap_wire(
+            _native.evidence_build_observation_report(obs_json, meta_json)
+        )
     except _native.RawEvidenceError as exc:
         _raise_raw(exc)
         raise AssertionError("unreachable")
