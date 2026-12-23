@@ -34,8 +34,8 @@ jobs:
           # SIGPIPE under pipefail on large diffs).
           patterns=(
             '^bindings/typescript/sysprims/'
-            '^crates/sysprims-(core|proc|session|signal|timeout)/'
-            '^testdata/conformance/(proc|signal|session|timeout)/'
+            '^crates/sysprims-(catalog|core|evidence|proc|recurrence|session|signal|timeout)/'
+            '^testdata/conformance/(catalog|proc|session|signal|signal-manager|timeout)/'
             '^Cargo\.(lock|toml)$'
             '^\.github/workflows/typescript-bindings\.yml$'
           )

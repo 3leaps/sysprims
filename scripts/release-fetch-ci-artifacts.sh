@@ -27,9 +27,13 @@ if [[ "${1:-}" == --verify ]]; then
 else
 	dest="${1:-dist/release}"
 fi
-for old in RELEASE_RUN_ID RELEASE_RUN_ATTEMPT; do
-	[[ -z "${!old+set}" ]] || die "$old is not accepted; set SYSPRIMS_$old"
+legacy_msg=""
+for old in RELEASE_TAG RELEASE_RUN_ID RELEASE_RUN_ATTEMPT; do
+	if [[ -n "${!old+set}" ]]; then
+		legacy_msg+="${legacy_msg:+; }$old is not accepted; set SYSPRIMS_$old"
+	fi
 done
+[[ -z "$legacy_msg" ]] || die "$legacy_msg"
 tag="${SYSPRIMS_RELEASE_TAG:-}"
 [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || die 'SYSPRIMS_RELEASE_TAG=vX.Y.Z is required'
 for tool in gh jq python3 shasum git; do

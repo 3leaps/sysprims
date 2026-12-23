@@ -208,14 +208,15 @@ def check_manifest_controls() -> None:
 # Local controls beyond the crucible rejects: identifier injection, PIN
 # provenance, and tree shape.
 INJECTIONS = {
-    "signal name": lambda s, e: rename_signal(s, e, "SIGTERM", 'SIGTERM: i32 = 0; //'),
+    "signal name": lambda s, e: rename_signal(s, e, "SIGTERM", "SIGTERM: i32 = 0; //"),
     "signal name newline": lambda s, e: rename_signal(
         s, e, "SIGTERM", "SIGTERM: i32 = 15;\n}\nfn x() {} //"
     ),
     "signal id": lambda s, e: sig_by(s, "usr2").__setitem__("id", "usr2\nx"),
     "signal alias": lambda s, e: sig_by(s, "hup")["aliases"].__setitem__(0, "HUP x"),
     "exit name": lambda s, e: ec_by(e, 125).__setitem__(
-        "name", 'EXIT_TIMEOUT_INTERNAL = 125\n)\nfunc init() { println("x") }\nconst (\n\tQ = 0 //'
+        "name",
+        'EXIT_TIMEOUT_INTERNAL = 125\n)\nfunc init() { println("x") }\nconst (\n\tQ = 0 //',
     ),
     "exit alias": lambda s, e: ec_by(e, 143)["aliases"].__setitem__(0, "EXIT_SIG TERM"),
     "bsd name": lambda s, e: rename_bsd(e, "EX_USAGE", "EX_USAGE;"),
@@ -223,7 +224,9 @@ INJECTIONS = {
 
 
 def f2b(e, code):
-    return next(m for m in e["bsd_sysexits"]["fulmen_to_bsd"] if m["fulmen_code"] == code)
+    return next(
+        m for m in e["bsd_sysexits"]["fulmen_to_bsd"] if m["fulmen_code"] == code
+    )
 
 
 def b2f(e, code):
@@ -238,30 +241,48 @@ def set_partial_invertible(s, e):
 # Schema and semantic violations the validator must refuse even though no
 # crucible reject fixture names them.
 SCHEMA_VIOLATIONS = {
-    "alias with space and glob": lambda s, e: sig_by(s, "term")["aliases"].__setitem__(0, "TE RM*"),
-    "non-ASCII alias": lambda s, e: sig_by(s, "term")["aliases"].__setitem__(0, "T\u00c9RM"),
-    "catalog_version not semver": lambda s, e: s.__setitem__("catalog_version", "not-semver"),
-    "oversized description": lambda s, e: sig_by(s, "term").__setitem__("description", "x" * 5000),
+    "alias with space and glob": lambda s, e: sig_by(s, "term")["aliases"].__setitem__(
+        0, "TE RM*"
+    ),
+    "non-ASCII alias": lambda s, e: sig_by(s, "term")["aliases"].__setitem__(
+        0, "T\u00c9RM"
+    ),
+    "catalog_version not semver": lambda s, e: s.__setitem__(
+        "catalog_version", "not-semver"
+    ),
+    "oversized description": lambda s, e: sig_by(s, "term").__setitem__(
+        "description", "x" * 5000
+    ),
     "control character": lambda s, e: ec_by(e, 1).__setitem__("description", "a\rb"),
     "line separator": lambda s, e: ec_by(e, 1).__setitem__("description", "a\u2028b"),
     "non-string notes": lambda s, e: b2f(e, 64).__setitem__("notes", 7),
-    "non-string compatibility note": lambda s, e: b2f(e, 71)["compatibility_notes"][0].__setitem__(
-        "legacy_behavior", ["x"]
+    "non-string compatibility note": lambda s, e: b2f(e, 71)["compatibility_notes"][
+        0
+    ].__setitem__("legacy_behavior", ["x"]),
+    "kill not sendable": lambda s, e: sig_by(s, "kill")["capabilities"].__setitem__(
+        "sendable", False
     ),
-    "kill not sendable": lambda s, e: sig_by(s, "kill")["capabilities"].__setitem__("sendable", False),
-    "term unsupported on linux": lambda s, e: sig_by(s, "term")["platform_support"].__setitem__(
-        "linux", "unsupported"
+    "term unsupported on linux": lambda s, e: sig_by(s, "term")[
+        "platform_support"
+    ].__setitem__("linux", "unsupported"),
+    "one-sided invertible (73 -> 76)": lambda s, e: f2b(e, 73).__setitem__(
+        "invertible", True
     ),
-    "one-sided invertible (73 -> 76)": lambda s, e: f2b(e, 73).__setitem__("invertible", True),
-    "one-sided non-invertible (64)": lambda s, e: b2f(e, 64).__setitem__("invertible", False),
+    "one-sided non-invertible (64)": lambda s, e: b2f(e, 64).__setitem__(
+        "invertible", False
+    ),
     "partial but invertible": set_partial_invertible,
-    "bidi override in description": lambda s, e: ec_by(e, 1).__setitem__("description", "a\u202eb"),
+    "bidi override in description": lambda s, e: ec_by(e, 1).__setitem__(
+        "description", "a\u202eb"
+    ),
     "Go name collision (EXIT_FOO_1 / EXIT_FOO1)": lambda s, e: (
         ec_by(e, 10).__setitem__("name", "EXIT_FOO1"),
         ec_by(e, 11).__setitem__("name", "EXIT_FOO_1"),
     ),
     "reserved Rust name": lambda s, e: ec_by(e, 10).__setitem__("name", "EXIT_CODES"),
-    "reserved Go name": lambda s, e: ec_by(e, 10).__setitem__("name", "EXIT_CODES_CATALOG_VERSION"),
+    "reserved Go name": lambda s, e: ec_by(e, 10).__setitem__(
+        "name", "EXIT_CODES_CATALOG_VERSION"
+    ),
 }
 
 
@@ -359,9 +380,13 @@ def check_local_controls() -> None:
         "repository": pin_text.replace(
             "https://github.com/3leaps/crucible", "https://evil.example"
         ),
-        "commit": re.sub(r"crucible_commit [0-9a-f]{40}", "crucible_commit 0000", pin_text),
+        "commit": re.sub(
+            r"crucible_commit [0-9a-f]{40}", "crucible_commit 0000", pin_text
+        ),
         "digest": re.sub(
-            r"manifest_digest sha256:[0-9a-f]{64}", "manifest_digest sha256:" + "0" * 64, pin_text
+            r"manifest_digest sha256:[0-9a-f]{64}",
+            "manifest_digest sha256:" + "0" * 64,
+            pin_text,
         ),
     }
     with tempfile.TemporaryDirectory() as tmp:
@@ -382,7 +407,9 @@ def check_local_controls() -> None:
     # Tree shape: nested MANIFEST.json/PIN, symlinks, and FIFOs are refused.
     verify = ROOT / "scripts/process-catalog-verify.py"
     shapes = {
-        "nested MANIFEST.json": lambda w: (w / "rejects/MANIFEST.json").write_text("{}"),
+        "nested MANIFEST.json": lambda w: (w / "rejects/MANIFEST.json").write_text(
+            "{}"
+        ),
         "nested PIN": lambda w: (w / "vectors/PIN").write_text("x"),
         "empty directory": lambda w: (w / "vectors/evil.json").mkdir(),
         "symlinked artifact": lambda w: (

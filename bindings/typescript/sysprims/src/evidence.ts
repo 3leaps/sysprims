@@ -642,9 +642,7 @@ export function computePublicKeyDigest(
 	}
 	const buf = Buffer.from(Uint8Array.from(canonicalPubkeyBytes));
 	const lib = loadSysprims();
-	const res = unwrapResult(
-		lib.sysprimsEvidenceComputePublicKeyDigest(id, buf),
-	);
+	const res = unwrapResult(lib.sysprimsEvidenceComputePublicKeyDigest(id, buf));
 	return res.data as string;
 }
 
