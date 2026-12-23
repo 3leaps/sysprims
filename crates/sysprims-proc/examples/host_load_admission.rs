@@ -3,9 +3,10 @@
 //! Example consumer-owned admission gate built on `sysprims_proc::host_load()`.
 //!
 //! `sysprims` emits raw, honest platform and caller-cgroup observations without
-//! embedding admission thresholds or cross-OS scalar projections. Callers own
-//! their policy thresholds and explicitly decide whether missing (`None`)
-//! signals defer work or fall back to another signal.
+//! embedding admission thresholds or cross-OS scalar projections. Host-wide
+//! metrics (`cpu`, `memory`, `pressure`) and local caller cgroup v2 limits
+//! (`cgroup`) have distinct scopes and are evaluated independently — system
+//! load average is never divided by local cgroup CPU quota.
 
 use sysprims_proc::{host_load, HostCgroupLimit, HostLoadSnapshot, HostMemoryPressureLevel};
 
@@ -17,22 +18,25 @@ enum AdmissionDecision {
 
 #[derive(Debug, Clone)]
 struct AdmissionPolicy {
-    /// Maximum 1-minute load average per effective CPU (Unix / Linux).
-    max_load_per_cpu: f64,
-    /// Minimum required available host or cgroup memory in bytes.
+    /// Maximum host 1-minute load average per host logical CPU (Unix / Linux).
+    max_host_load_per_logical_cpu: f64,
+    /// Minimum local cgroup v2 CPU bandwidth budget in cores (`quota_us / period_us`).
+    min_cgroup_cpu_quota_cores: f64,
+    /// Minimum required available host or cgroup memory headroom in bytes.
     min_headroom_bytes: u64,
     /// Maximum Windows physical memory load percentage (`0.0..=100.0`).
     max_windows_memory_load_pct: f64,
     /// Maximum Linux memory PSI `some.avg10` stall percentage (`0.0..=100.0`).
     max_linux_memory_psi_some_avg10: f64,
-    /// When true, missing memory headroom signals defer rather than admit.
+    /// When true, missing memory headroom/pressure signals defer rather than admit.
     require_memory_signal: bool,
 }
 
 impl Default for AdmissionPolicy {
     fn default() -> Self {
         Self {
-            max_load_per_cpu: 1.5,
+            max_host_load_per_logical_cpu: 1.5,
+            min_cgroup_cpu_quota_cores: 0.25,
             min_headroom_bytes: 256 * 1024 * 1024, // 256 MiB
             max_windows_memory_load_pct: 90.0,
             max_linux_memory_psi_some_avg10: 25.0,
@@ -41,67 +45,71 @@ impl Default for AdmissionPolicy {
     }
 }
 
-fn effective_cpu_capacity(snapshot: &HostLoadSnapshot) -> Option<f64> {
-    let host_cpus = snapshot.cpu.logical_cpus.map(f64::from);
-    let cgroup_cpus = snapshot.cgroup.as_ref().and_then(|cg| {
-        let cpu_max = cg.cpu_max.as_ref()?;
-        match cpu_max.quota_us {
-            HostCgroupLimit::Max => None,
-            HostCgroupLimit::Finite(quota_us) => {
-                Some((quota_us as f64) / (cpu_max.period_us as f64))
-            }
-        }
-    });
-
-    match (host_cpus, cgroup_cpus) {
-        (Some(h), Some(c)) => Some(h.min(c)),
-        (Some(h), None) => Some(h),
-        (None, Some(c)) => Some(c),
-        (None, None) => None,
-    }
-}
-
 fn evaluate_admission(snapshot: &HostLoadSnapshot, policy: &AdmissionPolicy) -> AdmissionDecision {
-    // 1. CPU saturation check (Unix load average normalized by effective CPU ceiling).
+    // 1. Host-wide scheduler saturation check (host load normalized by host logical CPUs only).
     if let Some(load_avg) = snapshot.cpu.load_avg {
-        match effective_cpu_capacity(snapshot) {
-            Some(cpus) if cpus > 0.0 => {
-                let ratio = load_avg.one / cpus;
-                if ratio > policy.max_load_per_cpu {
+        match snapshot.cpu.logical_cpus {
+            Some(host_cpus) if host_cpus > 0 => {
+                let ratio = load_avg.one / f64::from(host_cpus);
+                if ratio > policy.max_host_load_per_logical_cpu {
                     return AdmissionDecision::Defer {
                         reason: format!(
-                            "1m load/cpu ratio {:.2} exceeds threshold {:.2}",
-                            ratio, policy.max_load_per_cpu
+                            "host 1m load/logical_cpus ratio {:.2} exceeds threshold {:.2}",
+                            ratio, policy.max_host_load_per_logical_cpu
                         ),
                     };
                 }
             }
             _ => {
                 return AdmissionDecision::Defer {
-                    reason: "effective CPU capacity is unavailable or zero".to_string(),
+                    reason: "host logical_cpus is unavailable while evaluating load_avg"
+                        .to_string(),
                 };
             }
         }
     }
 
-    // 2. Caller cgroup v2 memory ceiling check (Linux containers).
+    // 2. Caller cgroup v2 local constraints (evaluated independently of host-wide load).
     if let Some(cg) = snapshot.cgroup.as_ref() {
-        if let (Some(HostCgroupLimit::Finite(max_b)), Some(cur_b)) =
-            (cg.memory_max_bytes, cg.memory_current_bytes)
-        {
-            let remaining = max_b.saturating_sub(cur_b);
-            if remaining < policy.min_headroom_bytes {
-                return AdmissionDecision::Defer {
-                    reason: format!(
-                        "cgroup memory headroom {} B is below required {} B",
-                        remaining, policy.min_headroom_bytes
-                    ),
-                };
+        if let Some(cpu_max) = cg.cpu_max.as_ref() {
+            if let HostCgroupLimit::Finite(quota_us) = cpu_max.quota_us {
+                let quota_cores = (quota_us as f64) / (cpu_max.period_us as f64);
+                if quota_cores < policy.min_cgroup_cpu_quota_cores {
+                    return AdmissionDecision::Defer {
+                        reason: format!(
+                            "caller cgroup cpu.max quota {:.2} cores is below minimum {:.2}",
+                            quota_cores, policy.min_cgroup_cpu_quota_cores
+                        ),
+                    };
+                }
+            }
+        }
+
+        if let Some(HostCgroupLimit::Finite(max_b)) = cg.memory_max_bytes {
+            match cg.memory_current_bytes {
+                Some(cur_b) => {
+                    let remaining = max_b.saturating_sub(cur_b);
+                    if remaining < policy.min_headroom_bytes {
+                        return AdmissionDecision::Defer {
+                            reason: format!(
+                                "caller cgroup memory headroom {} B is below required {} B",
+                                remaining, policy.min_headroom_bytes
+                            ),
+                        };
+                    }
+                }
+                None => {
+                    return AdmissionDecision::Defer {
+                        reason:
+                            "caller cgroup has a finite memory.max but memory.current is unavailable"
+                                .to_string(),
+                    };
+                }
             }
         }
     }
 
-    // 3. Platform-native memory / pressure checks (kept separate per OS).
+    // 3. Platform-native host memory / pressure checks (kept separate per OS).
     let mut observed_memory_signal = false;
 
     if let Some(avail) = snapshot.memory.available_bytes {

@@ -8,7 +8,10 @@
 //! PSI), and the calling process's Linux cgroup v2 limits/usage as separate
 //! observations with structured closed-vocabulary warnings.
 
-use serde::de::{self, Deserializer};
+use std::collections::BTreeMap;
+use std::fmt;
+
+use serde::de::{self, Deserializer, MapAccess, SeqAccess, Visitor};
 use serde::ser::Serializer;
 use serde::{Deserialize, Serialize};
 #[cfg(any(test, not(any(target_os = "linux", target_os = "macos", windows))))]
@@ -16,6 +19,8 @@ use sysprims_core::get_platform;
 use sysprims_core::schema::HOST_LOAD_SNAPSHOT_V1;
 use sysprims_core::time::now_rfc3339;
 use sysprims_core::{SysprimsError, SysprimsResult};
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
 
 use crate::HostMemoryPressureLevel;
 
@@ -360,14 +365,14 @@ impl HostLoadSnapshot {
                 self.schema_id, HOST_LOAD_SNAPSHOT_V1
             )));
         }
-        if self.timestamp.trim().is_empty() {
+        if !is_strict_rfc3339(&self.timestamp) {
             return Err(SysprimsError::invalid_argument(
-                "timestamp must not be empty",
+                "timestamp must be a valid RFC 3339 date-time",
             ));
         }
-        if self.platform.trim().is_empty() {
+        if !matches!(self.platform.as_str(), "linux" | "macos" | "windows") {
             return Err(SysprimsError::invalid_argument(
-                "platform must not be empty",
+                "platform must be one of linux, macos, or windows",
             ));
         }
         if let Some(cpus) = self.cpu.logical_cpus {
@@ -485,11 +490,338 @@ fn validate_psi_stall(stall: &HostPsiStall, label: &str) -> SysprimsResult<()> {
     Ok(())
 }
 
+fn is_strict_rfc3339(raw: &str) -> bool {
+    let b = raw.as_bytes();
+    if b.len() < 20 {
+        return false;
+    }
+    let digits_at = |start: usize, count: usize| -> bool {
+        b.get(start..start + count)
+            .is_some_and(|slice| slice.iter().all(u8::is_ascii_digit))
+    };
+    if !digits_at(0, 4)
+        || b[4] != b'-'
+        || !digits_at(5, 2)
+        || b[7] != b'-'
+        || !digits_at(8, 2)
+        || b[10] != b'T'
+        || !digits_at(11, 2)
+        || b[13] != b':'
+        || !digits_at(14, 2)
+        || b[16] != b':'
+        || !digits_at(17, 2)
+        || &b[17..19] == b"60"
+    {
+        return false;
+    }
+    let mut idx = 19;
+    if idx < b.len() && b[idx] == b'.' {
+        idx += 1;
+        let frac_start = idx;
+        while idx < b.len() && b[idx].is_ascii_digit() {
+            idx += 1;
+        }
+        let frac_len = idx - frac_start;
+        if !(1..=9).contains(&frac_len) {
+            return false;
+        }
+    }
+    let tz_ok = match b.get(idx..) {
+        Some(b"Z") => true,
+        Some([sign, h1, h2, b':', m1, m2])
+            if (*sign == b'+' || *sign == b'-')
+                && h1.is_ascii_digit()
+                && h2.is_ascii_digit()
+                && m1.is_ascii_digit()
+                && m2.is_ascii_digit() =>
+        {
+            let hh = (h1 - b'0') * 10 + (h2 - b'0');
+            let mm = (m1 - b'0') * 10 + (m2 - b'0');
+            hh <= 23 && mm <= 59
+        }
+        _ => false,
+    };
+    tz_ok && OffsetDateTime::parse(raw, &Rfc3339).is_ok()
+}
+
+#[derive(Debug)]
+enum StrictWireValue {
+    Null,
+    Bool,
+    Number,
+    Str,
+    Array(Vec<StrictWireValue>),
+    Object(BTreeMap<String, StrictWireValue>),
+}
+
+impl<'de> Deserialize<'de> for StrictWireValue {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct StrictVisitor;
+
+        impl<'de> Visitor<'de> for StrictVisitor {
+            type Value = StrictWireValue;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("any valid JSON value without duplicate object keys")
+            }
+
+            fn visit_unit<E: de::Error>(self) -> Result<Self::Value, E> {
+                Ok(StrictWireValue::Null)
+            }
+
+            fn visit_bool<E: de::Error>(self, _v: bool) -> Result<Self::Value, E> {
+                Ok(StrictWireValue::Bool)
+            }
+
+            fn visit_i64<E: de::Error>(self, _v: i64) -> Result<Self::Value, E> {
+                Ok(StrictWireValue::Number)
+            }
+
+            fn visit_u64<E: de::Error>(self, _v: u64) -> Result<Self::Value, E> {
+                Ok(StrictWireValue::Number)
+            }
+
+            fn visit_f64<E: de::Error>(self, _v: f64) -> Result<Self::Value, E> {
+                Ok(StrictWireValue::Number)
+            }
+
+            fn visit_str<E: de::Error>(self, _v: &str) -> Result<Self::Value, E> {
+                Ok(StrictWireValue::Str)
+            }
+
+            fn visit_string<E: de::Error>(self, _v: String) -> Result<Self::Value, E> {
+                Ok(StrictWireValue::Str)
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut out = Vec::new();
+                while let Some(elem) = seq.next_element()? {
+                    out.push(elem);
+                }
+                Ok(StrictWireValue::Array(out))
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut out = BTreeMap::new();
+                while let Some((k, v)) = map.next_entry::<String, StrictWireValue>()? {
+                    if out.insert(k.clone(), v).is_some() {
+                        return Err(de::Error::custom(format!(
+                            "duplicate JSON object key {k:?}"
+                        )));
+                    }
+                }
+                Ok(StrictWireValue::Object(out))
+            }
+        }
+
+        deserializer.deserialize_any(StrictVisitor)
+    }
+}
+
+fn require_wire_object<'a>(
+    v: &'a StrictWireValue,
+    expected_keys: &[&str],
+    label: &str,
+) -> SysprimsResult<&'a BTreeMap<String, StrictWireValue>> {
+    let StrictWireValue::Object(obj) = v else {
+        return Err(SysprimsError::invalid_argument(format!(
+            "{label} must be a JSON object"
+        )));
+    };
+    if obj.len() != expected_keys.len() || !expected_keys.iter().all(|k| obj.contains_key(*k)) {
+        return Err(SysprimsError::invalid_argument(format!(
+            "{label} has missing or unexpected keys"
+        )));
+    }
+    Ok(obj)
+}
+
+fn validate_wire_psi_stall(v: &StrictWireValue, label: &str) -> SysprimsResult<()> {
+    let obj = require_wire_object(v, &["avg10", "avg60", "avg300", "total_us"], label)?;
+    for k in ["avg10", "avg60", "avg300"] {
+        if !matches!(obj.get(k), Some(StrictWireValue::Number)) {
+            return Err(SysprimsError::invalid_argument(format!(
+                "{label}.{k} must be a JSON number"
+            )));
+        }
+    }
+    if !matches!(obj.get("total_us"), Some(StrictWireValue::Str)) {
+        return Err(SysprimsError::invalid_argument(format!(
+            "{label}.total_us must be a JSON string"
+        )));
+    }
+    Ok(())
+}
+
+fn validate_strict_wire_shape(root: &StrictWireValue) -> SysprimsResult<()> {
+    let top = require_wire_object(
+        root,
+        &[
+            "schema_id",
+            "timestamp",
+            "platform",
+            "cpu",
+            "memory",
+            "pressure",
+            "cgroup",
+            "warnings",
+        ],
+        "host-load-snapshot",
+    )?;
+    for k in ["schema_id", "timestamp", "platform"] {
+        if !matches!(top.get(k), Some(StrictWireValue::Str)) {
+            return Err(SysprimsError::invalid_argument(format!(
+                "{k} must be a JSON string"
+            )));
+        }
+    }
+
+    let cpu = require_wire_object(&top["cpu"], &["logical_cpus", "load_avg"], "cpu")?;
+    if !matches!(
+        cpu["logical_cpus"],
+        StrictWireValue::Null | StrictWireValue::Number
+    ) {
+        return Err(SysprimsError::invalid_argument(
+            "cpu.logical_cpus must be null or integer",
+        ));
+    }
+    if !matches!(cpu["load_avg"], StrictWireValue::Null) {
+        let la = require_wire_object(
+            &cpu["load_avg"],
+            &["one", "five", "fifteen"],
+            "cpu.load_avg",
+        )?;
+        for k in ["one", "five", "fifteen"] {
+            if !matches!(la.get(k), Some(StrictWireValue::Number)) {
+                return Err(SysprimsError::invalid_argument(format!(
+                    "cpu.load_avg.{k} must be a JSON number"
+                )));
+            }
+        }
+    }
+
+    let mem = require_wire_object(
+        &top["memory"],
+        &["total_bytes", "available_bytes", "available_basis"],
+        "memory",
+    )?;
+    for k in ["total_bytes", "available_bytes", "available_basis"] {
+        if !matches!(mem[k], StrictWireValue::Null | StrictWireValue::Str) {
+            return Err(SysprimsError::invalid_argument(format!(
+                "memory.{k} must be null or string"
+            )));
+        }
+    }
+
+    let pres = require_wire_object(
+        &top["pressure"],
+        &["memory_level", "memory_load_pct", "psi"],
+        "pressure",
+    )?;
+    if !matches!(
+        pres["memory_level"],
+        StrictWireValue::Null | StrictWireValue::Str
+    ) {
+        return Err(SysprimsError::invalid_argument(
+            "pressure.memory_level must be null or string",
+        ));
+    }
+    if !matches!(
+        pres["memory_load_pct"],
+        StrictWireValue::Null | StrictWireValue::Number
+    ) {
+        return Err(SysprimsError::invalid_argument(
+            "pressure.memory_load_pct must be null or number",
+        ));
+    }
+    if !matches!(pres["psi"], StrictWireValue::Null) {
+        let psi = require_wire_object(&pres["psi"], &["cpu", "memory", "io"], "pressure.psi")?;
+        if !matches!(psi["cpu"], StrictWireValue::Null) {
+            let pcpu = require_wire_object(&psi["cpu"], &["some"], "pressure.psi.cpu")?;
+            validate_wire_psi_stall(&pcpu["some"], "pressure.psi.cpu.some")?;
+        }
+        for k in ["memory", "io"] {
+            if !matches!(psi[k], StrictWireValue::Null) {
+                let label = format!("pressure.psi.{k}");
+                let pres_res = require_wire_object(&psi[k], &["some", "full"], &label)?;
+                validate_wire_psi_stall(&pres_res["some"], &format!("{label}.some"))?;
+                if !matches!(pres_res["full"], StrictWireValue::Null) {
+                    validate_wire_psi_stall(&pres_res["full"], &format!("{label}.full"))?;
+                }
+            }
+        }
+    }
+
+    if !matches!(top["cgroup"], StrictWireValue::Null) {
+        let cg = require_wire_object(
+            &top["cgroup"],
+            &[
+                "version",
+                "scope",
+                "cpu_max",
+                "memory_max_bytes",
+                "memory_current_bytes",
+            ],
+            "cgroup",
+        )?;
+        if !matches!(cg["version"], StrictWireValue::Number) {
+            return Err(SysprimsError::invalid_argument(
+                "cgroup.version must be a JSON integer",
+            ));
+        }
+        if !matches!(cg["scope"], StrictWireValue::Str) {
+            return Err(SysprimsError::invalid_argument(
+                "cgroup.scope must be a JSON string",
+            ));
+        }
+        if !matches!(cg["cpu_max"], StrictWireValue::Null) {
+            let cm =
+                require_wire_object(&cg["cpu_max"], &["quota_us", "period_us"], "cgroup.cpu_max")?;
+            for k in ["quota_us", "period_us"] {
+                if !matches!(cm[k], StrictWireValue::Str) {
+                    return Err(SysprimsError::invalid_argument(format!(
+                        "cgroup.cpu_max.{k} must be a JSON string"
+                    )));
+                }
+            }
+        }
+        for k in ["memory_max_bytes", "memory_current_bytes"] {
+            if !matches!(cg[k], StrictWireValue::Null | StrictWireValue::Str) {
+                return Err(SysprimsError::invalid_argument(format!(
+                    "cgroup.{k} must be null or string"
+                )));
+            }
+        }
+    }
+
+    let StrictWireValue::Array(warnings) = &top["warnings"] else {
+        return Err(SysprimsError::invalid_argument(
+            "warnings must be a JSON array",
+        ));
+    };
+    for w in warnings {
+        let w_obj = require_wire_object(w, &["field", "reason"], "warnings[]")?;
+        for k in ["field", "reason"] {
+            if !matches!(w_obj[k], StrictWireValue::Str) {
+                return Err(SysprimsError::invalid_argument(format!(
+                    "warnings[].{k} must be a JSON string"
+                )));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Parse and strictly validate a `host-load-snapshot/v1` JSON string.
 ///
-/// Rejects unknown wire keys, non-canonical `u64` strings, out-of-range
-/// percentages, and inconsistent `available_bytes`/`available_basis` pairs.
+/// Rejects unknown or omitted required wire keys, duplicate JSON object keys,
+/// non-canonical `u64` strings, non-RFC3339 timestamps, unknown platforms,
+/// out-of-range percentages, and inconsistent `available_bytes`/`available_basis` pairs.
 pub fn parse_host_load_snapshot_json(raw: &str) -> SysprimsResult<HostLoadSnapshot> {
+    let wire_shape: StrictWireValue = serde_json::from_str(raw).map_err(|err| {
+        SysprimsError::invalid_argument(format!("invalid host-load-snapshot JSON: {err}"))
+    })?;
+    validate_strict_wire_shape(&wire_shape)?;
     let snap: HostLoadSnapshot = serde_json::from_str(raw).map_err(|err| {
         SysprimsError::invalid_argument(format!("invalid host-load-snapshot JSON: {err}"))
     })?;
@@ -1885,10 +2217,18 @@ mod tests {
     }
 
     #[derive(Debug, Deserialize)]
+    struct RawWireRejectionVector {
+        id: String,
+        raw_json: String,
+    }
+
+    #[derive(Debug, Deserialize)]
     struct HostLoadConformanceDoc {
         schema_id: String,
         collector_vectors: Vec<CollectorVector>,
         wire_rejection_vectors: Vec<WireRejectionVector>,
+        #[serde(default)]
+        raw_wire_rejection_vectors: Vec<RawWireRejectionVector>,
     }
 
     fn decode_hex(hex: &str) -> Vec<u8> {
@@ -2062,6 +2402,15 @@ mod tests {
                 matches!(res, Err(SysprimsError::InvalidArgument { .. })),
                 "wire rejection vector {} should fail with InvalidArgument, got {res:?}",
                 rv.id
+            );
+        }
+
+        for rrv in &doc.raw_wire_rejection_vectors {
+            let res = parse_host_load_snapshot_json(&rrv.raw_json);
+            assert!(
+                matches!(res, Err(SysprimsError::InvalidArgument { .. })),
+                "raw wire rejection vector {} should fail with InvalidArgument, got {res:?}",
+                rrv.id
             );
         }
     }

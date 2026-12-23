@@ -81,6 +81,15 @@ class HostLoadSnapshotTests(unittest.TestCase):
                 case["id"],
             )
 
+        for case in corpus.get("raw_wire_rejection_vectors", ()):
+            with self.assertRaises(sysprims.SysprimsError, msg=case["id"]) as ctx:
+                sysprims.parse_host_load_snapshot(case["raw_json"])
+            self.assertEqual(
+                ctx.exception.code,
+                sysprims.SysprimsErrorCode.INVALID_ARGUMENT,
+                case["id"],
+            )
+
     def test_parse_host_load_snapshot_rejects_non_string(self) -> None:
         with self.assertRaises(sysprims.SysprimsError) as ctx:
             sysprims.parse_host_load_snapshot(123)  # type: ignore[arg-type]

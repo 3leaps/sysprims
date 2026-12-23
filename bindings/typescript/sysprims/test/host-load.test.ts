@@ -67,6 +67,10 @@ test("host-load-v1 conformance corpus round-trips and rejects malformed wire doc
 			id: string;
 			payload: unknown;
 		}>;
+		raw_wire_rejection_vectors?: Array<{
+			id: string;
+			raw_json: string;
+		}>;
 	};
 	assert.equal(corpus.schema_id, HOST_LOAD_SCHEMA_ID);
 
@@ -81,6 +85,16 @@ test("host-load-v1 conformance corpus round-trips and rejects malformed wire doc
 	for (const entry of corpus.wire_rejection_vectors) {
 		assert.throws(
 			() => parseHostLoadSnapshot(JSON.stringify(entry.payload)),
+			(err: unknown) =>
+				err instanceof SysprimsError &&
+				err.code === SysprimsErrorCode.InvalidArgument,
+			entry.id,
+		);
+	}
+
+	for (const entry of corpus.raw_wire_rejection_vectors ?? []) {
+		assert.throws(
+			() => parseHostLoadSnapshot(entry.raw_json),
 			(err: unknown) =>
 				err instanceof SysprimsError &&
 				err.code === SysprimsErrorCode.InvalidArgument,

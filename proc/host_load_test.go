@@ -153,6 +153,10 @@ func TestHostLoadConformanceVectors(t *testing.T) {
 			ID      string          `json:"id"`
 			Payload json.RawMessage `json:"payload"`
 		} `json:"wire_rejection_vectors"`
+		RawWireRejectionVectors []struct {
+			ID      string `json:"id"`
+			RawJSON string `json:"raw_json"`
+		} `json:"raw_wire_rejection_vectors"`
 	}
 	if err := json.Unmarshal(raw, &doc); err != nil {
 		t.Fatalf("unmarshal %s: %v", path, err)
@@ -264,6 +268,15 @@ func TestHostLoadConformanceVectors(t *testing.T) {
 	for _, rv := range doc.WireRejectionVectors {
 		t.Run(rv.ID, func(t *testing.T) {
 			got, err := ParseHostLoadSnapshotJSON(rv.Payload)
+			if err == nil || !syserror.IsCode(err, syserror.ErrInvalidArgument) {
+				t.Fatalf("expected ErrInvalidArgument, got (%+v, %v)", got, err)
+			}
+		})
+	}
+
+	for _, rrv := range doc.RawWireRejectionVectors {
+		t.Run(rrv.ID, func(t *testing.T) {
+			got, err := ParseHostLoadSnapshotJSON([]byte(rrv.RawJSON))
 			if err == nil || !syserror.IsCode(err, syserror.ErrInvalidArgument) {
 				t.Fatalf("expected ErrInvalidArgument, got (%+v, %v)", got, err)
 			}

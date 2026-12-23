@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/3leaps/sysprims/syserror"
 )
@@ -402,11 +403,13 @@ func (s *HostLoadSnapshot) Validate() error {
 	if s.SchemaID != HostLoadSnapshotSchemaID {
 		return syserror.InvalidArgument(fmt.Sprintf("unexpected schema_id %q, expected %q", s.SchemaID, HostLoadSnapshotSchemaID))
 	}
-	if strings.TrimSpace(s.Timestamp) == "" {
-		return syserror.InvalidArgument("timestamp must not be empty")
+	if !isStrictRFC3339(s.Timestamp) {
+		return syserror.InvalidArgument("timestamp must be a valid RFC 3339 date-time")
 	}
-	if strings.TrimSpace(s.Platform) == "" {
-		return syserror.InvalidArgument("platform must not be empty")
+	switch s.Platform {
+	case "linux", "macos", "windows":
+	default:
+		return syserror.InvalidArgument("platform must be one of linux, macos, or windows")
 	}
 	if s.CPU.LogicalCPUs != nil && *s.CPU.LogicalCPUs == 0 {
 		return syserror.InvalidArgument("cpu.logical_cpus must be >= 1")
@@ -532,45 +535,332 @@ func validatePSIStall(stall HostPSIStall, label string) error {
 	return nil
 }
 
-// ParseHostLoadSnapshotJSON strictly decodes and validates a host-load-snapshot/v1 JSON payload.
-func ParseHostLoadSnapshotJSON(raw []byte) (*HostLoadSnapshot, error) {
-	topMap, err := requireExactJSONKeys(
-		raw,
+func isStrictRFC3339(raw string) bool {
+	if len(raw) < 20 {
+		return false
+	}
+	digitsAt := func(start, count int) bool {
+		if start+count > len(raw) {
+			return false
+		}
+		for i := start; i < start+count; i++ {
+			if raw[i] < '0' || raw[i] > '9' {
+				return false
+			}
+		}
+		return true
+	}
+	if !digitsAt(0, 4) ||
+		raw[4] != '-' ||
+		!digitsAt(5, 2) ||
+		raw[7] != '-' ||
+		!digitsAt(8, 2) ||
+		raw[10] != 'T' ||
+		!digitsAt(11, 2) ||
+		raw[13] != ':' ||
+		!digitsAt(14, 2) ||
+		raw[16] != ':' ||
+		!digitsAt(17, 2) ||
+		raw[17:19] == "60" {
+		return false
+	}
+	idx := 19
+	if idx < len(raw) && raw[idx] == '.' {
+		idx++
+		fracStart := idx
+		for idx < len(raw) && raw[idx] >= '0' && raw[idx] <= '9' {
+			idx++
+		}
+		fracLen := idx - fracStart
+		if fracLen < 1 || fracLen > 9 {
+			return false
+		}
+	}
+	rem := raw[idx:]
+	tzOK := false
+	if rem == "Z" {
+		tzOK = true
+	} else if len(rem) == 6 && (rem[0] == '+' || rem[0] == '-') && rem[3] == ':' &&
+		rem[1] >= '0' && rem[1] <= '9' && rem[2] >= '0' && rem[2] <= '9' &&
+		rem[4] >= '0' && rem[4] <= '9' && rem[5] >= '0' && rem[5] <= '9' {
+		hh := (rem[1]-'0')*10 + (rem[2] - '0')
+		mm := (rem[4]-'0')*10 + (rem[5] - '0')
+		tzOK = hh <= 23 && mm <= 59
+	}
+	if !tzOK {
+		return false
+	}
+	_, err := time.Parse(time.RFC3339Nano, raw)
+	return err == nil
+}
+
+type strictWireKind uint8
+
+const (
+	strictWireNull strictWireKind = iota + 1
+	strictWireBool
+	strictWireNumber
+	strictWireString
+	strictWireArray
+	strictWireObject
+)
+
+type strictWireValue struct {
+	kind strictWireKind
+	arr  []strictWireValue
+	obj  map[string]strictWireValue
+}
+
+func parseStrictWireDocument(data []byte) (strictWireValue, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	val, err := readStrictWireValue(dec)
+	if err != nil {
+		return strictWireValue{}, err
+	}
+	if tok, err := dec.Token(); err != io.EOF {
+		return strictWireValue{}, fmt.Errorf("unexpected trailing JSON token %v", tok)
+	}
+	return val, nil
+}
+
+func readStrictWireValue(dec *json.Decoder) (strictWireValue, error) {
+	tok, err := dec.Token()
+	if err != nil {
+		return strictWireValue{}, err
+	}
+	switch t := tok.(type) {
+	case nil:
+		return strictWireValue{kind: strictWireNull}, nil
+	case bool:
+		return strictWireValue{kind: strictWireBool}, nil
+	case json.Number:
+		return strictWireValue{kind: strictWireNumber}, nil
+	case string:
+		return strictWireValue{kind: strictWireString}, nil
+	case json.Delim:
+		switch t {
+		case '[':
+			arr := make([]strictWireValue, 0)
+			for dec.More() {
+				elem, err := readStrictWireValue(dec)
+				if err != nil {
+					return strictWireValue{}, err
+				}
+				arr = append(arr, elem)
+			}
+			endTok, err := dec.Token()
+			if err != nil || endTok != json.Delim(']') {
+				return strictWireValue{}, fmt.Errorf("malformed JSON array")
+			}
+			return strictWireValue{kind: strictWireArray, arr: arr}, nil
+		case '{':
+			obj := make(map[string]strictWireValue)
+			for dec.More() {
+				keyTok, err := dec.Token()
+				if err != nil {
+					return strictWireValue{}, err
+				}
+				key, ok := keyTok.(string)
+				if !ok {
+					return strictWireValue{}, fmt.Errorf("expected string object key")
+				}
+				if _, dup := obj[key]; dup {
+					return strictWireValue{}, fmt.Errorf("duplicate JSON object key %q", key)
+				}
+				val, err := readStrictWireValue(dec)
+				if err != nil {
+					return strictWireValue{}, err
+				}
+				obj[key] = val
+			}
+			endTok, err := dec.Token()
+			if err != nil || endTok != json.Delim('}') {
+				return strictWireValue{}, fmt.Errorf("malformed JSON object")
+			}
+			return strictWireValue{kind: strictWireObject, obj: obj}, nil
+		default:
+			return strictWireValue{}, fmt.Errorf("unexpected JSON delimiter %v", t)
+		}
+	default:
+		return strictWireValue{}, fmt.Errorf("unexpected JSON token")
+	}
+}
+
+func requireWireObject(v strictWireValue, label string, required ...string) (map[string]strictWireValue, error) {
+	if v.kind != strictWireObject {
+		return nil, fmt.Errorf("%s must be a JSON object", label)
+	}
+	if len(v.obj) != len(required) {
+		return nil, fmt.Errorf("%s expected %d keys, got %d", label, len(required), len(v.obj))
+	}
+	for _, k := range required {
+		if _, ok := v.obj[k]; !ok {
+			return nil, fmt.Errorf("%s missing required key %q", label, k)
+		}
+	}
+	return v.obj, nil
+}
+
+func validateWirePSIStall(v strictWireValue, label string) error {
+	obj, err := requireWireObject(v, label, "avg10", "avg60", "avg300", "total_us")
+	if err != nil {
+		return err
+	}
+	for _, k := range []string{"avg10", "avg60", "avg300"} {
+		if obj[k].kind != strictWireNumber {
+			return fmt.Errorf("%s.%s must be a JSON number", label, k)
+		}
+	}
+	if obj["total_us"].kind != strictWireString {
+		return fmt.Errorf("%s.total_us must be a JSON string", label)
+	}
+	return nil
+}
+
+func validateStrictWireShape(root strictWireValue) error {
+	top, err := requireWireObject(
+		root, "host-load-snapshot",
 		"schema_id", "timestamp", "platform", "cpu", "memory", "pressure", "cgroup", "warnings",
 	)
 	if err != nil {
-		return nil, syserror.InvalidArgument("invalid host-load-snapshot JSON: " + err.Error())
+		return err
 	}
-	if _, err := requireExactJSONKeys(topMap["cpu"], "logical_cpus", "load_avg"); err != nil {
-		return nil, syserror.InvalidArgument("invalid cpu object: " + err.Error())
-	}
-	var cpuMap map[string]json.RawMessage
-	if err := json.Unmarshal(topMap["cpu"], &cpuMap); err == nil && !isNullRawJSON(cpuMap["load_avg"]) {
-		if _, err := requireExactJSONKeys(cpuMap["load_avg"], "one", "five", "fifteen"); err != nil {
-			return nil, syserror.InvalidArgument("invalid cpu.load_avg object: " + err.Error())
+	for _, k := range []string{"schema_id", "timestamp", "platform"} {
+		if top[k].kind != strictWireString {
+			return fmt.Errorf("%s must be a JSON string", k)
 		}
 	}
-	if _, err := requireExactJSONKeys(topMap["pressure"], "memory_level", "memory_load_pct", "psi"); err != nil {
-		return nil, syserror.InvalidArgument("invalid pressure object: " + err.Error())
+
+	cpu, err := requireWireObject(top["cpu"], "cpu", "logical_cpus", "load_avg")
+	if err != nil {
+		return err
 	}
-	var presMap map[string]json.RawMessage
-	if err := json.Unmarshal(topMap["pressure"], &presMap); err == nil && !isNullRawJSON(presMap["psi"]) {
-		psiMap, err := requireExactJSONKeys(presMap["psi"], "cpu", "memory", "io")
+	if cpu["logical_cpus"].kind != strictWireNull && cpu["logical_cpus"].kind != strictWireNumber {
+		return fmt.Errorf("cpu.logical_cpus must be null or integer")
+	}
+	if cpu["load_avg"].kind != strictWireNull {
+		la, err := requireWireObject(cpu["load_avg"], "cpu.load_avg", "one", "five", "fifteen")
 		if err != nil {
-			return nil, syserror.InvalidArgument("invalid pressure.psi object: " + err.Error())
+			return err
 		}
-		if !isNullRawJSON(psiMap["cpu"]) {
-			if _, err := requireExactJSONKeys(psiMap["cpu"], "some"); err != nil {
-				return nil, syserror.InvalidArgument("invalid pressure.psi.cpu object: " + err.Error())
+		for _, k := range []string{"one", "five", "fifteen"} {
+			if la[k].kind != strictWireNumber {
+				return fmt.Errorf("cpu.load_avg.%s must be a JSON number", k)
+			}
+		}
+	}
+
+	mem, err := requireWireObject(top["memory"], "memory", "total_bytes", "available_bytes", "available_basis")
+	if err != nil {
+		return err
+	}
+	for _, k := range []string{"total_bytes", "available_bytes", "available_basis"} {
+		if mem[k].kind != strictWireNull && mem[k].kind != strictWireString {
+			return fmt.Errorf("memory.%s must be null or string", k)
+		}
+	}
+
+	pres, err := requireWireObject(top["pressure"], "pressure", "memory_level", "memory_load_pct", "psi")
+	if err != nil {
+		return err
+	}
+	if pres["memory_level"].kind != strictWireNull && pres["memory_level"].kind != strictWireString {
+		return fmt.Errorf("pressure.memory_level must be null or string")
+	}
+	if pres["memory_load_pct"].kind != strictWireNull && pres["memory_load_pct"].kind != strictWireNumber {
+		return fmt.Errorf("pressure.memory_load_pct must be null or number")
+	}
+	if pres["psi"].kind != strictWireNull {
+		psi, err := requireWireObject(pres["psi"], "pressure.psi", "cpu", "memory", "io")
+		if err != nil {
+			return err
+		}
+		if psi["cpu"].kind != strictWireNull {
+			pcpu, err := requireWireObject(psi["cpu"], "pressure.psi.cpu", "some")
+			if err != nil {
+				return err
+			}
+			if err := validateWirePSIStall(pcpu["some"], "pressure.psi.cpu.some"); err != nil {
+				return err
 			}
 		}
 		for _, k := range []string{"memory", "io"} {
-			if !isNullRawJSON(psiMap[k]) {
-				if _, err := requireExactJSONKeys(psiMap[k], "some", "full"); err != nil {
-					return nil, syserror.InvalidArgument("invalid pressure.psi." + k + " object: " + err.Error())
+			if psi[k].kind != strictWireNull {
+				label := "pressure.psi." + k
+				presRes, err := requireWireObject(psi[k], label, "some", "full")
+				if err != nil {
+					return err
+				}
+				if err := validateWirePSIStall(presRes["some"], label+".some"); err != nil {
+					return err
+				}
+				if presRes["full"].kind != strictWireNull {
+					if err := validateWirePSIStall(presRes["full"], label+".full"); err != nil {
+						return err
+					}
 				}
 			}
 		}
+	}
+
+	if top["cgroup"].kind != strictWireNull {
+		cg, err := requireWireObject(
+			top["cgroup"], "cgroup",
+			"version", "scope", "cpu_max", "memory_max_bytes", "memory_current_bytes",
+		)
+		if err != nil {
+			return err
+		}
+		if cg["version"].kind != strictWireNumber {
+			return fmt.Errorf("cgroup.version must be a JSON integer")
+		}
+		if cg["scope"].kind != strictWireString {
+			return fmt.Errorf("cgroup.scope must be a JSON string")
+		}
+		if cg["cpu_max"].kind != strictWireNull {
+			cm, err := requireWireObject(cg["cpu_max"], "cgroup.cpu_max", "quota_us", "period_us")
+			if err != nil {
+				return err
+			}
+			for _, k := range []string{"quota_us", "period_us"} {
+				if cm[k].kind != strictWireString {
+					return fmt.Errorf("cgroup.cpu_max.%s must be a JSON string", k)
+				}
+			}
+		}
+		for _, k := range []string{"memory_max_bytes", "memory_current_bytes"} {
+			if cg[k].kind != strictWireNull && cg[k].kind != strictWireString {
+				return fmt.Errorf("cgroup.%s must be null or string", k)
+			}
+		}
+	}
+
+	if top["warnings"].kind != strictWireArray {
+		return fmt.Errorf("warnings must be a JSON array")
+	}
+	for _, w := range top["warnings"].arr {
+		wObj, err := requireWireObject(w, "warnings[]", "field", "reason")
+		if err != nil {
+			return err
+		}
+		for _, k := range []string{"field", "reason"} {
+			if wObj[k].kind != strictWireString {
+				return fmt.Errorf("warnings[].%s must be a JSON string", k)
+			}
+		}
+	}
+	return nil
+}
+
+// ParseHostLoadSnapshotJSON strictly decodes and validates a host-load-snapshot/v1 JSON payload.
+func ParseHostLoadSnapshotJSON(raw []byte) (*HostLoadSnapshot, error) {
+	wireRoot, err := parseStrictWireDocument(raw)
+	if err != nil {
+		return nil, syserror.InvalidArgument("invalid host-load-snapshot JSON: " + err.Error())
+	}
+	if err := validateStrictWireShape(wireRoot); err != nil {
+		return nil, syserror.InvalidArgument("invalid host-load-snapshot JSON: " + err.Error())
 	}
 
 	var snap HostLoadSnapshot
@@ -581,10 +871,6 @@ func ParseHostLoadSnapshotJSON(raw []byte) (*HostLoadSnapshot, error) {
 		return nil, err
 	}
 	return &snap, nil
-}
-
-func isNullRawJSON(raw json.RawMessage) bool {
-	return len(bytes.TrimSpace(raw)) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
 }
 
 func decodeStrictJSON(data []byte, dst any) error {
