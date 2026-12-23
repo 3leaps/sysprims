@@ -37,6 +37,7 @@ const (
 	PortBindingsSchemaID             = "https://schemas.3leaps.dev/sysprims/process/v1.0.0/port-bindings.schema.json"
 	PortFilterSchemaID               = "https://schemas.3leaps.dev/sysprims/process/v1.0.0/port-filter.schema.json"
 	GuardEventSchemaID               = "https://schemas.3leaps.dev/sysprims/process/v1.0.0/guard-event.schema.json"
+	HostLoadSnapshotSchemaID         = "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json"
 	BatchKillResultSchemaID          = "https://schemas.3leaps.dev/sysprims/signal/v1.0.0/batch-kill-result.schema.json"
 )
 

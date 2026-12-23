@@ -11,10 +11,11 @@ use sysprims_core::{
     schema::{BATCH_KILL_RESULT_V1, PROCESS_INFO_SAMPLED_V1},
 };
 use sysprims_proc::{
-    ancestors, cpu_total_time_ns, descendants_with_config, get_process, list_fds, listening_ports,
-    select_descendant_targets, snapshot, snapshot_filtered, CpuMode as ProcCpuMode,
-    DescendantsConfig, FdFilter, FdKind, GuardAction, GuardConfig, GuardPreset, GuardRule,
-    GuardRunner, GuardRunnerConfig, PortFilter, ProcessFilter, ProcessOptions, Protocol,
+    ancestors, cpu_total_time_ns, descendants_with_config, get_process, host_load, list_fds,
+    listening_ports, select_descendant_targets, snapshot, snapshot_filtered,
+    CpuMode as ProcCpuMode, DescendantsConfig, FdFilter, FdKind, GuardAction, GuardConfig,
+    GuardPreset, GuardRule, GuardRunner, GuardRunnerConfig, PortFilter, ProcessFilter,
+    ProcessOptions, Protocol,
 };
 use sysprims_signal::match_signal_names;
 use sysprims_timeout::{run_with_timeout, GroupingMode, TimeoutConfig, TimeoutOutcome};
@@ -159,9 +160,20 @@ enum Command {
     #[command(name = "host-id")]
     HostId(HostIdArgs),
 
+    /// Observe host CPU, memory, pressure, and caller cgroup v2 load signals (JSON).
+    #[command(name = "host-load")]
+    HostLoad(HostLoadArgs),
+
     /// Emit observation-only process identifier evidence (canonical JSON or UUIDv8).
     #[command(name = "process-id")]
     ProcessId(ProcessIdArgs),
+}
+
+#[derive(Parser, Debug)]
+struct HostLoadArgs {
+    /// Output as JSON (default).
+    #[arg(long)]
+    json: bool,
 }
 
 #[derive(clap::ValueEnum, Debug, Clone, Copy, PartialEq, Eq)]
@@ -893,8 +905,19 @@ fn run_command(command: Command) -> Result<i32, SysprimsError> {
         Command::Ports(args) => run_ports(args),
         Command::Help(args) => Ok(run_help(args)),
         Command::HostId(args) => run_host_id(args),
+        Command::HostLoad(args) => run_host_load(args),
         Command::ProcessId(args) => run_process_id(args),
     }
+}
+
+fn run_host_load(args: HostLoadArgs) -> Result<i32, SysprimsError> {
+    let _ = args.json;
+    let snapshot = host_load()?;
+    let out = serde_json::to_string_pretty(&snapshot).map_err(|e| {
+        SysprimsError::internal(format!("failed to serialize host-load snapshot: {e}"))
+    })?;
+    println!("{out}");
+    Ok(0)
 }
 
 fn run_host_id(args: HostIdArgs) -> Result<i32, SysprimsError> {
@@ -3556,5 +3579,21 @@ mod tests {
             panic!("expected guard command");
         };
         assert_eq!(guard_interval_label_from_args(&default_args), "5s");
+    }
+
+    #[test]
+    fn host_load_parses_default_and_json_flag() {
+        let cli_default = Cli::try_parse_from(["sysprims", "host-load"]).unwrap();
+        let Command::HostLoad(default_args) = cli_default.command.unwrap() else {
+            panic!("expected host-load command");
+        };
+        assert!(!default_args.json);
+
+        let cli_json = Cli::try_parse_from(["sysprims", "host-load", "--json"]).unwrap();
+        let Command::HostLoad(json_args) = cli_json.command.unwrap() else {
+            panic!("expected host-load command");
+        };
+        assert!(json_args.json);
+        assert_eq!(run_host_load(json_args).unwrap(), 0);
     }
 }

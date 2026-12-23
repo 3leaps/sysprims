@@ -1,0 +1,444 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+  "title": "sysprims host load and pressure snapshot",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_id",
+    "timestamp",
+    "platform",
+    "cpu",
+    "memory",
+    "pressure",
+    "cgroup",
+    "warnings"
+  ],
+  "properties": {
+    "schema_id": {
+      "type": "string",
+      "const": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json"
+    },
+    "timestamp": {
+      "type": "string"
+    },
+    "platform": {
+      "type": "string"
+    },
+    "cpu": {
+      "$ref": "#/definitions/cpu"
+    },
+    "memory": {
+      "$ref": "#/definitions/memory"
+    },
+    "pressure": {
+      "$ref": "#/definitions/pressure"
+    },
+    "cgroup": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "$ref": "#/definitions/cgroup_v2"
+        }
+      ]
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "$ref": "#/definitions/warning"
+      }
+    }
+  },
+  "definitions": {
+    "u64_decimal": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]|1844674407370955161[0-5])$"
+    },
+    "u64_positive_decimal": {
+      "type": "string",
+      "pattern": "^([1-9][0-9]{0,18}|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|18446744073709550[0-9]{3}|18446744073709551[0-5][0-9]{2}|1844674407370955160[0-9]|1844674407370955161[0-5])$"
+    },
+    "u64_decimal_or_max": {
+      "oneOf": [
+        {
+          "type": "string",
+          "const": "max"
+        },
+        {
+          "$ref": "#/definitions/u64_decimal"
+        }
+      ]
+    },
+    "load_avg": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "one",
+        "five",
+        "fifteen"
+      ],
+      "properties": {
+        "one": {
+          "type": "number",
+          "minimum": 0
+        },
+        "five": {
+          "type": "number",
+          "minimum": 0
+        },
+        "fifteen": {
+          "type": "number",
+          "minimum": 0
+        }
+      }
+    },
+    "cpu": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "logical_cpus",
+        "load_avg"
+      ],
+      "properties": {
+        "logical_cpus": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1,
+          "maximum": 4294967295
+        },
+        "load_avg": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/load_avg"
+            }
+          ]
+        }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "total_bytes",
+        "available_bytes",
+        "available_basis"
+      ],
+      "properties": {
+        "total_bytes": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/u64_decimal"
+            }
+          ]
+        },
+        "available_bytes": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/u64_decimal"
+            }
+          ]
+        },
+        "available_basis": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "linux_meminfo_mem_available",
+            "windows_avail_phys",
+            null
+          ]
+        }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "available_bytes": {
+              "type": "null"
+            },
+            "available_basis": {
+              "type": "null"
+            }
+          }
+        },
+        {
+          "properties": {
+            "available_bytes": {
+              "type": "string"
+            },
+            "available_basis": {
+              "type": "string"
+            }
+          }
+        }
+      ]
+    },
+    "psi_stall": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "avg10",
+        "avg60",
+        "avg300",
+        "total_us"
+      ],
+      "properties": {
+        "avg10": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "avg60": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "avg300": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "total_us": {
+          "$ref": "#/definitions/u64_decimal"
+        }
+      }
+    },
+    "psi_cpu_resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "some"
+      ],
+      "properties": {
+        "some": {
+          "$ref": "#/definitions/psi_stall"
+        }
+      }
+    },
+    "psi_full_resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "some",
+        "full"
+      ],
+      "properties": {
+        "some": {
+          "$ref": "#/definitions/psi_stall"
+        },
+        "full": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/psi_stall"
+            }
+          ]
+        }
+      }
+    },
+    "psi": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cpu",
+        "memory",
+        "io"
+      ],
+      "properties": {
+        "cpu": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/psi_cpu_resource"
+            }
+          ]
+        },
+        "memory": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/psi_full_resource"
+            }
+          ]
+        },
+        "io": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/psi_full_resource"
+            }
+          ]
+        }
+      }
+    },
+    "pressure": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "memory_level",
+        "memory_load_pct",
+        "psi"
+      ],
+      "properties": {
+        "memory_level": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "normal",
+            "warn",
+            "critical",
+            null
+          ]
+        },
+        "memory_load_pct": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "psi": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/psi"
+            }
+          ]
+        }
+      }
+    },
+    "cgroup_cpu_max": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "quota_us",
+        "period_us"
+      ],
+      "properties": {
+        "quota_us": {
+          "$ref": "#/definitions/u64_decimal_or_max"
+        },
+        "period_us": {
+          "$ref": "#/definitions/u64_positive_decimal"
+        }
+      }
+    },
+    "cgroup_v2": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "scope",
+        "cpu_max",
+        "memory_max_bytes",
+        "memory_current_bytes"
+      ],
+      "properties": {
+        "version": {
+          "type": "integer",
+          "const": 2
+        },
+        "scope": {
+          "type": "string",
+          "const": "current_cgroup"
+        },
+        "cpu_max": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/cgroup_cpu_max"
+            }
+          ]
+        },
+        "memory_max_bytes": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/u64_decimal_or_max"
+            }
+          ]
+        },
+        "memory_current_bytes": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/definitions/u64_decimal"
+            }
+          ]
+        }
+      }
+    },
+    "warning": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "field",
+        "reason"
+      ],
+      "properties": {
+        "field": {
+          "type": "string",
+          "enum": [
+            "cpu.logical_cpus",
+            "cpu.load_avg",
+            "memory.total_bytes",
+            "memory.available_bytes",
+            "pressure.memory_level",
+            "pressure.memory_load_pct",
+            "pressure.psi",
+            "pressure.psi.cpu",
+            "pressure.psi.memory",
+            "pressure.psi.io",
+            "cgroup",
+            "cgroup.cpu_max",
+            "cgroup.memory_max_bytes",
+            "cgroup.memory_current_bytes"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "permission_denied",
+            "unavailable",
+            "malformed",
+            "out_of_range",
+            "scope_unresolved",
+            "unsupported_backend"
+          ]
+        }
+      }
+    }
+  }
+}

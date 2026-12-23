@@ -79,6 +79,7 @@ import type {
 	FdSnapshot,
 	GuardConfig,
 	GuardEvent,
+	HostLoadSnapshot,
 	KillDescendantsOptions,
 	KillDescendantsResult,
 	OpenProcessHandleOptions,
@@ -230,6 +231,23 @@ export type {
 	GuardConfig,
 	GuardEvent,
 	GuardRule,
+	HostCgroupCpuMax,
+	HostCgroupScope,
+	HostCgroupV2,
+	HostLoadAvg,
+	HostLoadCpu,
+	HostLoadMemory,
+	HostLoadPressure,
+	HostLoadSnapshot,
+	HostLoadWarning,
+	HostLoadWarningField,
+	HostLoadWarningReason,
+	HostMemoryAvailableBasis,
+	HostMemoryPressureLevel,
+	HostPsi,
+	HostPsiCpuResource,
+	HostPsiResource,
+	HostPsiStall,
 	KillDescendantsFailure,
 	KillDescendantsOptions,
 	KillDescendantsResult,
@@ -360,6 +378,29 @@ export function procGet(pid: number, options?: ProcessOptions): ProcessInfo {
 	const optionsJson = serializeProcessOptions(options);
 	const result = callJsonReturn(() => lib.sysprimsProcGetEx(pid, optionsJson));
 	return result as ProcessInfo;
+}
+
+/**
+ * Observe host CPU, physical memory, pressure, and caller Linux cgroup v2 signals.
+ *
+ * 64-bit byte counts and cumulative microsecond counters are encoded as
+ * canonical unsigned decimal strings on the wire (`"0"`..`"18446744073709551615"`,
+ * or `"max"` for unbounded cgroup v2 limits).
+ */
+export function hostLoad(): HostLoadSnapshot {
+	const lib = loadSysprims();
+	return callJsonReturn(() => lib.sysprimsProcHostLoad()) as HostLoadSnapshot;
+}
+
+/**
+ * Validate and round-trip a `host-load-snapshot/v1` JSON document.
+ */
+export function parseHostLoadSnapshot(rawJson: string): HostLoadSnapshot {
+	const checked = requireString(rawJson, "rawJson");
+	const lib = loadSysprims();
+	return callJsonReturn(() =>
+		lib.sysprimsProcParseHostLoadSnapshot(checked),
+	) as HostLoadSnapshot;
 }
 
 /**

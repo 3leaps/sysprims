@@ -139,6 +139,10 @@ export type SysprimsLib = {
 		pid: number,
 		optionsJson: string,
 	) => SysprimsCallJsonResult;
+	sysprimsProcHostLoad: () => SysprimsCallJsonResult;
+	sysprimsProcParseHostLoadSnapshot: (
+		rawJson: string,
+	) => SysprimsCallJsonResult;
 	sysprimsProcList: (filterJson: string) => SysprimsCallJsonResult;
 	sysprimsProcListEx: (
 		filterJson: string,

@@ -349,6 +349,22 @@ fn proc_get(py: Python<'_>, pid: i128, options_json: &str) -> PyResult<String> {
 }
 
 #[pyfunction]
+fn proc_host_load(py: Python<'_>) -> PyResult<String> {
+    py.detach(|| {
+        let snapshot = sysprims_proc::host_load()?;
+        serialize_json(&snapshot, "host load snapshot")
+    })
+    .map_err(py_sysprims_err)
+}
+
+#[pyfunction]
+fn proc_parse_host_load_snapshot(raw_json: &str) -> PyResult<String> {
+    let snapshot =
+        sysprims_proc::parse_host_load_snapshot_json(raw_json).map_err(py_sysprims_err)?;
+    serialize_json(&snapshot, "host load snapshot").map_err(py_sysprims_err)
+}
+
+#[pyfunction]
 fn proc_list(py: Python<'_>, filter_json: &str, options_json: &str) -> PyResult<String> {
     let filter = if filter_json.is_empty() || filter_json == "{}" {
         ProcessFilter::default()
@@ -1504,6 +1520,8 @@ fn _sysprims(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(abi_version, m)?)?;
     m.add_function(wrap_pyfunction!(platform, m)?)?;
     m.add_function(wrap_pyfunction!(proc_get, m)?)?;
+    m.add_function(wrap_pyfunction!(proc_host_load, m)?)?;
+    m.add_function(wrap_pyfunction!(proc_parse_host_load_snapshot, m)?)?;
     m.add_function(wrap_pyfunction!(proc_list, m)?)?;
     m.add_function(wrap_pyfunction!(proc_listening_ports, m)?)?;
     m.add_function(wrap_pyfunction!(proc_list_fds, m)?)?;
