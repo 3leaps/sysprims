@@ -220,6 +220,14 @@ pub const GUARD_EVENT_V1: &str =
 pub const ANCESTORS_RESULT_V1: &str =
     "https://schemas.3leaps.dev/sysprims/process/v1.0.0/ancestors-result.schema.json";
 
+/// Schema ID for host load and pressure snapshot JSON output (v1.0.0).
+///
+/// This schema defines the structure of `sysprims host-load --json` output.
+///
+/// Schema location: `schemas/process/v1.0.0/host-load-snapshot.schema.json`
+pub const HOST_LOAD_SNAPSHOT_V1: &str =
+    "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json";
+
 // ============================================================================
 // Schema Host Constants
 // ============================================================================
@@ -259,6 +267,7 @@ mod tests {
         assert!(DESCENDANTS_RESULT_SAMPLED_V1.starts_with("https://"));
         assert!(GUARD_EVENT_V1.starts_with("https://"));
         assert!(ANCESTORS_RESULT_V1.starts_with("https://"));
+        assert!(HOST_LOAD_SNAPSHOT_V1.starts_with("https://"));
         assert!(CONTAINMENT_SPAWN_CONFIG_V1.starts_with("https://"));
         assert!(CONTAINMENT_SNAPSHOT_V1.starts_with("https://"));
     }
@@ -352,6 +361,10 @@ mod tests {
             ANCESTORS_RESULT_V1.starts_with(expected_prefix),
             "Expected 3leaps.dev host"
         );
+        assert!(
+            HOST_LOAD_SNAPSHOT_V1.starts_with(expected_prefix),
+            "Expected 3leaps.dev host"
+        );
     }
 
     #[test]
@@ -380,6 +393,7 @@ mod tests {
         assert!(DESCENDANTS_RESULT_SAMPLED_V1.ends_with(".schema.json"));
         assert!(GUARD_EVENT_V1.ends_with(".schema.json"));
         assert!(ANCESTORS_RESULT_V1.ends_with(".schema.json"));
+        assert!(HOST_LOAD_SNAPSHOT_V1.ends_with(".schema.json"));
         assert!(CONTAINMENT_SPAWN_CONFIG_V1.ends_with(".schema.json"));
         assert!(CONTAINMENT_SNAPSHOT_V1.ends_with(".schema.json"));
 
@@ -407,6 +421,7 @@ mod tests {
         assert!(DESCENDANTS_RESULT_V1.contains("/v1.0.0/"));
         assert!(GUARD_EVENT_V1.contains("/v1.0.0/"));
         assert!(ANCESTORS_RESULT_V1.contains("/v1.0.0/"));
+        assert!(HOST_LOAD_SNAPSHOT_V1.contains("/v1.0.0/"));
         assert!(CONTAINMENT_SPAWN_CONFIG_V1.contains("/v1.0.0/"));
         assert!(CONTAINMENT_SNAPSHOT_V1.contains("/v1.0.0/"));
     }
@@ -499,6 +514,10 @@ mod tests {
             "ancestors-result schema should have process topic"
         );
         assert!(
+            HOST_LOAD_SNAPSHOT_V1.contains("/process/"),
+            "host-load-snapshot schema should have process topic"
+        );
+        assert!(
             CONTAINMENT_SPAWN_CONFIG_V1.contains("/timeout/"),
             "containment-spawn-config schema should have timeout topic"
         );
@@ -532,6 +551,7 @@ mod tests {
             DESCENDANTS_RESULT_SAMPLED_V1,
             GUARD_EVENT_V1,
             ANCESTORS_RESULT_V1,
+            HOST_LOAD_SNAPSHOT_V1,
             CONTAINMENT_SPAWN_CONFIG_V1,
             CONTAINMENT_SNAPSHOT_V1,
         ];
@@ -574,5 +594,6 @@ mod tests {
         assert!(DESCENDANTS_RESULT_SAMPLED_V1.starts_with(&prefix));
         assert!(GUARD_EVENT_V1.starts_with(&prefix));
         assert!(ANCESTORS_RESULT_V1.starts_with(&prefix));
+        assert!(HOST_LOAD_SNAPSHOT_V1.starts_with(&prefix));
     }
 }

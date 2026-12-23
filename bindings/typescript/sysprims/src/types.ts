@@ -710,3 +710,115 @@ export interface SignalManagerDiagnostic {
 	reason?: string;
 	error_code?: string;
 }
+
+// Host load and pressure snapshot (host-load-snapshot/v1)
+
+export type HostMemoryPressureLevel = "normal" | "warn" | "critical";
+
+export type HostMemoryAvailableBasis =
+	| "linux_meminfo_mem_available"
+	| "windows_avail_phys";
+
+export type HostLoadWarningField =
+	| "cpu.logical_cpus"
+	| "cpu.load_avg"
+	| "memory.total_bytes"
+	| "memory.available_bytes"
+	| "pressure.memory_level"
+	| "pressure.memory_load_pct"
+	| "pressure.psi"
+	| "pressure.psi.cpu"
+	| "pressure.psi.memory"
+	| "pressure.psi.io"
+	| "cgroup"
+	| "cgroup.cpu_max"
+	| "cgroup.memory_max_bytes"
+	| "cgroup.memory_current_bytes";
+
+export type HostLoadWarningReason =
+	| "permission_denied"
+	| "unavailable"
+	| "malformed"
+	| "out_of_range"
+	| "scope_unresolved"
+	| "unsupported_backend";
+
+export interface HostLoadWarning {
+	field: HostLoadWarningField;
+	reason: HostLoadWarningReason;
+}
+
+export interface HostLoadAvg {
+	one: number;
+	five: number;
+	fifteen: number;
+}
+
+export interface HostLoadCpu {
+	logical_cpus: number | null;
+	load_avg: HostLoadAvg | null;
+}
+
+export interface HostLoadMemory {
+	total_bytes: string | null;
+	available_bytes: string | null;
+	available_basis: HostMemoryAvailableBasis | null;
+}
+
+export interface HostPsiStall {
+	avg10: number;
+	avg60: number;
+	avg300: number;
+	total_us: string;
+}
+
+export interface HostPsiCpuResource {
+	some: HostPsiStall;
+}
+
+export interface HostPsiResource {
+	some: HostPsiStall;
+	full: HostPsiStall | null;
+}
+
+export interface HostPsi {
+	cpu: HostPsiCpuResource | null;
+	memory: HostPsiResource | null;
+	io: HostPsiResource | null;
+}
+
+export interface HostLoadPressure {
+	memory_level: HostMemoryPressureLevel | null;
+	memory_load_pct: number | null;
+	psi: HostPsi | null;
+}
+
+export type HostCgroupScope = "current_cgroup";
+
+export interface HostCgroupCpuMax {
+	quota_us: string;
+	period_us: string;
+}
+
+export interface HostCgroupV2 {
+	version: number;
+	scope: HostCgroupScope;
+	cpu_max: HostCgroupCpuMax | null;
+	memory_max_bytes: string | null;
+	memory_current_bytes: string | null;
+}
+
+/**
+ * Read-only host CPU, memory, pressure, and caller cgroup v2 snapshot.
+ * Matches schema: host-load-snapshot.schema.json
+ */
+export interface HostLoadSnapshot {
+	schema_id: string;
+	timestamp: string;
+	platform: string;
+	cpu: HostLoadCpu;
+	memory: HostLoadMemory;
+	pressure: HostLoadPressure;
+	cgroup: HostCgroupV2 | null;
+	warnings: HostLoadWarning[];
+}

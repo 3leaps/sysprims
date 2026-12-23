@@ -67,6 +67,15 @@ mod windows;
 /// Read-only `native-process-observation:v0` OS collectors and continuity handles.
 pub mod observation;
 
+/// Cross-platform host load, physical memory, pressure, and Linux cgroup v2 snapshot (`host-load-snapshot/v1`).
+pub mod host_load;
+pub use host_load::{
+    host_load, parse_host_load_snapshot_json, HostCgroupCpuMax, HostCgroupLimit, HostCgroupScope,
+    HostCgroupV2, HostLoadAvg, HostLoadCpu, HostLoadMemory, HostLoadPressure, HostLoadSnapshot,
+    HostLoadWarning, HostLoadWarningField, HostLoadWarningReason, HostMemoryAvailableBasis,
+    HostPsi, HostPsiCpuResource, HostPsiResource, HostPsiStall,
+};
+
 /// Re-exported process-bound signal and exit-watch handle (`ProcessHandle`) from `sysprims-signal`.
 pub use sysprims_signal::{
     open_process_handle, open_process_handle_verified, ProcessHandle, SignalBinding,

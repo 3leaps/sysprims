@@ -383,6 +383,34 @@ pub fn sysprims_proc_get(pid: f64) -> SysprimsCallJsonResult {
 }
 
 #[napi]
+pub fn sysprims_proc_host_load() -> SysprimsCallJsonResult {
+    match sysprims_proc::host_load() {
+        Ok(snapshot) => match serde_json::to_string(&snapshot) {
+            Ok(json) => ok_json(json),
+            Err(e) => err_json(SysprimsError::internal(format!(
+                "failed to serialize host load snapshot: {}",
+                e
+            ))),
+        },
+        Err(e) => err_json(e),
+    }
+}
+
+#[napi]
+pub fn sysprims_proc_parse_host_load_snapshot(raw_json: String) -> SysprimsCallJsonResult {
+    match sysprims_proc::parse_host_load_snapshot_json(&raw_json) {
+        Ok(snapshot) => match serde_json::to_string(&snapshot) {
+            Ok(json) => ok_json(json),
+            Err(e) => err_json(SysprimsError::internal(format!(
+                "failed to serialize host load snapshot: {}",
+                e
+            ))),
+        },
+        Err(e) => err_json(e),
+    }
+}
+
+#[napi]
 pub fn sysprims_proc_get_ex(pid: f64, options_json: String) -> SysprimsCallJsonResult {
     let pid = match validate_pid_number(pid, "pid") {
         Ok(value) => value,

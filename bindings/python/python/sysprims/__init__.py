@@ -87,6 +87,7 @@ __all__ = [
     "force_kill_group",
     "force_kill_many",
     "guard_step",
+    "host_load",
     "interpret_observed_exit",
     "is_valid_fresh_value_token",
     "kill_by_name",
@@ -102,6 +103,7 @@ __all__ = [
     "observe_process",
     "open_process_handle",
     "open_process_handle_verified",
+    "parse_host_load_snapshot",
     "platform",
     "proc_get",
     "process_list",
@@ -414,6 +416,22 @@ def proc_get(
     checked_pid = _require_pid(pid, "pid")
     opts_json = _process_options_json(include_env, include_threads)
     return _call_json(_native.proc_get, checked_pid, opts_json)
+
+
+def host_load() -> dict[str, Any]:
+    """Return a read-only host CPU, memory, pressure, and caller cgroup v2 snapshot (`host-load-snapshot/v1`).
+
+    64-bit byte counts and cumulative microsecond counters are encoded as
+    canonical unsigned decimal strings on the wire (`"0"`..`"18446744073709551615"`,
+    or `"max"` for unbounded cgroup v2 limits).
+    """
+    return _call_json(_native.proc_host_load)
+
+
+def parse_host_load_snapshot(raw_json: str) -> dict[str, Any]:
+    """Validate and round-trip a `host-load-snapshot/v1` JSON document."""
+    checked = _require_str(raw_json, "raw_json")
+    return _call_json(_native.proc_parse_host_load_snapshot, checked)
 
 
 def process_list(

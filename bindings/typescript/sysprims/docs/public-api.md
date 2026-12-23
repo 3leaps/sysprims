@@ -4,7 +4,7 @@
 
 This document is generated from emitted package declarations and the reviewed native surface contract. See [Capability Intent Matrix](capability-intent-matrix.md) for policy and lifecycle rationale.
 
-Summary: 91 public values, 127 public types, and 79 N-API callables.
+Summary: 93 public values, 144 public types, and 81 N-API callables.
 
 ## Public Values
 
@@ -56,6 +56,7 @@ Summary: 91 public values, 127 public types, and 79 N-API callables.
 - `forceKillGroup`: `(pgid: number): void` (Signal one process group)
 - `forceKillMany`: `(pids: number[]): BatchKillResult` (JavaScript batch signal conveniences)
 - `guardStep`: `(config: GuardConfig): GuardEvent` (Stateless guard evaluation)
+- `hostLoad`: `(): HostLoadSnapshot` (Host load and pressure snapshot)
 - `interpretObservedExit`: `(kind: CatalogObservedKind, value: number, platform: CatalogPlatform): CatalogExitInterpretation` (Process catalog lookups)
 - `isValidFreshValueToken`: `(value: string): boolean` (Identity evidence and request admission)
 - `killByName`: `(pid: number, signalName: string): void` (Signal catalog and name-based dispatch)
@@ -71,6 +72,7 @@ Summary: 91 public values, 127 public types, and 79 N-API callables.
 - `observeProcess`: `(pid: number, hostScope: Record<string, unknown>, options?: EvidenceObservationOptions \| undefined): Record<string, unknown>` (Identity evidence and request admission)
 - `openProcessHandle`: `(pid: number, options?: OpenProcessHandleOptions \| undefined): ProcessHandle` (Process-bound signal and exit handle)
 - `openProcessHandleVerified`: `(pid: number, expectedStartIdentity: string): ProcessHandle` (Process-bound signal and exit handle)
+- `parseHostLoadSnapshot`: `(rawJson: string): HostLoadSnapshot` (Host load and pressure snapshot)
 - `procGet`: `(pid: number, options?: ProcessOptions \| undefined): ProcessInfo` (Process lookup)
 - `processList`: `(filter?: ProcessFilter \| undefined, options?: ProcessOptions \| undefined): ProcessSnapshot` (Process snapshot)
 - `recurrenceContract`: `(): string` (RFC 5545 recurrence)
@@ -171,6 +173,23 @@ Summary: 91 public values, 127 public types, and 79 N-API callables.
 - `GuardConfig`: export interface GuardConfig { rule: GuardRule; action?: GuardAction; action_enabled?: boolean; max_targets?: number; } (Stateless guard evaluation)
 - `GuardEvent`: export interface GuardEvent { schema_id: string; timestamp: string; platform: string; matched: number; targeted: number; killed: number; failed: number; skipped_safety: number; warnings: string[]; } (Stateless guard evaluation)
 - `GuardRule`: export interface GuardRule { root_pid: number; max_levels?: number; name_contains?: string; name_equals?: string; user_equals?: string; pid_in?: number[]; ppid?: number; state_in?: ProcessState[]; cpu_above?: number; memory_above_kb?: number; running_for_at_least_secs?: number; cpu_mode?: CpuMode; sample_duration_ms?: number; } (Stateless guard evaluation)
+- `HostCgroupCpuMax`: export interface HostCgroupCpuMax { quota_us: string; period_us: string; } (Host load and pressure snapshot)
+- `HostCgroupScope`: export type HostCgroupScope = "current_cgroup"; (Host load and pressure snapshot)
+- `HostCgroupV2`: export interface HostCgroupV2 { version: number; scope: HostCgroupScope; cpu_max: HostCgroupCpuMax | null; memory_max_bytes: string | null; memory_current_bytes: string | null; } (Host load and pressure snapshot)
+- `HostLoadAvg`: export interface HostLoadAvg { one: number; five: number; fifteen: number; } (Host load and pressure snapshot)
+- `HostLoadCpu`: export interface HostLoadCpu { logical_cpus: number | null; load_avg: HostLoadAvg | null; } (Host load and pressure snapshot)
+- `HostLoadMemory`: export interface HostLoadMemory { total_bytes: string | null; available_bytes: string | null; available_basis: HostMemoryAvailableBasis | null; } (Host load and pressure snapshot)
+- `HostLoadPressure`: export interface HostLoadPressure { memory_level: HostMemoryPressureLevel | null; memory_load_pct: number | null; psi: HostPsi | null; } (Host load and pressure snapshot)
+- `HostLoadSnapshot`: export interface HostLoadSnapshot { schema_id: string; timestamp: string; platform: string; cpu: HostLoadCpu; memory: HostLoadMemory; pressure: HostLoadPressure; cgroup: HostCgroupV2 | null; warnings: HostLoadWarning[]; } (Host load and pressure snapshot)
+- `HostLoadWarning`: export interface HostLoadWarning { field: HostLoadWarningField; reason: HostLoadWarningReason; } (Host load and pressure snapshot)
+- `HostLoadWarningField`: export type HostLoadWarningField = "cpu.logical_cpus" | "cpu.load_avg" | "memory.total_bytes" | "memory.available_bytes" | "pressure.memory_level" | "pressure.memory_load_pct" | "pressure.psi" | "pressure.psi.cpu" | "pressure.psi.memory" | "pressure.psi.io" | "cgroup" | "cgroup.cpu_max" | "cgroup.memory_max_bytes" | "cgroup.memory_current_bytes"; (Host load and pressure snapshot)
+- `HostLoadWarningReason`: export type HostLoadWarningReason = "permission_denied" | "unavailable" | "malformed" | "out_of_range" | "scope_unresolved" | "unsupported_backend"; (Host load and pressure snapshot)
+- `HostMemoryAvailableBasis`: export type HostMemoryAvailableBasis = "linux_meminfo_mem_available" | "windows_avail_phys"; (Host load and pressure snapshot)
+- `HostMemoryPressureLevel`: export type HostMemoryPressureLevel = "normal" | "warn" | "critical"; (Host load and pressure snapshot)
+- `HostPsi`: export interface HostPsi { cpu: HostPsiCpuResource | null; memory: HostPsiResource | null; io: HostPsiResource | null; } (Host load and pressure snapshot)
+- `HostPsiCpuResource`: export interface HostPsiCpuResource { some: HostPsiStall; } (Host load and pressure snapshot)
+- `HostPsiResource`: export interface HostPsiResource { some: HostPsiStall; full: HostPsiStall | null; } (Host load and pressure snapshot)
+- `HostPsiStall`: export interface HostPsiStall { avg10: number; avg60: number; avg300: number; total_us: string; } (Host load and pressure snapshot)
 - `InMemoryReplayStore`: export declare class InMemoryReplayStore { readonly [REPLAY_STORE_INNER]: RawInMemoryReplayStoreInstance; constructor(); } (Identity evidence and request admission)
 - `KillDescendantsFailure`: export interface KillDescendantsFailure { pid: number; error: string; } (Descendant remediation)
 - `KillDescendantsOptions`: export interface KillDescendantsOptions { maxLevels?: number; filter?: ProcessFilter; cpuMode?: CpuMode; sampleDurationMs?: number; cascade?: boolean; } (Descendant remediation)
@@ -280,11 +299,13 @@ Summary: 91 public values, 127 public types, and 79 N-API callables.
 - `sysprimsProcGet`: internal-only; public mapping: none
 - `sysprimsProcGetEx`: exposed; public mapping: `procGet`
 - `sysprimsProcGuardStep`: exposed; public mapping: `guardStep`
+- `sysprimsProcHostLoad`: exposed; public mapping: `hostLoad`
 - `sysprimsProcKillDescendants`: exposed; public mapping: `killDescendants`
 - `sysprimsProcList`: internal-only; public mapping: none
 - `sysprimsProcListEx`: exposed; public mapping: `processList`
 - `sysprimsProcListFds`: exposed; public mapping: `listFds`
 - `sysprimsProcListeningPorts`: exposed; public mapping: `listeningPorts`
+- `sysprimsProcParseHostLoadSnapshot`: exposed; public mapping: `parseHostLoadSnapshot`
 - `sysprimsProcWaitPid`: exposed; public mapping: `waitPID`
 - `sysprimsProcessHandleClose`: exposed; public mapping: `ProcessHandle`
 - `sysprimsProcessHandleExited`: exposed; public mapping: `ProcessHandle`

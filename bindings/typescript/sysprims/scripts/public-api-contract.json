@@ -1,5 +1,5 @@
 {
-  "matrixSha256": "cd37cf1006c4c72de2e166cc513d28259ba031c59a2840dd0d934868b5e4210d",
+  "matrixSha256": "19cfe7fbba23cd344f667a0822937d360436bb66105e2b80d41651289378fd87",
   "publicValues": {
     "admitAndValidateReport": "Identity evidence and request admission",
     "admitIdentityEvidenceRequest": "Identity evidence and request admission",
@@ -28,6 +28,7 @@
     "forceKillGroup": "Signal one process group",
     "forceKillMany": "JavaScript batch signal conveniences",
     "guardStep": "Stateless guard evaluation",
+    "hostLoad": "Host load and pressure snapshot",
     "InMemoryReplayStore": "Identity evidence and request admission",
     "interpretObservedExit": "Process catalog lookups",
     "isValidFreshValueToken": "Identity evidence and request admission",
@@ -45,6 +46,7 @@
     "observeProcess": "Identity evidence and request admission",
     "openProcessHandle": "Process-bound signal and exit handle",
     "openProcessHandleVerified": "Process-bound signal and exit handle",
+    "parseHostLoadSnapshot": "Host load and pressure snapshot",
     "ProcessHandle": "Process-bound signal and exit handle",
     "processList": "Process snapshot",
     "procGet": "Process lookup",
@@ -163,6 +165,23 @@
     "GuardConfig": "Stateless guard evaluation",
     "GuardEvent": "Stateless guard evaluation",
     "GuardRule": "Stateless guard evaluation",
+    "HostCgroupCpuMax": "Host load and pressure snapshot",
+    "HostCgroupScope": "Host load and pressure snapshot",
+    "HostCgroupV2": "Host load and pressure snapshot",
+    "HostLoadAvg": "Host load and pressure snapshot",
+    "HostLoadCpu": "Host load and pressure snapshot",
+    "HostLoadMemory": "Host load and pressure snapshot",
+    "HostLoadPressure": "Host load and pressure snapshot",
+    "HostLoadSnapshot": "Host load and pressure snapshot",
+    "HostLoadWarning": "Host load and pressure snapshot",
+    "HostLoadWarningField": "Host load and pressure snapshot",
+    "HostLoadWarningReason": "Host load and pressure snapshot",
+    "HostMemoryAvailableBasis": "Host load and pressure snapshot",
+    "HostMemoryPressureLevel": "Host load and pressure snapshot",
+    "HostPsi": "Host load and pressure snapshot",
+    "HostPsiCpuResource": "Host load and pressure snapshot",
+    "HostPsiResource": "Host load and pressure snapshot",
+    "HostPsiStall": "Host load and pressure snapshot",
     "InMemoryReplayStore": "Identity evidence and request admission",
     "KillDescendantsFailure": "Descendant remediation",
     "KillDescendantsOptions": "Descendant remediation",
@@ -533,6 +552,12 @@
         "guardStep"
       ]
     },
+    "sysprimsProcHostLoad": {
+      "disposition": "exposed",
+      "public": [
+        "hostLoad"
+      ]
+    },
     "sysprimsProcKillDescendants": {
       "disposition": "exposed",
       "public": [
@@ -559,6 +584,12 @@
       "disposition": "exposed",
       "public": [
         "listFds"
+      ]
+    },
+    "sysprimsProcParseHostLoadSnapshot": {
+      "disposition": "exposed",
+      "public": [
+        "parseHostLoadSnapshot"
       ]
     },
     "sysprimsProcWaitPid": {

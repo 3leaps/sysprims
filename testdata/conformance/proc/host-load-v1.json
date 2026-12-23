@@ -1,0 +1,1019 @@
+{
+  "suite": "sysprims-host-load-conformance",
+  "version": "1.0.0",
+  "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+  "collector_vectors": [
+    {
+      "id": "macos-normal-full",
+      "platform": "macos",
+      "timestamp": "2026-12-22T15:00:00.123456Z",
+      "inputs": {
+        "hw_logicalcpu": { "status": "ok", "i32": 12 },
+        "vm_loadavg": { "status": "ok", "raw_hex": "a9130000721100009a0f0000000000000008000000000000" },
+        "hw_memsize": { "status": "ok", "u64": "38654705664" },
+        "vm_pressure_level": { "status": "ok", "i32": 1 }
+      },
+      "expected_snapshot": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00.123456Z",
+        "platform": "macos",
+        "cpu": {
+          "logical_cpus": 12,
+          "load_avg": { "one": 2.45751953125, "five": 2.1806640625, "fifteen": 1.9501953125 }
+        },
+        "memory": {
+          "total_bytes": "38654705664",
+          "available_bytes": null,
+          "available_basis": null
+        },
+        "pressure": {
+          "memory_level": "normal",
+          "memory_load_pct": null,
+          "psi": null
+        },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "macos-restricted-pressure-denied-and-bad-load-scale",
+      "platform": "macos",
+      "timestamp": "2026-12-22T15:00:00.123456Z",
+      "inputs": {
+        "hw_logicalcpu": { "status": "ok", "i32": 12 },
+        "vm_loadavg": { "status": "ok", "raw_hex": "a9130000721100009a0f0000000000000000000000000000" },
+        "hw_memsize": { "status": "ok", "u64": "38654705664" },
+        "vm_pressure_level": { "status": "permission_denied" }
+      },
+      "expected_snapshot": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00.123456Z",
+        "platform": "macos",
+        "cpu": {
+          "logical_cpus": 12,
+          "load_avg": null
+        },
+        "memory": {
+          "total_bytes": "38654705664",
+          "available_bytes": null,
+          "available_basis": null
+        },
+        "pressure": {
+          "memory_level": null,
+          "memory_load_pct": null,
+          "psi": null
+        },
+        "cgroup": null,
+        "warnings": [
+          { "field": "cpu.load_avg", "reason": "malformed" },
+          { "field": "pressure.memory_level", "reason": "permission_denied" }
+        ]
+      }
+    },
+    {
+      "id": "macos-warn-and-short-load-buffer",
+      "platform": "macos",
+      "timestamp": "2026-12-22T15:00:00.123456Z",
+      "inputs": {
+        "hw_logicalcpu": { "status": "ok", "i32": 8 },
+        "vm_loadavg": { "status": "ok", "raw_hex": "a913000072110000" },
+        "hw_memsize": { "status": "ok", "u64": "17179869184" },
+        "vm_pressure_level": { "status": "ok", "i32": 2 }
+      },
+      "expected_snapshot": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00.123456Z",
+        "platform": "macos",
+        "cpu": {
+          "logical_cpus": 8,
+          "load_avg": null
+        },
+        "memory": {
+          "total_bytes": "17179869184",
+          "available_bytes": null,
+          "available_basis": null
+        },
+        "pressure": {
+          "memory_level": "warn",
+          "memory_load_pct": null,
+          "psi": null
+        },
+        "cgroup": null,
+        "warnings": [
+          { "field": "cpu.load_avg", "reason": "malformed" }
+        ]
+      }
+    },
+    {
+      "id": "macos-critical-pressure",
+      "platform": "macos",
+      "timestamp": "2026-12-22T15:00:00.123456Z",
+      "inputs": {
+        "hw_logicalcpu": { "status": "ok", "i32": 16 },
+        "vm_loadavg": { "status": "not_found" },
+        "hw_memsize": { "status": "ok", "u64": "68719476736" },
+        "vm_pressure_level": { "status": "ok", "i32": 4 }
+      },
+      "expected_snapshot": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00.123456Z",
+        "platform": "macos",
+        "cpu": {
+          "logical_cpus": 16,
+          "load_avg": null
+        },
+        "memory": {
+          "total_bytes": "68719476736",
+          "available_bytes": null,
+          "available_basis": null
+        },
+        "pressure": {
+          "memory_level": "critical",
+          "memory_load_pct": null,
+          "psi": null
+        },
+        "cgroup": null,
+        "warnings": [
+          { "field": "cpu.load_avg", "reason": "unavailable" }
+        ]
+      }
+    },
+    {
+      "id": "windows-multi-group-zero-load",
+      "platform": "windows",
+      "timestamp": "2026-12-22T15:00:00.123456Z",
+      "inputs": {
+        "active_processor_count": { "status": "ok", "u32": 128 },
+        "memory_status": {
+          "status": "ok",
+          "memory_load": 0,
+          "total_phys": "137438953472",
+          "avail_phys": "103079215104"
+        }
+      },
+      "expected_snapshot": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00.123456Z",
+        "platform": "windows",
+        "cpu": {
+          "logical_cpus": 128,
+          "load_avg": null
+        },
+        "memory": {
+          "total_bytes": "137438953472",
+          "available_bytes": "103079215104",
+          "available_basis": "windows_avail_phys"
+        },
+        "pressure": {
+          "memory_level": null,
+          "memory_load_pct": 0.0,
+          "psi": null
+        },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "windows-inconsistent-available-and-out-of-range-pct",
+      "platform": "windows",
+      "timestamp": "2026-12-22T15:00:00.123456Z",
+      "inputs": {
+        "active_processor_count": { "status": "ok", "u32": 8 },
+        "memory_status": {
+          "status": "ok",
+          "memory_load": 105,
+          "total_phys": "17179869184",
+          "avail_phys": "17179869185"
+        }
+      },
+      "expected_snapshot": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00.123456Z",
+        "platform": "windows",
+        "cpu": {
+          "logical_cpus": 8,
+          "load_avg": null
+        },
+        "memory": {
+          "total_bytes": "17179869184",
+          "available_bytes": null,
+          "available_basis": null
+        },
+        "pressure": {
+          "memory_level": null,
+          "memory_load_pct": null,
+          "psi": null
+        },
+        "cgroup": null,
+        "warnings": [
+          { "field": "memory.available_bytes", "reason": "out_of_range" },
+          { "field": "pressure.memory_load_pct", "reason": "out_of_range" }
+        ]
+      }
+    },
+    {
+      "id": "linux-full-cgroup-v2-and-psi-with-cpu-compat-full-and-u64-max",
+      "platform": "linux",
+      "timestamp": "2026-12-22T15:00:00.123456Z",
+      "inputs": {
+        "cpu_online": { "status": "ok", "text": "0-3,8,10-13\n" },
+        "loadavg": { "status": "ok", "text": "6.25 4.50 3.12 7/912 88421\n" },
+        "meminfo": {
+          "status": "ok",
+          "text": "MemTotal:       33554432 kB\nMemFree:         2097152 kB\nMemAvailable:   20971520 kB\n"
+        },
+        "psi_cpu": {
+          "status": "ok",
+          "text": "some avg10=0.42 avg60=0.31 avg300=0.18 total=9007199254740993 ext=ignored\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n"
+        },
+        "psi_memory": {
+          "status": "ok",
+          "text": "some avg10=1.25 avg60=0.50 avg300=0.00 total=18446744073709551615\nfull avg10=0.10 avg60=0.05 avg300=0.00 total=0\n"
+        },
+        "psi_io": { "status": "permission_denied" },
+        "self_cgroup_before": { "status": "ok", "text": "0::/docker/container-a/worker 1\n" },
+        "self_cgroup_after": { "status": "ok", "text": "0::/docker/container-a/worker 1\n" },
+        "mountinfo": {
+          "status": "ok",
+          "text": "29 24 0:25 / /proc rw,nosuid,nodev,noexec,relatime - proc proc rw\n508 507 0:30 /docker/container-a /sys/fs/cgroup\\040v2 ro,nosuid,nodev,noexec,relatime - cgroup2 cgroup rw,nsdelegate\n"
+        },
+        "cgroup_files": {
+          "/sys/fs/cgroup v2/worker 1/cpu.max": { "status": "ok", "text": "50000 100000\n" },
+          "/sys/fs/cgroup v2/worker 1/memory.max": { "status": "ok", "text": "1073741824\n" },
+          "/sys/fs/cgroup v2/worker 1/memory.current": { "status": "ok", "text": "1090519040\n" }
+        }
+      },
+      "expected_snapshot": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00.123456Z",
+        "platform": "linux",
+        "cpu": {
+          "logical_cpus": 9,
+          "load_avg": { "one": 6.25, "five": 4.5, "fifteen": 3.12 }
+        },
+        "memory": {
+          "total_bytes": "34359738368",
+          "available_bytes": "21474836480",
+          "available_basis": "linux_meminfo_mem_available"
+        },
+        "pressure": {
+          "memory_level": null,
+          "memory_load_pct": null,
+          "psi": {
+            "cpu": {
+              "some": { "avg10": 0.42, "avg60": 0.31, "avg300": 0.18, "total_us": "9007199254740993" }
+            },
+            "memory": {
+              "some": { "avg10": 1.25, "avg60": 0.5, "avg300": 0.0, "total_us": "18446744073709551615" },
+              "full": { "avg10": 0.1, "avg60": 0.05, "avg300": 0.0, "total_us": "0" }
+            },
+            "io": null
+          }
+        },
+        "cgroup": {
+          "version": 2,
+          "scope": "current_cgroup",
+          "cpu_max": { "quota_us": "50000", "period_us": "100000" },
+          "memory_max_bytes": "1073741824",
+          "memory_current_bytes": "1090519040"
+        },
+        "warnings": [
+          { "field": "pressure.psi.io", "reason": "permission_denied" }
+        ]
+      }
+    },
+    {
+      "id": "linux-unlimited-local-cgroup-zero-limit-and-missing-memavailable",
+      "platform": "linux",
+      "timestamp": "2026-12-22T15:00:00.123456Z",
+      "inputs": {
+        "cpu_online": { "status": "ok", "text": "0\n" },
+        "loadavg": { "status": "ok", "text": "0.00 0.00 0.00 1/100 12\n" },
+        "meminfo": {
+          "status": "ok",
+          "text": "MemTotal: 1048576 kB\nMemFree: 524288 kB\n"
+        },
+        "psi_cpu": { "status": "unsupported" },
+        "psi_memory": { "status": "unsupported" },
+        "psi_io": { "status": "unsupported" },
+        "self_cgroup_before": { "status": "ok", "text": "0::/\n" },
+        "self_cgroup_after": { "status": "ok", "text": "0::/\n" },
+        "mountinfo": {
+          "status": "ok",
+          "text": "508 507 0:30 / /sys/fs/cgroup ro,nosuid,nodev,noexec,relatime - cgroup2 cgroup rw\n"
+        },
+        "cgroup_files": {
+          "/sys/fs/cgroup/cpu.max": { "status": "ok", "text": "max 100000\n" },
+          "/sys/fs/cgroup/memory.max": { "status": "ok", "text": "0\n" },
+          "/sys/fs/cgroup/memory.current": { "status": "not_found" }
+        }
+      },
+      "expected_snapshot": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00.123456Z",
+        "platform": "linux",
+        "cpu": {
+          "logical_cpus": 1,
+          "load_avg": { "one": 0.0, "five": 0.0, "fifteen": 0.0 }
+        },
+        "memory": {
+          "total_bytes": "1073741824",
+          "available_bytes": null,
+          "available_basis": null
+        },
+        "pressure": {
+          "memory_level": null,
+          "memory_load_pct": null,
+          "psi": null
+        },
+        "cgroup": {
+          "version": 2,
+          "scope": "current_cgroup",
+          "cpu_max": { "quota_us": "max", "period_us": "100000" },
+          "memory_max_bytes": "0",
+          "memory_current_bytes": null
+        },
+        "warnings": [
+          { "field": "cgroup.memory_current_bytes", "reason": "unavailable" },
+          { "field": "memory.available_bytes", "reason": "unavailable" },
+          { "field": "pressure.psi.cpu", "reason": "unsupported_backend" },
+          { "field": "pressure.psi.io", "reason": "unsupported_backend" },
+          { "field": "pressure.psi.memory", "reason": "unsupported_backend" }
+        ]
+      }
+    },
+    {
+      "id": "linux-cgroup-moved-during-read-and-meminfo-overflow",
+      "platform": "linux",
+      "timestamp": "2026-12-22T15:00:00.123456Z",
+      "inputs": {
+        "cpu_online": { "status": "ok", "text": "3-1\n" },
+        "loadavg": { "status": "ok", "text": "1.00 0.50 0.25 1/100 12\n" },
+        "meminfo": {
+          "status": "ok",
+          "text": "MemTotal: 18014398509481984 kB\nMemAvailable: 1024 kB\n"
+        },
+        "psi_cpu": { "status": "ok", "text": "some avg10=1.00 avg10=2.00 avg60=0.00 avg300=0.00 total=10\n" },
+        "psi_memory": { "status": "not_found" },
+        "psi_io": { "status": "not_found" },
+        "self_cgroup_before": { "status": "ok", "text": "0::/slice-a\n" },
+        "self_cgroup_after": { "status": "ok", "text": "0::/slice-b\n" },
+        "mountinfo": {
+          "status": "ok",
+          "text": "508 507 0:30 / /sys/fs/cgroup ro - cgroup2 cgroup rw\n"
+        },
+        "cgroup_files": {
+          "/sys/fs/cgroup/slice-a/cpu.max": { "status": "ok", "text": "max 100000\n" },
+          "/sys/fs/cgroup/slice-a/memory.max": { "status": "ok", "text": "max\n" },
+          "/sys/fs/cgroup/slice-a/memory.current": { "status": "ok", "text": "4096\n" }
+        }
+      },
+      "expected_snapshot": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00.123456Z",
+        "platform": "linux",
+        "cpu": {
+          "logical_cpus": null,
+          "load_avg": { "one": 1.0, "five": 0.5, "fifteen": 0.25 }
+        },
+        "memory": {
+          "total_bytes": null,
+          "available_bytes": "1048576",
+          "available_basis": "linux_meminfo_mem_available"
+        },
+        "pressure": {
+          "memory_level": null,
+          "memory_load_pct": null,
+          "psi": null
+        },
+        "cgroup": null,
+        "warnings": [
+          { "field": "cgroup", "reason": "scope_unresolved" },
+          { "field": "cpu.logical_cpus", "reason": "malformed" },
+          { "field": "memory.total_bytes", "reason": "out_of_range" },
+          { "field": "pressure.psi.cpu", "reason": "malformed" },
+          { "field": "pressure.psi.io", "reason": "unavailable" },
+          { "field": "pressure.psi.memory", "reason": "unavailable" }
+        ]
+      }
+    },
+    {
+      "id": "linux-cgroup-v1-only-no-cgroup-warning",
+      "platform": "linux",
+      "timestamp": "2026-12-22T15:00:00.123456Z",
+      "inputs": {
+        "cpu_online": { "status": "ok", "text": "0-3\n" },
+        "loadavg": { "status": "ok", "text": "0.10 0.20 0.30 1/50 99\n" },
+        "meminfo": {
+          "status": "ok",
+          "text": "MemTotal: 4194304 kB\nMemAvailable: 2097152 kB\n"
+        },
+        "psi_cpu": { "status": "not_found" },
+        "psi_memory": { "status": "not_found" },
+        "psi_io": { "status": "not_found" },
+        "self_cgroup_before": { "status": "ok", "text": "2:cpu,cpuacct:/docker/legacy\n1:name=systemd:/docker/legacy\n" },
+        "self_cgroup_after": { "status": "ok", "text": "2:cpu,cpuacct:/docker/legacy\n1:name=systemd:/docker/legacy\n" },
+        "mountinfo": {
+          "status": "ok",
+          "text": "29 24 0:25 / /proc rw - proc proc rw\n"
+        },
+        "cgroup_files": {}
+      },
+      "expected_snapshot": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00.123456Z",
+        "platform": "linux",
+        "cpu": {
+          "logical_cpus": 4,
+          "load_avg": { "one": 0.1, "five": 0.2, "fifteen": 0.3 }
+        },
+        "memory": {
+          "total_bytes": "4294967296",
+          "available_bytes": "2147483648",
+          "available_basis": "linux_meminfo_mem_available"
+        },
+        "pressure": {
+          "memory_level": null,
+          "memory_load_pct": null,
+          "psi": null
+        },
+        "cgroup": null,
+        "warnings": [
+          { "field": "pressure.psi.cpu", "reason": "unavailable" },
+          { "field": "pressure.psi.io", "reason": "unavailable" },
+          { "field": "pressure.psi.memory", "reason": "unavailable" }
+        ]
+      }
+    },
+    {
+      "id": "macos-all-failed-returns-system-error",
+      "platform": "macos",
+      "timestamp": "2026-12-22T15:00:00.123456Z",
+      "inputs": {
+        "hw_logicalcpu": { "status": "permission_denied" },
+        "vm_loadavg": { "status": "permission_denied" },
+        "hw_memsize": { "status": "permission_denied" },
+        "vm_pressure_level": { "status": "permission_denied" }
+      },
+      "expected_error_category": "system"
+    },
+    {
+      "id": "linux-all-failed-returns-system-error",
+      "platform": "linux",
+      "timestamp": "2026-12-22T15:00:00.123456Z",
+      "inputs": {
+        "cpu_online": { "status": "permission_denied" },
+        "loadavg": { "status": "permission_denied" },
+        "meminfo": { "status": "permission_denied" },
+        "psi_cpu": { "status": "permission_denied" },
+        "psi_memory": { "status": "permission_denied" },
+        "psi_io": { "status": "permission_denied" },
+        "self_cgroup_before": { "status": "ok", "text": "0::/..\n" },
+        "self_cgroup_after": { "status": "ok", "text": "0::/..\n" },
+        "mountinfo": { "status": "permission_denied" },
+        "cgroup_files": {}
+      },
+      "expected_error_category": "system"
+    },
+    {
+      "id": "linux-zero-memtotal-out-of-range",
+      "platform": "linux",
+      "timestamp": "2026-12-22T15:00:00.123456Z",
+      "inputs": {
+        "cpu_online": { "status": "ok", "text": "0-3\n" },
+        "loadavg": { "status": "ok", "text": "0.10 0.20 0.30 1/100 1234\n" },
+        "meminfo": { "status": "ok", "text": "MemTotal: 0 kB\nMemAvailable: 0 kB\n" },
+        "psi_cpu": { "status": "not_found" },
+        "psi_memory": { "status": "not_found" },
+        "psi_io": { "status": "not_found" },
+        "self_cgroup_before": { "status": "not_found" },
+        "self_cgroup_after": { "status": "not_found" },
+        "mountinfo": { "status": "not_found" },
+        "cgroup_files": {}
+      },
+      "expected_snapshot": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00.123456Z",
+        "platform": "linux",
+        "cpu": {
+          "logical_cpus": 4,
+          "load_avg": { "one": 0.1, "five": 0.2, "fifteen": 0.3 }
+        },
+        "memory": {
+          "total_bytes": null,
+          "available_bytes": "0",
+          "available_basis": "linux_meminfo_mem_available"
+        },
+        "pressure": {
+          "memory_level": null,
+          "memory_load_pct": null,
+          "psi": null
+        },
+        "cgroup": null,
+        "warnings": [
+          { "field": "cgroup", "reason": "unavailable" },
+          { "field": "memory.total_bytes", "reason": "out_of_range" },
+          { "field": "pressure.psi.cpu", "reason": "unavailable" },
+          { "field": "pressure.psi.io", "reason": "unavailable" },
+          { "field": "pressure.psi.memory", "reason": "unavailable" }
+        ]
+      }
+    }
+  ],
+  "wire_rejection_vectors": [
+    {
+      "id": "reject-unknown-top-level-key",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "macos",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "1024", "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": "normal", "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": [],
+        "extra": true
+      }
+    },
+    {
+      "id": "reject-leading-zero-u64",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "macos",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "01024", "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": "normal", "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-signed-u64",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "macos",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "+1024", "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": "normal", "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-u64-overflow",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "macos",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "18446744073709551616", "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": "normal", "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-numeric-u64-instead-of-decimal-string",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "macos",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": 1024, "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": "normal", "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-unpaired-available-bytes",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "linux",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "2048", "available_bytes": "1024", "available_basis": null },
+        "pressure": { "memory_level": null, "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-available-exceeding-total",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "linux",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "1024", "available_bytes": "2048", "available_basis": "linux_meminfo_mem_available" },
+        "pressure": { "memory_level": null, "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-zero-cgroup-period",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "linux",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "2048", "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": null, "memory_load_pct": null, "psi": null },
+        "cgroup": {
+          "version": 2,
+          "scope": "current_cgroup",
+          "cpu_max": { "quota_us": "50000", "period_us": "0" },
+          "memory_max_bytes": null,
+          "memory_current_bytes": null
+        },
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-cpu-psi-with-full-key",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "linux",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "2048", "available_bytes": null, "available_basis": null },
+        "pressure": {
+          "memory_level": null,
+          "memory_load_pct": null,
+          "psi": {
+            "cpu": {
+              "some": { "avg10": 0.0, "avg60": 0.0, "avg300": 0.0, "total_us": "0" },
+              "full": { "avg10": 0.0, "avg60": 0.0, "avg300": 0.0, "total_us": "0" }
+            },
+            "memory": null,
+            "io": null
+          }
+        },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-missing-top-level-cgroup",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "macos",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "2048", "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": "normal", "memory_load_pct": null, "psi": null },
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-missing-cpu-nullable-keys",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "macos",
+        "cpu": {},
+        "memory": { "total_bytes": "2048", "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": "normal", "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-missing-memory-available-basis",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "macos",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "2048", "available_bytes": null },
+        "pressure": { "memory_level": "normal", "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-missing-pressure-nullable-keys",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "macos",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "2048", "available_bytes": null, "available_basis": null },
+        "pressure": {},
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-missing-psi-resource-and-full-keys",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "linux",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "2048", "available_bytes": null, "available_basis": null },
+        "pressure": {
+          "memory_level": null,
+          "memory_load_pct": null,
+          "psi": {
+            "cpu": null,
+            "memory": {
+              "some": { "avg10": 0.0, "avg60": 0.0, "avg300": 0.0, "total_us": "0" }
+            },
+            "io": null
+          }
+        },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-missing-cgroup-nullable-keys",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "linux",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "2048", "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": null, "memory_load_pct": null, "psi": null },
+        "cgroup": {
+          "version": 2,
+          "scope": "current_cgroup",
+          "memory_current_bytes": "1024"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-null-in-required-load-avg-float",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "linux",
+        "cpu": {
+          "logical_cpus": 8,
+          "load_avg": { "one": null, "five": 0.0, "fifteen": 0.0 }
+        },
+        "memory": { "total_bytes": "2048", "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": null, "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-null-in-required-psi-stall-float",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "linux",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "2048", "available_bytes": null, "available_basis": null },
+        "pressure": {
+          "memory_level": null,
+          "memory_load_pct": null,
+          "psi": {
+            "cpu": {
+              "some": { "avg10": null, "avg60": 0.0, "avg300": 0.0, "total_us": "0" }
+            },
+            "memory": null,
+            "io": null
+          }
+        },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-noncanonical-warning-key-case",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "macos",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "2048", "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": "normal", "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": [
+          { "FIELD": "cpu.load_avg", "REASON": "malformed" }
+        ]
+      }
+    },
+    {
+      "id": "reject-non-rfc3339-timestamp",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "yesterday",
+        "platform": "macos",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "2048", "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": "normal", "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-unknown-platform",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "freebsd",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "2048", "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": null, "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-windows-with-load-avg",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "windows",
+        "cpu": {
+          "logical_cpus": 8,
+          "load_avg": { "one": 1.0, "five": 1.0, "fifteen": 1.0 }
+        },
+        "memory": {
+          "total_bytes": "2048",
+          "available_bytes": "1024",
+          "available_basis": "windows_avail_phys"
+        },
+        "pressure": { "memory_level": null, "memory_load_pct": 50.0, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-macos-with-available-bytes",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "macos",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": {
+          "total_bytes": "2048",
+          "available_bytes": "1024",
+          "available_basis": "windows_avail_phys"
+        },
+        "pressure": { "memory_level": "normal", "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-linux-with-windows-available-basis",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "linux",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": {
+          "total_bytes": "2048",
+          "available_bytes": "1024",
+          "available_basis": "windows_avail_phys"
+        },
+        "pressure": { "memory_level": null, "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-windows-with-linux-available-basis",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "windows",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": {
+          "total_bytes": "2048",
+          "available_bytes": "1024",
+          "available_basis": "linux_meminfo_mem_available"
+        },
+        "pressure": { "memory_level": null, "memory_load_pct": 50.0, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-macos-with-linux-psi",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "macos",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "2048", "available_bytes": null, "available_basis": null },
+        "pressure": {
+          "memory_level": "normal",
+          "memory_load_pct": null,
+          "psi": {
+            "cpu": {
+              "some": { "avg10": 0.0, "avg60": 0.0, "avg300": 0.0, "total_us": "0" }
+            },
+            "memory": null,
+            "io": null
+          }
+        },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-macos-with-cgroup",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "macos",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "2048", "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": "normal", "memory_load_pct": null, "psi": null },
+        "cgroup": {
+          "version": 2,
+          "scope": "current_cgroup",
+          "cpu_max": { "quota_us": "max", "period_us": "100000" },
+          "memory_max_bytes": "max",
+          "memory_current_bytes": "1024"
+        },
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-linux-with-macos-memory-level",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "linux",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "2048", "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": "normal", "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-linux-with-windows-memory-load-pct",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "linux",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "2048", "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": null, "memory_load_pct": 50.0, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-zero-memory-total-bytes",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "macos",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "0", "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": "normal", "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-empty-observations-without-warnings",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "macos",
+        "cpu": { "logical_cpus": null, "load_avg": null },
+        "memory": { "total_bytes": null, "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": null, "memory_load_pct": null, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-empty-observations-with-warnings",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "linux",
+        "cpu": { "logical_cpus": null, "load_avg": null },
+        "memory": { "total_bytes": null, "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": null, "memory_load_pct": null, "psi": null },
+        "cgroup": { "version": 2, "scope": "current_cgroup", "cpu_max": null, "memory_max_bytes": null, "memory_current_bytes": null },
+        "warnings": [{ "field": "cpu.logical_cpus", "reason": "unavailable" }]
+      }
+    }
+  ],
+  "raw_wire_rejection_vectors": [
+    {
+      "id": "reject-duplicate-nested-object-key",
+      "raw_json": "{\"schema_id\":\"https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json\",\"timestamp\":\"2026-12-22T15:00:00Z\",\"platform\":\"macos\",\"cpu\":{\"logical_cpus\":0,\"logical_cpus\":12,\"load_avg\":null},\"memory\":{\"total_bytes\":\"2048\",\"available_bytes\":null,\"available_basis\":null},\"pressure\":{\"memory_level\":\"normal\",\"memory_load_pct\":null,\"psi\":null},\"cgroup\":null,\"warnings\":[]}"
+    },
+    {
+      "id": "reject-duplicate-top-level-key",
+      "raw_json": "{\"schema_id\":\"https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json\",\"timestamp\":\"2026-12-22T15:00:00Z\",\"platform\":\"freebsd\",\"platform\":\"macos\",\"cpu\":{\"logical_cpus\":12,\"load_avg\":null},\"memory\":{\"total_bytes\":\"2048\",\"available_bytes\":null,\"available_basis\":null},\"pressure\":{\"memory_level\":\"normal\",\"memory_load_pct\":null,\"psi\":null},\"cgroup\":null,\"warnings\":[]}"
+    }
+  ]
+}
