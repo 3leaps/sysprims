@@ -4,6 +4,7 @@ package timeout
 
 import (
 	"bytes"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -127,10 +128,19 @@ func parseLinuxStatStateGroupSession(stat []byte) (byte, uint32, uint32, bool) {
 		return 0, 0, 0, false
 	}
 	fields := strings.Fields(string(stat[endParen+1:]))
-	if len(fields) < 4 || len(fields[0]) == 0 {
+	if len(fields) < 4 || len(fields[0]) != 1 {
 		return 0, 0, 0, false
 	}
 	state := fields[0][0]
+	if state == 'X' || state == 'x' {
+		// During release_task(), pid_alive(task) becomes false and Linux emits -1 for pgrp and session.
+		pgrp, err1 := strconv.ParseInt(fields[2], 10, 64)
+		sid, err2 := strconv.ParseInt(fields[3], 10, 64)
+		if err1 != nil || err2 != nil || pgrp < -1 || pgrp > math.MaxUint32 || sid < -1 || sid > math.MaxUint32 {
+			return 0, 0, 0, false
+		}
+		return state, 0, 0, true
+	}
 	pgrp, err1 := strconv.ParseUint(fields[2], 10, 32)
 	sid, err2 := strconv.ParseUint(fields[3], 10, 32)
 	if err1 != nil || err2 != nil {

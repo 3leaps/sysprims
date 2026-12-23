@@ -15,14 +15,15 @@ import (
 
 func TestLinuxGroupSnapshotSkipsENOENTAndESRCHAndFailsClosedOnOtherErrors(t *testing.T) {
 	fakeProc := t.TempDir()
-	for _, entry := range []string{"17", "23", "29", "31", "self"} {
+	for _, entry := range []string{"17", "23", "29", "31", "33", "self"} {
 		if err := os.MkdirAll(filepath.Join(fakeProc, entry), 0o750); err != nil {
 			t.Fatalf("mkdir %s: %v", entry, err)
 		}
 	}
 
-	// Unrelated host processes exit with ENOENT (23) and ESRCH after open (29),
-	// while group member 17 is live and 31 is a zombie in the same group.
+	// Unrelated host processes exit with ENOENT (23), ESRCH after open (29), or
+	// state X with -1 pgrp/sid during release_task (33), while group member 17
+	// is live and 31 is a zombie in the same group.
 	members, ok := linuxGroupSnapshotWith(fakeProc, 17, 17, func(statPath string) ([]byte, error) {
 		pidDir := filepath.Base(filepath.Dir(statPath))
 		switch pidDir {
@@ -34,6 +35,8 @@ func TestLinuxGroupSnapshotSkipsENOENTAndESRCHAndFailsClosedOnOtherErrors(t *tes
 			return nil, &os.PathError{Op: "read", Path: statPath, Err: syscall.ESRCH}
 		case "31":
 			return []byte("31 (zombie) Z 17 17 17 0 0\n"), nil
+		case "33":
+			return []byte("33 (true) X 0 -1 -1 0 -1 4227084 41\n"), nil
 		default:
 			t.Fatalf("unexpected stat read for %s", pidDir)
 			return nil, nil
@@ -59,6 +62,8 @@ func TestLinuxGroupSnapshotSkipsENOENTAndESRCHAndFailsClosedOnOtherErrors(t *tes
 				return nil, os.ErrNotExist
 			case "31":
 				return []byte("31 (zombie) Z 17 17 17 0 0\n"), nil
+			case "33":
+				return []byte("33 (true) X 0 -1 -1 0 -1 4227084 41\n"), nil
 			default:
 				t.Fatalf("unexpected stat read for %s", pidDir)
 				return nil, nil

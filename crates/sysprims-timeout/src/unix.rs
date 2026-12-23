@@ -1059,13 +1059,26 @@ fn parse_linux_stat_membership(stat: &[u8]) -> Result<(char, u32, u32), ()> {
     let end_paren = stat.iter().rposition(|byte| *byte == b')').ok_or(())?;
     let suffix = std::str::from_utf8(&stat[end_paren + 1..]).map_err(|_| ())?;
     let mut fields = suffix.split_whitespace();
-    let state = fields
-        .next()
-        .and_then(|value| value.chars().next())
-        .ok_or(())?;
+    let state_token = fields.next().ok_or(())?;
+    let mut state_chars = state_token.chars();
+    let state = state_chars.next().ok_or(())?;
+    if state_chars.next().is_some() {
+        return Err(());
+    }
     let _parent_pid = fields.next().ok_or(())?;
-    let process_group = fields.next().ok_or(())?.parse().map_err(|_| ())?;
-    let session = fields.next().ok_or(())?.parse().map_err(|_| ())?;
+    let pgrp_token = fields.next().ok_or(())?;
+    let sid_token = fields.next().ok_or(())?;
+    if matches!(state, 'X' | 'x') {
+        // During release_task(), pid_alive(task) becomes false and Linux emits -1 for pgrp and session.
+        let pgrp = pgrp_token.parse::<i64>().map_err(|_| ())?;
+        let sid = sid_token.parse::<i64>().map_err(|_| ())?;
+        if pgrp < -1 || pgrp > u32::MAX as i64 || sid < -1 || sid > u32::MAX as i64 {
+            return Err(());
+        }
+        return Ok((state, 0, 0));
+    }
+    let process_group = pgrp_token.parse::<u32>().map_err(|_| ())?;
+    let session = sid_token.parse::<u32>().map_err(|_| ())?;
     Ok((state, process_group, session))
 }
 
@@ -2501,12 +2514,13 @@ mod tests {
     fn linux_group_snapshot_skips_enoent_and_esrch_and_fails_closed_on_other_errors() {
         let fake_proc = exec_gate_path("fake-proc-esrch");
         let _ = std::fs::remove_dir_all(&fake_proc);
-        for entry in ["17", "23", "29", "31", "self"] {
+        for entry in ["17", "23", "29", "31", "33", "self"] {
             std::fs::create_dir_all(fake_proc.join(entry)).unwrap();
         }
 
-        // Unrelated host processes vanish with ENOENT (23) and ESRCH (29) while
-        // group member 17 is live and 31 is an exited zombie in the same group.
+        // Unrelated host processes vanish with ENOENT (23), ESRCH (29), or state X
+        // with -1 pgrp/sid during release_task (33) while group member 17 is live
+        // and 31 is an exited zombie in the same group.
         let mut members = linux_group_snapshot_with(&fake_proc, 17, 17, |path| {
             let pid_dir = path
                 .parent()
@@ -2518,10 +2532,11 @@ mod tests {
                 "23" => Err(std::io::Error::from_raw_os_error(libc::ENOENT)),
                 "29" => Err(std::io::Error::from_raw_os_error(libc::ESRCH)),
                 "31" => Ok(b"31 (reaped-soon) Z 17 17 17 0 0\n".to_vec()),
+                "33" => Ok(b"33 (true) X 0 -1 -1 0 -1 4227084 41\n".to_vec()),
                 other => panic!("unexpected stat read for {other}"),
             }
         })
-        .expect("ENOENT and ESRCH must be skipped");
+        .expect("ENOENT, ESRCH, and dead-state -1 pgrp/sid must be skipped");
         members.sort_unstable();
         assert_eq!(members, vec![17]);
 
@@ -2537,6 +2552,7 @@ mod tests {
                 "17" | "29" => Err(std::io::Error::from_raw_os_error(libc::ESRCH)),
                 "23" => Err(std::io::Error::from_raw_os_error(libc::ENOENT)),
                 "31" => Ok(b"31 (reaped-soon) Z 17 17 17 0 0\n".to_vec()),
+                "33" => Ok(b"33 (true) X 0 -1 -1 0 -1 4227084 41\n".to_vec()),
                 other => panic!("unexpected stat read for {other}"),
             }
         })
@@ -2562,6 +2578,37 @@ mod tests {
         let stat = b"17 (worker ) \xff pool) Z 3 17 9 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 4200 0";
         assert_eq!(parse_linux_stat_start_ticks(stat), Some(('Z', 4200)));
         assert_eq!(parse_linux_stat_start_ticks(b"17 (short) Z 3 17 9"), None);
+    }
+
+    #[test]
+    fn linux_stat_membership_parser_accepts_dead_process_negative_group_and_rejects_live_negative()
+    {
+        assert_eq!(
+            parse_linux_stat_membership(
+                b"14355 (true) X 0 -1 -1 0 -1 4227084 41 0 0 0 0 0 0 0 20 0 1 0 12345 0 0\n"
+            ),
+            Ok(('X', 0, 0))
+        );
+        assert_eq!(
+            parse_linux_stat_membership(b"14355 (true) x 0 -1 -1 0 -1 4227084 41\n"),
+            Ok(('x', 0, 0))
+        );
+        for invalid in [
+            b"14355 (true) S 0 -1 -1 0 -1\n".as_slice(),
+            b"14355 (true) R 0 -1 17 0 -1\n".as_slice(),
+            b"14355 (true) Z 0 -1 -1 0 -1\n".as_slice(),
+            b"14355 (true) X 0 -2 -1 0 -1\n".as_slice(),
+            b"14355 (true) X 0 bad -1 0 -1\n".as_slice(),
+            b"14355 (true) X\n".as_slice(),
+            b"14355 (true) XX 0 -1 -1\n".as_slice(),
+        ] {
+            assert_eq!(
+                parse_linux_stat_membership(invalid),
+                Err(()),
+                "expected fail-closed for {:?}",
+                std::str::from_utf8(invalid)
+            );
+        }
     }
 
     fn wait_for_unreaped_zombie(pid: u32) {
