@@ -267,7 +267,7 @@
               "type": "null"
             },
             {
-              "$ref": "#/definitions/u64_decimal"
+              "$ref": "#/definitions/u64_positive_decimal"
             }
           ]
         },

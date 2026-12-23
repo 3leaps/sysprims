@@ -466,6 +466,11 @@ impl HostLoadSnapshot {
                 }
             }
         }
+        if self.memory.total_bytes == Some(0) {
+            return Err(SysprimsError::invalid_argument(
+                "memory.total_bytes must be >= 1",
+            ));
+        }
         match (&self.memory.available_bytes, &self.memory.available_basis) {
             (Some(_), None) | (None, Some(_)) => {
                 return Err(SysprimsError::invalid_argument(
@@ -1060,6 +1065,7 @@ pub(crate) fn parse_linux_meminfo(
     }
 
     let (total_val, total_warn) = match total {
+        Some(Ok(0)) => (None, Some(HostLoadWarningReason::OutOfRange)),
         Some(Ok(v)) => (Some(v), None),
         Some(Err(r)) => (None, Some(r)),
         None => (None, Some(HostLoadWarningReason::Unavailable)),

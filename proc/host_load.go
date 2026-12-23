@@ -466,6 +466,9 @@ func (s *HostLoadSnapshot) Validate() error {
 			}
 		}
 	}
+	if s.Memory.TotalBytes != nil && *s.Memory.TotalBytes == 0 {
+		return syserror.InvalidArgument("memory.total_bytes must be >= 1")
+	}
 	if (s.Memory.AvailableBytes == nil) != (s.Memory.AvailableBasis == nil) {
 		return syserror.InvalidArgument("memory.available_bytes and memory.available_basis must either both be null or both be set")
 	}
@@ -1116,8 +1119,12 @@ func parseLinuxMeminfo(text string) (*uint64, HostLoadWarningReason, *uint64, Ho
 	if !sawTotal {
 		totalWarn = HostLoadReasonUnavailable
 	} else if totalWarn == "" {
-		v := totalVal
-		outTotal = &v
+		if totalVal == 0 {
+			totalWarn = HostLoadReasonOutOfRange
+		} else {
+			v := totalVal
+			outTotal = &v
+		}
 	}
 	if !sawAvail {
 		availWarn = HostLoadReasonUnavailable

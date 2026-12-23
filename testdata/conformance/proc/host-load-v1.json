@@ -474,6 +474,50 @@
         "cgroup_files": {}
       },
       "expected_error_category": "system"
+    },
+    {
+      "id": "linux-zero-memtotal-out-of-range",
+      "platform": "linux",
+      "timestamp": "2026-12-22T15:00:00.123456Z",
+      "inputs": {
+        "cpu_online": { "status": "ok", "text": "0-3\n" },
+        "loadavg": { "status": "ok", "text": "0.10 0.20 0.30 1/100 1234\n" },
+        "meminfo": { "status": "ok", "text": "MemTotal: 0 kB\nMemAvailable: 0 kB\n" },
+        "psi_cpu": { "status": "not_found" },
+        "psi_memory": { "status": "not_found" },
+        "psi_io": { "status": "not_found" },
+        "self_cgroup_before": { "status": "not_found" },
+        "self_cgroup_after": { "status": "not_found" },
+        "mountinfo": { "status": "not_found" },
+        "cgroup_files": {}
+      },
+      "expected_snapshot": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00.123456Z",
+        "platform": "linux",
+        "cpu": {
+          "logical_cpus": 4,
+          "load_avg": { "one": 0.1, "five": 0.2, "fifteen": 0.3 }
+        },
+        "memory": {
+          "total_bytes": null,
+          "available_bytes": "0",
+          "available_basis": "linux_meminfo_mem_available"
+        },
+        "pressure": {
+          "memory_level": null,
+          "memory_load_pct": null,
+          "psi": null
+        },
+        "cgroup": null,
+        "warnings": [
+          { "field": "cgroup", "reason": "unavailable" },
+          { "field": "memory.total_bytes", "reason": "out_of_range" },
+          { "field": "pressure.psi.cpu", "reason": "unavailable" },
+          { "field": "pressure.psi.io", "reason": "unavailable" },
+          { "field": "pressure.psi.memory", "reason": "unavailable" }
+        ]
+      }
     }
   ],
   "wire_rejection_vectors": [
@@ -918,6 +962,19 @@
         "cpu": { "logical_cpus": 8, "load_avg": null },
         "memory": { "total_bytes": "2048", "available_bytes": null, "available_basis": null },
         "pressure": { "memory_level": null, "memory_load_pct": 50.0, "psi": null },
+        "cgroup": null,
+        "warnings": []
+      }
+    },
+    {
+      "id": "reject-zero-memory-total-bytes",
+      "payload": {
+        "schema_id": "https://schemas.3leaps.dev/sysprims/process/v1.0.0/host-load-snapshot.schema.json",
+        "timestamp": "2026-12-22T15:00:00Z",
+        "platform": "macos",
+        "cpu": { "logical_cpus": 8, "load_avg": null },
+        "memory": { "total_bytes": "0", "available_bytes": null, "available_basis": null },
+        "pressure": { "memory_level": "normal", "memory_load_pct": null, "psi": null },
         "cgroup": null,
         "warnings": []
       }
