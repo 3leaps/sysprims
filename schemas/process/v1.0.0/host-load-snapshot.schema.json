@@ -58,6 +58,129 @@
       }
     }
   },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "platform": {
+            "const": "linux"
+          }
+        },
+        "required": [
+          "platform"
+        ]
+      },
+      "then": {
+        "properties": {
+          "memory": {
+            "properties": {
+              "available_basis": {
+                "enum": [
+                  "linux_meminfo_mem_available",
+                  null
+                ]
+              }
+            }
+          },
+          "pressure": {
+            "properties": {
+              "memory_level": {
+                "type": "null"
+              },
+              "memory_load_pct": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "platform": {
+            "const": "macos"
+          }
+        },
+        "required": [
+          "platform"
+        ]
+      },
+      "then": {
+        "properties": {
+          "memory": {
+            "properties": {
+              "available_bytes": {
+                "type": "null"
+              },
+              "available_basis": {
+                "type": "null"
+              }
+            }
+          },
+          "pressure": {
+            "properties": {
+              "memory_load_pct": {
+                "type": "null"
+              },
+              "psi": {
+                "type": "null"
+              }
+            }
+          },
+          "cgroup": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "platform": {
+            "const": "windows"
+          }
+        },
+        "required": [
+          "platform"
+        ]
+      },
+      "then": {
+        "properties": {
+          "cpu": {
+            "properties": {
+              "load_avg": {
+                "type": "null"
+              }
+            }
+          },
+          "memory": {
+            "properties": {
+              "available_basis": {
+                "enum": [
+                  "windows_avail_phys",
+                  null
+                ]
+              }
+            }
+          },
+          "pressure": {
+            "properties": {
+              "memory_level": {
+                "type": "null"
+              },
+              "psi": {
+                "type": "null"
+              }
+            }
+          },
+          "cgroup": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ],
   "definitions": {
     "u64_decimal": {
       "type": "string",

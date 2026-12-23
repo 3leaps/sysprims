@@ -375,6 +375,81 @@ impl HostLoadSnapshot {
                 "platform must be one of linux, macos, or windows",
             ));
         }
+        match self.platform.as_str() {
+            "linux" => {
+                if matches!(
+                    self.memory.available_basis,
+                    Some(HostMemoryAvailableBasis::WindowsAvailPhys)
+                ) {
+                    return Err(SysprimsError::invalid_argument(
+                        "linux snapshot must not use windows_avail_phys memory.available_basis",
+                    ));
+                }
+                if self.pressure.memory_level.is_some() {
+                    return Err(SysprimsError::invalid_argument(
+                        "linux snapshot must have pressure.memory_level = null",
+                    ));
+                }
+                if self.pressure.memory_load_pct.is_some() {
+                    return Err(SysprimsError::invalid_argument(
+                        "linux snapshot must have pressure.memory_load_pct = null",
+                    ));
+                }
+            }
+            "macos" => {
+                if self.memory.available_bytes.is_some() || self.memory.available_basis.is_some() {
+                    return Err(SysprimsError::invalid_argument(
+                        "macos snapshot must have memory.available_bytes and available_basis = null",
+                    ));
+                }
+                if self.pressure.memory_load_pct.is_some() {
+                    return Err(SysprimsError::invalid_argument(
+                        "macos snapshot must have pressure.memory_load_pct = null",
+                    ));
+                }
+                if self.pressure.psi.is_some() {
+                    return Err(SysprimsError::invalid_argument(
+                        "macos snapshot must have pressure.psi = null",
+                    ));
+                }
+                if self.cgroup.is_some() {
+                    return Err(SysprimsError::invalid_argument(
+                        "macos snapshot must have cgroup = null",
+                    ));
+                }
+            }
+            "windows" => {
+                if self.cpu.load_avg.is_some() {
+                    return Err(SysprimsError::invalid_argument(
+                        "windows snapshot must have cpu.load_avg = null",
+                    ));
+                }
+                if matches!(
+                    self.memory.available_basis,
+                    Some(HostMemoryAvailableBasis::LinuxMeminfoMemAvailable)
+                ) {
+                    return Err(SysprimsError::invalid_argument(
+                        "windows snapshot must not use linux_meminfo_mem_available memory.available_basis",
+                    ));
+                }
+                if self.pressure.memory_level.is_some() {
+                    return Err(SysprimsError::invalid_argument(
+                        "windows snapshot must have pressure.memory_level = null",
+                    ));
+                }
+                if self.pressure.psi.is_some() {
+                    return Err(SysprimsError::invalid_argument(
+                        "windows snapshot must have pressure.psi = null",
+                    ));
+                }
+                if self.cgroup.is_some() {
+                    return Err(SysprimsError::invalid_argument(
+                        "windows snapshot must have cgroup = null",
+                    ));
+                }
+            }
+            _ => {}
+        }
         if let Some(cpus) = self.cpu.logical_cpus {
             if cpus == 0 {
                 return Err(SysprimsError::invalid_argument(

@@ -407,7 +407,45 @@ func (s *HostLoadSnapshot) Validate() error {
 		return syserror.InvalidArgument("timestamp must be a valid RFC 3339 date-time")
 	}
 	switch s.Platform {
-	case "linux", "macos", "windows":
+	case "linux":
+		if s.Memory.AvailableBasis != nil && *s.Memory.AvailableBasis != HostMemoryAvailableBasisLinuxMeminfo {
+			return syserror.InvalidArgument("linux snapshot must not use non-linux memory.available_basis")
+		}
+		if s.Pressure.MemoryLevel != nil {
+			return syserror.InvalidArgument("linux snapshot must have pressure.memory_level = null")
+		}
+		if s.Pressure.MemoryLoadPct != nil {
+			return syserror.InvalidArgument("linux snapshot must have pressure.memory_load_pct = null")
+		}
+	case "macos":
+		if s.Memory.AvailableBytes != nil || s.Memory.AvailableBasis != nil {
+			return syserror.InvalidArgument("macos snapshot must have memory.available_bytes and available_basis = null")
+		}
+		if s.Pressure.MemoryLoadPct != nil {
+			return syserror.InvalidArgument("macos snapshot must have pressure.memory_load_pct = null")
+		}
+		if s.Pressure.PSI != nil {
+			return syserror.InvalidArgument("macos snapshot must have pressure.psi = null")
+		}
+		if s.Cgroup != nil {
+			return syserror.InvalidArgument("macos snapshot must have cgroup = null")
+		}
+	case "windows":
+		if s.CPU.LoadAvg != nil {
+			return syserror.InvalidArgument("windows snapshot must have cpu.load_avg = null")
+		}
+		if s.Memory.AvailableBasis != nil && *s.Memory.AvailableBasis != HostMemoryAvailableBasisWindowsAvail {
+			return syserror.InvalidArgument("windows snapshot must not use non-windows memory.available_basis")
+		}
+		if s.Pressure.MemoryLevel != nil {
+			return syserror.InvalidArgument("windows snapshot must have pressure.memory_level = null")
+		}
+		if s.Pressure.PSI != nil {
+			return syserror.InvalidArgument("windows snapshot must have pressure.psi = null")
+		}
+		if s.Cgroup != nil {
+			return syserror.InvalidArgument("windows snapshot must have cgroup = null")
+		}
 	default:
 		return syserror.InvalidArgument("platform must be one of linux, macos, or windows")
 	}
